@@ -1,0 +1,140 @@
+# 手机遥控智能小车（ESP32）
+
+ESP32 自己开一个 WiFi 热点，手机连上后用浏览器打开 `http://192.168.4.1`，页面上的摇杆就是遥控器，不用装 App。小车用 TB6612FNG 驱动两个直流减速电机做差速转向，前面装一个 HC-SR04 超声波，离障碍物太近时禁止继续前进。
+
+```
+手机浏览器 ──WiFi 热点──▶ ESP32 ──PWM/方向──▶ TB6612FNG ──▶ 左右电机
+   摇杆页面   WebSocket        │
+                               └──Trig/Echo──▶ HC-SR04
+```
+
+## 功能
+
+- 网页摇杆：单指拖动即可前进、后退、转弯、原地掉头；速度档 20%~100% 可调；有一键停车按钮。
+- 低延迟：控制指令走 WebSocket，失败时自动改用 HTTP。
+- 安全停车：500ms 收不到指令（手机锁屏、切后台、走出信号范围）自动停车；起步和换向有斜坡，减少电机冲击和电压骤降。
+- 避障：前方小于 20cm 时禁止前进，后退和原地转向不受影响；网页上可开关，并实时显示距离。
+- 串口调试：串口监视器里输入同样的指令也能控制，方便仿真和排错。
+- 所有引脚、热点名、速度上限都在 [`firmware/SmartCar/config.h`](firmware/SmartCar/config.h) 一个文件里改。
+
+## 物料清单
+
+| 物料 | 数量 | 说明 |
+| --- | --- | --- |
+| ESP32 DevKit V1（ESP-WROOM-32，30 或 38 针） | 1 | 主控 |
+| TB6612FNG 电机驱动模块 | 1 | 也可用 L298N，见下文 |
+| 2WD 小车底盘套件（亚克力底板 + 2 个 TT 减速电机 + 2 个轮子 + 万向轮） | 1 | 电机额定 3~6V |
+| HC-SR04 超声波模块 | 1 | 可选；建议买 3.3V 兼容的 HC-SR04P，省掉分压电阻 |
+| 18650 锂电池 | 2 | 串联约 7.4V，选带保护板的 |
+| 2 节 18650 电池盒（带开关） | 1 | |
+| DC-DC 降压模块（MP1584 或 LM2596） | 1 | 调到 5.0V 给 ESP32 供电 |
+| 1kΩ、2kΩ 电阻 | 各 1 | 5V 版 HC-SR04 的 Echo 分压用；用 HC-SR04P 则不需要 |
+| 杜邦线、面包板或洞洞板 | 若干 | |
+| Micro-USB 数据线 | 1 | 烧录用，必须是能传数据的线 |
+
+## 接线
+
+### 电源
+
+```
+18650×2 (7.4V) ──开关──┬──▶ TB6612 VM
+                       └──▶ 降压模块 IN ──(调到 5.0V)──▶ ESP32 VIN
+                                                     └──▶ HC-SR04 VCC
+ESP32 3V3 ──▶ TB6612 VCC（逻辑供电）
+所有 GND 接在一起：电池负极、降压模块 GND、ESP32 GND、TB6612 GND、HC-SR04 GND
+```
+
+降压模块要先单独通电，用万用表把输出调到 5.0V，再接 ESP32。电压调错会直接烧板子。
+
+### 信号
+
+| ESP32 引脚 | 接到 | 作用 |
+| --- | --- | --- |
+| GPIO25 | TB6612 PWMA | 左轮速度 |
+| GPIO26 | TB6612 AIN1 | 左轮方向 |
+| GPIO27 | TB6612 AIN2 | 左轮方向 |
+| GPIO13 | TB6612 PWMB | 右轮速度 |
+| GPIO32 | TB6612 BIN1 | 右轮方向 |
+| GPIO33 | TB6612 BIN2 | 右轮方向 |
+| GPIO4 | TB6612 STBY | 驱动使能 |
+| GPIO18 | HC-SR04 Trig | 触发 |
+| GPIO19 | HC-SR04 Echo | 回波（5V 版需分压，见下） |
+| GPIO2 | 板载 LED | 慢闪 = 等待遥控，常亮 = 已连接 |
+
+TB6612 的 AO1/AO2 接左电机，BO1/BO2 接右电机。电机两根线不分正负，转向反了在 `config.h` 里把 `INVERT_LEFT` 或 `INVERT_RIGHT` 改成 1 即可，不用重新接线。
+
+**HC-SR04 分压**：5V 版 HC-SR04 的 Echo 输出 5V，ESP32 引脚只耐 3.3V。接法是 Echo → 1kΩ → GPIO19，GPIO19 再经 2kΩ 接 GND，GPIO19 上得到约 3.3V。HC-SR04P 用 3.3V 供电时 Echo 可直连。
+
+引脚避开了 ESP32 上电时会读取电平的 GPIO0、5、12、15，也避开了只能输入的 GPIO34~39。
+
+### 改用 L298N
+
+L298N 更常见，但自身压降约 2V，电机会慢一些。接法：ENA→GPIO25、IN1→GPIO26、IN2→GPIO27、ENB→GPIO13、IN3→GPIO32、IN4→GPIO33，拔掉 ENA/ENB 上的跳线帽；STBY 不用接。L298N 板载 5V 稳压只在输入不高于 12V 时可用，可以直接拿它的 5V 输出给 ESP32 VIN，省掉降压模块。代码不用改。
+
+## 烧录
+
+推荐 [PlatformIO](https://platformio.org/)（VS Code 插件）：
+
+1. 用 VS Code 打开 `projects/smart-car/firmware` 文件夹。
+2. 按需修改 `SmartCar/config.h`，至少把 `AP_PASSWORD` 改成你自己的（不少于 8 位）。
+3. 点底部状态栏的 → 上传；或命令行 `pio run -e esp32dev -t upload`。
+4. `pio device monitor` 打开串口，看到 `热点 Wyvern-Car 已开启` 即成功。
+
+用 Arduino IDE 也可以：直接打开 `firmware/SmartCar/SmartCar.ino`，开发板选 “ESP32 Dev Module”，在库管理器里安装 Markus Sattler 的 **WebSockets** 库，然后上传。
+
+上传时如果一直卡在 `Connecting...`，按住板子上的 BOOT 键直到开始写入。
+
+## 使用
+
+1. 打开电池开关，板载蓝灯慢闪。
+2. 手机连接 WiFi `Wyvern-Car`，密码是 `config.h` 里的 `AP_PASSWORD`。手机提示“此网络无法上网”时选择保持连接。
+3. 浏览器打开 `http://192.168.4.1`，右上角显示“已连接”后，拖动摇杆即可。可以“添加到主屏幕”，下次一点就开。
+4. 摇杆松手即停；切到其他 App 或锁屏也会立即停车。
+
+在电脑浏览器打开同一地址时，可以用方向键或 WASD 控制，方便调试。
+
+## 调参
+
+| 参数（`config.h`） | 默认 | 什么时候改 |
+| --- | --- | --- |
+| `MAX_DUTY` | 200 | 车太快或电机发烫时调小；电池电压低于 6V 时可调到 255 |
+| `MIN_DUTY` | 60 | 摇杆推一点点电机只响不转时调大 |
+| `RAMP_STEP` | 12 | 起步太肉调大；起步时 ESP32 重启（电压骤降）调小 |
+| `OBSTACLE_CM` | 20 | 车速快、刹不住时调大 |
+| `INVERT_LEFT/RIGHT` | 0 | 推前进时某个轮子反转 |
+| `JOY_DEADZONE` | 8 | 摇杆在中间时车还会微动 |
+
+## 常见问题
+
+- **一推摇杆 ESP32 就重启**：电机启动电流把电压拉低了。确认电池电量足，ESP32 和电机共地，降压模块输出稳定；也可以调小 `RAMP_STEP`。
+- **连上热点但页面打不开**：确认地址是 `http://` 不是 `https://`；部分手机会自动切回移动数据，先关掉移动数据再试。
+- **右上角显示“已连接 · HTTP”**：WebSocket（81 端口）没连上，已自动降级为 HTTP，能用但延迟稍高。一般是浏览器或网络拦截了 81 端口。
+- **距离一直显示 `--`**：超声波没接或 Echo 没有信号，检查供电和分压电阻。避障在没有读数时不会拦截。
+
+## 先仿真再上板
+
+没有实物时可以先在 [Velxio](https://velxio.dev/) 里跑同一份固件，验证电机方向逻辑、避障和网页控制，步骤见 [docs/velxio-sim.md](docs/velxio-sim.md)。
+
+## 目录
+
+```
+smart-car/
+├── README.md
+├── docs/velxio-sim.md       # Velxio 仿真步骤
+└── firmware/
+    ├── platformio.ini       # esp32dev（真板）、esp32dev-sim（仿真）、native（单元测试）
+    ├── SmartCar/            # 固件源码，也是 Arduino IDE 草图目录
+    │   ├── SmartCar.ino     # 主程序：WiFi、HTTP、WebSocket、控制循环
+    │   ├── config.h         # 所有可调参数
+    │   ├── drive.h          # 摇杆混控、避障拦截、斜坡（纯逻辑，可单测）
+    │   ├── motor.h          # TB6612 驱动
+    │   ├── sonar.h          # HC-SR04 测距
+    │   └── web_page.h       # 手机遥控页面
+    └── test/test_drive/     # drive.h 的单元测试：pio test -e native
+```
+
+## 后续可以加
+
+- 红外循迹（3 路 TCRT5000）做自动巡线模式。
+- 舵机云台 + 超声波，扫描后自动选择方向的自主避障。
+- ESP32-CAM 做图传，页面上叠加摄像头画面。

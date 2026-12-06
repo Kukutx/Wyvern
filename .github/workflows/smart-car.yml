@@ -1,0 +1,36 @@
+name: smart-car
+
+on:
+  push:
+    paths:
+      - "projects/smart-car/firmware/**"
+      - ".github/workflows/smart-car.yml"
+  pull_request:
+    paths:
+      - "projects/smart-car/firmware/**"
+      - ".github/workflows/smart-car.yml"
+  workflow_dispatch:
+
+defaults:
+  run:
+    working-directory: projects/smart-car/firmware
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.platformio
+          key: pio-${{ runner.os }}-${{ hashFiles('projects/smart-car/firmware/platformio.ini') }}
+      - run: pip install platformio
+      - name: 单元测试（摇杆混控逻辑）
+        run: pio test -e native
+      - name: 编译真板固件
+        run: pio run -e esp32dev
+      - name: 编译仿真固件
+        run: pio run -e esp32dev-sim
