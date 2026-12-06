@@ -71,31 +71,6 @@ void handleDrive() {
 
 void handleStatus() { http.send(200, "application/json", statusJson()); }
 
-// ---------- WebSocket ----------
-#if !CAR_SIM_MODE
-void onWsEvent(uint8_t num, WStype_t type, uint8_t* payload, size_t len) {
-  switch (type) {
-    case WStype_CONNECTED:
-      Serial.printf("[ws] 客户端 %u 已连接\n", num);
-      break;
-    case WStype_DISCONNECTED:
-      Serial.printf("[ws] 客户端 %u 断开\n", num);
-      cmd = Command{};  // 断开立即停车，不等超时
-      break;
-    case WStype_TEXT: {
-      char buf[48];
-      size_t n = len < sizeof(buf) - 1 ? len : sizeof(buf) - 1;
-      memcpy(buf, payload, n);
-      buf[n] = '\0';
-      parseCommand(buf, FAILSAFE_MS);
-      break;
-    }
-    default:
-      break;
-  }
-}
-#endif
-
 // ---------- 串口指令（仿真和调试用）----------
 // 在串口监视器输入同样的 "x,y,speed,avoid"，例如 0,100,70,1 前进、0,0,70,1 停车。
 // 网页每 100ms 发一次心跳，所以网页指令 FAILSAFE_MS 后失效；串口是手敲的，保持 SERIAL_HOLD_MS。
@@ -159,7 +134,29 @@ void setup() {
 
 #if !CAR_SIM_MODE
   ws.begin();
-  ws.onEvent(onWsEvent);
+  // 用 lambda 而不是独立函数：Arduino 会给 .ino 里的函数自动生成原型，
+  // 放在 #if 外面，仿真模式下 WStype_t 未定义会编译失败。
+  ws.onEvent([](uint8_t num, WStype_t type, uint8_t* payload, size_t len) {
+    switch (type) {
+      case WStype_CONNECTED:
+        Serial.printf("[ws] 客户端 %u 已连接\n", num);
+        break;
+      case WStype_DISCONNECTED:
+        Serial.printf("[ws] 客户端 %u 断开\n", num);
+        cmd = Command{};  // 断开立即停车，不等超时
+        break;
+      case WStype_TEXT: {
+        char buf[48];
+        size_t n = len < sizeof(buf) - 1 ? len : sizeof(buf) - 1;
+        memcpy(buf, payload, n);
+        buf[n] = '\0';
+        parseCommand(buf, FAILSAFE_MS);
+        break;
+      }
+      default:
+        break;
+    }
+  });
 #endif
   Serial.println("[ok] 就绪");
 }
