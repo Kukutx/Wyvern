@@ -16,6 +16,7 @@
 #include "config.h"
 #include "esp_camera.h"
 #include "esp_http_server.h"
+#include "ota.h"
 
 static httpd_handle_t mainServer = nullptr;
 static httpd_handle_t streamServer = nullptr;
@@ -256,6 +257,19 @@ static void startWifi() {
   Serial.println();
 }
 
+// 无线升级开始前先关掉视频流（最占 CPU 和带宽）；升级失败就重启，干净地回到旧固件
+static void stopStreamForOta() {
+  if (streamServer) {
+    httpd_stop(streamServer);
+    streamServer = nullptr;
+  }
+}
+
+static void restartAfterOta() {
+  delay(200);
+  ESP.restart();
+}
+
 void setup() {
   Serial.begin(115200);
   pinMode(FLASH_LED_PIN, OUTPUT);
@@ -278,8 +292,10 @@ void loop() {
     if (mdnsStarted) {
       MDNS.addService("http", "tcp", HTTP_PORT);
       Serial.printf("[cam] http://%s  或  http://%s.local\n", WiFi.localIP().toString().c_str(), MDNS_NAME);
+      ota::begin(MDNS_NAME, OTA_PASSWORD, stopStreamForOta, restartAfterOta);
     }
   }
+  ota::handle();
   // 背面红灯：已连网常亮，未连网慢闪
   digitalWrite(STATUS_LED_PIN, connected ? LOW : ((millis() / 500) % 2 ? LOW : HIGH));
   delay(50);
