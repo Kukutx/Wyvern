@@ -29,6 +29,7 @@
 
 **纯逻辑 + 硬件封装（逻辑部分可在电脑上测试，Arduino 下多出右边的类）**
 
+- [wyvern_analog.h](#wyvern_analogh)：读数换算毫伏 → 各平台 ADC 满量程、参考电压，readMilliVolts
 - [wyvern_button.h](#wyvern_buttonh)：ButtonLogic 单击 / 双击 / 长按 / 连发 → Button
 - [wyvern_quadrature.h](#wyvern_quadratureh)：QuadratureDecoder 正交解码 → RotaryEncoder（中断或轮询）
 - [wyvern_stepper.h](#wyvern_stepperh)：StepPlanner 梯形加减速步进规划 → Stepper（step/dir、四线）
@@ -604,6 +605,32 @@ void loop() {
 - `uint8_t takeDropped()`：上次调用以来因为队列满而丢掉的事件数（超过 255 时按 256 取模）
 - `uint8_t pending() const`
 - `uint8_t subscribers() const`
+
+## wyvern_analog.h
+
+模拟输入：各平台 analogRead() 的默认满量程和参考电压，读数换算成毫伏，多次采样取平均。不同核心的默认值不一样（ESP32 是 12 位，大多数是 10 位；Uno 是 5V，其他多是 3.3V），草图里不用再按平台各写一份。
+
+```cpp
+int raw = analogRead(A0);
+float ratio = raw / float(wyvern::kAnalogMax);         // 0..1
+uint32_t mv = wyvern::readMilliVolts(A0, 16);           // 取 16 次平均，单位毫伏
+```
+
+- ESP32 的 readMilliVolts() 用核心带出厂校准的 analogReadMilliVolts()，比按满量程换算准，
+
+```cpp
+但量程取决于衰减设置（默认约 0~3.1V）。
+```
+
+- 调过 analogReadResolution() 或参考电压的，把实际的位数、参考电压传给 readMilliVolts()。- 3.3V 供电的 AVR 板（Pro Mini 3.3V 等）参考电压是 3300，要自己传。- ESP8266 的 A0 在芯片上量程是 0~1V；NodeMCU、Wemos D1 mini 板上有分压，按 3.3V 算。
+
+- `const uint8_t kAnalogBits = 13`（需要 Arduino）：analogRead() 在核心默认设置下的位数和最大值
+- `const uint8_t kAnalogBits = 12`（需要 Arduino）
+- `const uint8_t kAnalogBits = 10`（需要 Arduino）：AVR、Uno R4、STM32、ESP8266、RP2040、mbed、SAMD 默认都是 10 位
+- `const uint16_t kAnalogMax = static_cast<uint16_t>((1u << kAnalogBits) - 1u)`（需要 Arduino）
+- `const uint16_t kAnalogRefMilliVolts = 5000`（需要 Arduino）：默认参考电压（毫伏）：5V 的 AVR 板和 Uno R4 是 5000，其他是 3300
+- `const uint16_t kAnalogRefMilliVolts = 3300`（需要 Arduino）
+- `inline uint32_t readMilliVolts(uint8_t pin, uint8_t samples = 1, uint16_t refMilliVolts = kAnalogRefMilliVolts, uint8_t bits = kAnalogBits)`（需要 Arduino）：读 samples 次取平均，换算成毫伏
 
 ## wyvern_button.h
 

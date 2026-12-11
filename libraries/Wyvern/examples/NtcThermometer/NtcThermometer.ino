@@ -6,19 +6,14 @@
 
 #if defined(ARDUINO_ARCH_ESP32)
 const uint8_t kNtcPin = 34, kFanPin = 26;  // 34 在 ADC1 上，开 WiFi 也能用
-const int kAdcMax = 4095;
 #elif defined(ARDUINO_ARCH_STM32)
 const uint8_t kNtcPin = PA0, kFanPin = PB0;
-const int kAdcMax = 1023;
 #elif defined(ARDUINO_ARCH_ESP8266)
 const uint8_t kNtcPin = A0, kFanPin = 5;  // NodeMCU 的 A0 板上已分压到 0~3.3V
-const int kAdcMax = 1023;
 #elif defined(ARDUINO_ARCH_RP2040)
 const uint8_t kNtcPin = 26, kFanPin = 15;
-const int kAdcMax = 1023;
 #else
 const uint8_t kNtcPin = A0, kFanPin = 7;
-const int kAdcMax = 1023;
 #endif
 
 const float kSeriesOhm = 10000.0f;  // 串联电阻
@@ -50,7 +45,7 @@ void loop() {
   if (sample.due(now)) adc.update(static_cast<float>(analogRead(kNtcPin)));
   if (!report.due(now)) return;
 
-  float r = wyvern::ntcResistance(static_cast<int>(adc.value() + 0.5f), kAdcMax, kSeriesOhm);
+  float r = wyvern::ntcResistance(static_cast<int>(adc.value() + 0.5f), wyvern::kAnalogMax, kSeriesOhm);
   float c = wyvern::ntcCelsiusBeta(r, kR25, kBeta);
   if (isnan(c)) {
     fan.force(false);  // 读不到温度时关掉输出；如果接的是加热器，这样也不会一直加热

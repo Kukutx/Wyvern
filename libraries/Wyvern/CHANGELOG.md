@@ -17,6 +17,7 @@
 - `wyvern_queue.h`：`IsrQueue` 中断和主循环之间传数据的定长队列（单生产者单消费者，不关中断，多核芯片上也安全）。
 - `wyvern_state.h`：`StateMachine` 状态机的进入时间、上一个状态和“刚进入”信号。
 - `wyvern_events.h`：`EventBus` 事件总线，定长订阅表；可在中断里排队、主循环里分发，订阅者里可以嵌套发布、退订自己。
+- `wyvern_analog.h`：各平台 `analogRead()` 的默认满量程和参考电压（`kAnalogMax`、`kAnalogRefMilliVolts`），`readMilliVolts()` 取平均并换算毫伏，ESP32 上用核心带校准的 `analogReadMilliVolts()`。示例不再各自按平台定义 ADC 满量程。
 - `wyvern_watchdog.h`：`Watchdog` 跨平台硬件看门狗（AVR、ESP32 核心 2.x / 3.x、ESP8266、STM32、RP2040、Arduino mbed、Uno R4），`causedLastReset()` 查上次是否看门狗复位。
 - `Settings` 支持 Arduino Uno R4（Renesas 核心的 EEPROM 库）；示例在 CI 里加上 Uno R4 Minima 交叉编译。
 - `PwmOut`、`ServoOut` 支持 Arduino mbed 核心（Pico、Nano RP2040 Connect、Nano 33 BLE、Portenta）：每个引脚单独设频率。

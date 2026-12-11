@@ -1,6 +1,7 @@
-// 纯逻辑：numeric / timing / filter / pid / text / battery / queue / state / events
+// 纯逻辑：numeric / timing / filter / pid / text / battery / queue / state / events / analog
 #include <unity.h>
 
+#include <wyvern_analog.h>
 #include <wyvern_battery.h>
 #include <wyvern_events.h>
 #include <wyvern_filter.h>
@@ -490,6 +491,18 @@ void test_event_bus_reentrancy() {
   selfBus = nullptr;
 }
 
+// ---------- analog ----------
+void test_analog_to_millivolts() {
+  TEST_ASSERT_EQUAL_UINT32(0, detail::analogToMilliVolts(0, 5000, 10));
+  TEST_ASSERT_EQUAL_UINT32(5000, detail::analogToMilliVolts(1023, 5000, 10));
+  TEST_ASSERT_EQUAL_UINT32(2502, detail::analogToMilliVolts(512, 5000, 10));      // 2502.44 四舍五入
+  TEST_ASSERT_EQUAL_UINT32(1650, detail::analogToMilliVolts(2047, 3300, 12));     // 1649.6
+  TEST_ASSERT_EQUAL_UINT32(3300, detail::analogToMilliVolts(9999, 3300, 12));     // 超过满量程按满量程
+  TEST_ASSERT_EQUAL_UINT32(65535, detail::analogToMilliVolts(65535, 65535, 16));  // 32 位不溢出
+  TEST_ASSERT_EQUAL_UINT32(0, detail::analogToMilliVolts(100, 3300, 0));
+  TEST_ASSERT_EQUAL_UINT32(0, detail::analogToMilliVolts(100, 3300, 17));
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_clamp_sign_abs);
@@ -510,6 +523,7 @@ int main() {
   RUN_TEST(test_line_reader_overflow_drops_whole_line);
   RUN_TEST(test_parse_ints);
   RUN_TEST(test_battery);
+  RUN_TEST(test_analog_to_millivolts);
   RUN_TEST(test_isr_queue_fifo_and_full);
   RUN_TEST(test_isr_queue_index_wraps);
   RUN_TEST(test_isr_queue_clear_and_dropped_wrap);

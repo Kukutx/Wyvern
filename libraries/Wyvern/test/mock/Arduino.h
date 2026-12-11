@@ -321,6 +321,10 @@ struct FakeSerial : Print {
 }  // namespace mock
 static mock::FakeSerial Serial __attribute__((unused));
 inline int analogRead(uint8_t pin) { return mock::state().level[pin]; }
+#if defined(MOCK_ESP32_CORE)
+// ESP32 核心带校准的读法；模拟层直接把 level 当毫伏
+inline uint32_t analogReadMilliVolts(uint8_t pin) { return static_cast<uint32_t>(mock::state().level[pin]); }
+#endif
 
 #if defined(MOCK_ARCH_ESP8266)
 #include "Esp.h"  // 真核心的 Arduino.h 也包含它：ESP 对象（看门狗、复位原因）

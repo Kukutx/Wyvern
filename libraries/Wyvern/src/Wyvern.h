@@ -25,6 +25,7 @@
 //     wyvern_state.h       StateMachine 状态机计时、“刚进入”信号
 //     wyvern_events.h      EventBus 事件总线：定长订阅表，主循环里立即分发或从中断排队
 //   纯逻辑 + 硬件封装（逻辑部分可在电脑上测试，Arduino 下多出右边的类）
+//     wyvern_analog.h      读数换算毫伏                               → 各平台 ADC 满量程、参考电压，readMilliVolts
 //     wyvern_button.h      ButtonLogic 单击 / 双击 / 长按 / 连发      → Button
 //     wyvern_quadrature.h  QuadratureDecoder 正交解码                 → RotaryEncoder（中断或轮询）
 //     wyvern_stepper.h     StepPlanner 梯形加减速步进规划             → Stepper（step/dir、四线）
@@ -42,6 +43,7 @@
 #define WYVERN_VERSION_MINOR 2
 #define WYVERN_VERSION_PATCH 0
 
+#include "wyvern_analog.h"
 #include "wyvern_battery.h"
 #include "wyvern_button.h"
 #include "wyvern_cli.h"

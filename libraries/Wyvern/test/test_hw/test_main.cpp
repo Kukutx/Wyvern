@@ -677,6 +677,29 @@ void test_watchdog_esp32_task_wdt() {
 }
 #endif
 
+// ---------- 模拟输入 ----------
+void test_analog_defaults_and_millivolts() {
+#if defined(MOCK_ESP32_CORE)
+  TEST_ASSERT_EQUAL(12, kAnalogBits);
+  TEST_ASSERT_EQUAL(4095, kAnalogMax);
+  mock::state().level[34] = 1234;  // 走核心的 analogReadMilliVolts
+  TEST_ASSERT_EQUAL_UINT32(1234, readMilliVolts(34));
+  TEST_ASSERT_EQUAL_UINT32(1234, readMilliVolts(34, 8, 5000, 10));  // ESP32 上参考电压、位数不用
+#else
+  TEST_ASSERT_EQUAL(10, kAnalogBits);
+  TEST_ASSERT_EQUAL(1023, kAnalogMax);
+#if defined(MOCK_ARCH_AVR)
+  TEST_ASSERT_EQUAL(5000, kAnalogRefMilliVolts);
+#else
+  TEST_ASSERT_EQUAL(3300, kAnalogRefMilliVolts);
+#endif
+  mock::state().level[5] = 512;
+  TEST_ASSERT_EQUAL_UINT32((512u * kAnalogRefMilliVolts + 511u) / 1023u, readMilliVolts(5));
+  TEST_ASSERT_EQUAL_UINT32(1652, readMilliVolts(5, 4, 3300));     // 自己给参考电压
+  TEST_ASSERT_EQUAL_UINT32(413, readMilliVolts(5, 0, 3300, 12));  // 0 次按 1 次；12 位量程
+#endif
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_pwm_begin_and_write);
@@ -716,6 +739,7 @@ int main() {
 #if defined(MOCK_ARCH_AVR)
   RUN_TEST(test_settings_avr_updates_only_changed_bytes);
 #endif
+  RUN_TEST(test_analog_defaults_and_millivolts);
   RUN_TEST(test_watchdog_begin_feed_and_platform_timeouts);
   RUN_TEST(test_watchdog_end_and_reset_reason);
 #if defined(MOCK_ESP32_CORE)
