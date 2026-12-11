@@ -51,7 +51,7 @@ def fetch_unity() -> Path:
     tmp.parent.mkdir(parents=True, exist_ok=True)
     print(f"下载 Unity {UNITY_VERSION} …", flush=True)
     git = shutil.which("git")
-    cloned = git is not None and subprocess.run(
+    cloned = git is not None and subprocess.run(  # noqa: S603 固定的 git 命令和仓库地址
         [git, "clone", "-q", "-c", "advice.detachedHead=false", "--depth", "1", "--branch", UNITY_VERSION,
          UNITY_GIT, str(tmp)],
         check=False,
@@ -82,7 +82,9 @@ def _download_tarball(dest: Path) -> None:
                 raise SystemExit(f"Unity 压缩包里有可疑路径：{m.name}")
             m.name = str(rel)
             members.append(m)
-        tar.extractall(dest, members=members)  # 上面已逐个校验路径
+        # 上面已逐个校验路径、只留普通文件和目录；Python 支持时再加 data 过滤做第二道保险
+        safe = {"filter": "data"} if hasattr(tarfile, "data_filter") else {}
+        tar.extractall(dest, members=members, **safe)  # noqa: S202 见上一行
 
 
 def native_flags(firmware: Path) -> tuple[list[str], list[str]]:
@@ -134,17 +136,17 @@ def build_and_run(test_dir: Path, unity: Path, includes: list[str], other: list[
     cmd = [cc, "-c", "-g", "-O1", str(unity / "src" / "unity.c"), "-o", str(unity_obj), f"-I{unity / 'src'}"]
     if not args.no_sanitize:
         cmd += SANITIZE
-    subprocess.run(cmd, check=True)
+    subprocess.run(cmd, check=True)  # noqa: S603 编译命令由本脚本拼出
     objs.append(str(unity_obj))
     cmd = [args.cxx, *flags, *inc, *map(str, sources), *objs, "-o", str(exe)]
     if args.verbose:
         print(" ".join(shlex.quote(c) for c in cmd))
-    r = subprocess.run(cmd, check=False)
+    r = subprocess.run(cmd, check=False)  # noqa: S603 编译命令由本脚本拼出
     if r.returncode != 0:
         print(f"✗ {test_dir.name}：编译失败")
         return False
     env = dict(os.environ, ASAN_OPTIONS="detect_leaks=1:abort_on_error=1", UBSAN_OPTIONS="print_stacktrace=1")
-    r = subprocess.run([str(exe)], check=False, env=env)
+    r = subprocess.run([str(exe)], check=False, env=env)  # noqa: S603 运行刚编译的测试程序
     ok = r.returncode == 0
     print(f"{'✓' if ok else '✗'} {test_dir.name}")
     return ok
