@@ -189,6 +189,17 @@ class NewProjectTest(unittest.TestCase):
         wf = (self.root / ".github" / "workflows" / "with-lib.yml").read_text(encoding="utf-8")
         self.assertIn('"libraries/**"', wf)
 
+    def test_rows_added_to_every_translated_readme(self):
+        (self.root / "README.en.md").write_text(MIN_README, encoding="utf-8")
+        (self.root / "README.it.md").write_text("# senza tabella\n", encoding="utf-8")
+        self.assertEqual(run(self.root, "new", "blink", "--board", "uno")[0], 0)
+        self.assertIn("(projects/blink/)", (self.root / "README.en.md").read_text(encoding="utf-8"))
+        self.assertNotIn("projects/", (self.root / "README.it.md").read_text(encoding="utf-8"))
+        self.assertEqual(wyvern.run_check(self.root).errors, [])
+        en = self.root / "README.en.md"
+        en.write_text(MIN_README, encoding="utf-8")
+        self.assertTrue(any(e.startswith("README.en.md") for e in wyvern.run_check(self.root).errors))
+
     def test_readme_row_not_duplicated(self):
         readme = self.root / "README.md"
         self.assertTrue(wyvern.add_project_row(readme, "x", "Uno", "演示"))
@@ -324,9 +335,81 @@ class CheckTest(unittest.TestCase):
         self.assertIn("led9", errs)
         self.assertNotIn("serialMonitor", errs)
 
+    def test_shared_library_checker_is_used_when_present(self):
+        (self.root / "libraries" / "Good").mkdir(parents=True)
+        (self.root / "libraries" / "Bad").mkdir(parents=True)
+        self.assertEqual(self.errors(), [])  # 没有检查脚本时跳过
+        (self.root / "tools" / "check_libraries.py").write_text(
+            "def check_library(lib):\n    return ['版本号不一致'] if lib.name == 'Bad' else []\n",
+            encoding="utf-8",
+        )
+        self.assertEqual(self.errors(), ["libraries/Bad: 版本号不一致"])
+
     def test_velxio_toml_points_to_missing_scenario(self):
         (self.proj / "sim" / "scenario.yaml").unlink()
         self.assertTrue(any("scenario" in e for e in self.errors()))
+
+
+class SimPackTest(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = make_repo(Path(self._tmp.name))
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def pack(self, name: str) -> dict:
+        import zipfile
+
+        path = wyvern.sim_pack(self.root / "projects" / name)
+        with zipfile.ZipFile(path) as z:
+            return {n: z.read(n).decode("utf-8") for n in z.namelist()}
+
+    def test_esp32_project(self):
+        run(self.root, "new", "node", "--board", "esp32")
+        sketch = self.root / "projects" / "node" / "firmware" / "Node"
+        (sketch / "secrets.h").write_text('#define WIFI_PASS "x"\n', encoding="utf-8")
+        files = self.pack("node")
+        self.assertIn("diagram.json", files)
+        self.assertTrue(files["Node.ino"].startswith("// 由 tools/wyvern.py sim-pack"))
+        self.assertIn("#define WYVERN_SIM 1\n", files["Node.ino"])
+        for name in ("app.h", "config.h", "net.h"):
+            self.assertIn(name, files)
+        self.assertNotIn("secrets.h", files)
+        self.assertNotIn("secrets.example.h", files)
+        self.assertNotIn("libraries.txt", files)
+
+    def test_libraries_and_shared_sources(self):
+        run(self.root, "new", "lcd", "--board", "uno")
+        lib = self.root / "libraries" / "WyvernCore" / "src"
+        lib.mkdir(parents=True)
+        (lib / "WyvernCore.h").write_text("#pragma once\n", encoding="utf-8")
+        ini = self.root / "projects" / "lcd" / "firmware" / "platformio.ini"
+        text = ini.read_text(encoding="utf-8").replace(
+            "monitor_speed = 115200\n",
+            "monitor_speed = 115200\nlib_deps =\n"
+            "    marcoschwartz/LiquidCrystal_I2C@^1.1.4\n"
+            "    adafruit/DHT sensor library @ ^1.4.6\n"
+            "    WyvernCore=symlink://../../../libraries/WyvernCore\n",
+            1,
+        )
+        ini.write_text(text, encoding="utf-8")
+        files = self.pack("lcd")
+        self.assertIn("LiquidCrystal_I2C\nDHT sensor library\n", files["libraries.txt"])
+        self.assertIn("WyvernCore.h", files)
+        (self.root / "projects" / "lcd" / "sim" / "libraries.txt").write_text(
+            "# 网页版里的库名\nLiquidCrystal I2C\n", encoding="utf-8"
+        )
+        self.assertIn("LiquidCrystal I2C\n", self.pack("lcd")["libraries.txt"])
+
+    def test_defines_parsing(self):
+        flags = ["-D A=1 -DB", "-D C=\"x y\"", "-Wall", "-I foo"]
+        self.assertEqual(wyvern.parse_defines(flags), [("A", "1"), ("B", "1"), ("C", "x y")])
+
+    def test_project_without_sim(self):
+        run(self.root, "new", "pill", "--board", "blackpill")
+        with self.assertRaises(wyvern.WyvernError):
+            wyvern.sim_pack(self.root / "projects" / "pill")
 
 
 class MarkdownLinksTest(unittest.TestCase):

@@ -8,6 +8,7 @@
     python tools/wyvern.py check                           # 检查整个仓库
     python tools/wyvern.py check --fix                     # 顺便重新生成 README 里的物料表
     python tools/wyvern.py bom projects/env-node           # 打印某个项目的物料表
+    python tools/wyvern.py sim-pack projects/env-node      # 打包成 Velxio 网页版可导入的 zip
 
 规则的出处见 CONTRIBUTING.md 和 docs/wiring-and-bom.md。
 """
@@ -297,10 +298,10 @@ def cmd_new(args, root: Path = ROOT) -> int:
         f.write(wf_text)
     written.append(workflow)
 
-    readme = root / "README.md"
-    if not args.no_readme and readme.exists():
-        if add_project_row(readme, name, preset["label"], title):
-            written.append(readme)
+    if not args.no_readme:
+        for readme in root_readmes(root):
+            if add_project_row(readme, name, preset["label"], title):
+                written.append(readme)
 
     out = sys.stdout
     print(f"已新建 projects/{name}/（{preset['label']}），写入 {len(written)} 个文件：", file=out)
@@ -446,6 +447,175 @@ def cmd_bom(args, root: Path = ROOT) -> int:
         raise WyvernError(f"找不到 {csv_path}")
     rows = read_bom(csv_path)
     sys.stdout.write(render_bom(rows))
+    return 0
+
+
+# ---------------------------------------------------------------------------
+# sim-pack：打包成 Velxio 网页版可导入的 zip（Wokwi 项目格式）
+# ---------------------------------------------------------------------------
+
+CODE_EXTS = {".ino", ".h", ".hpp", ".cpp", ".cc", ".c"}
+NEVER_PACK = {"secrets.h", "secrets.example.h"}
+_PIO_REF_RE = re.compile(r"\$\{(env(?::[A-Za-z0-9_.-]+)?)\.([a-z_]+)\}")
+
+
+def read_pio_ini(path: Path):
+    import configparser
+
+    cfg = configparser.ConfigParser(interpolation=None, strict=False, inline_comment_prefixes=(";",))
+    cfg.optionxform = str  # 保留大小写
+    cfg.read(path, encoding="utf-8")
+    return cfg
+
+
+def _pio_lines(value: str) -> list[str]:
+    return [line.strip() for line in value.splitlines() if line.strip() and not line.strip().startswith(";")]
+
+
+def pio_option(cfg, env: str, option: str, _depth: int = 0) -> list[str]:
+    """读取某个环境的多行选项，处理 extends 继承、[env] 公共段和 ${env:xxx.option} 引用。"""
+    if _depth > 10:
+        raise WyvernError(f"platformio.ini 里 {env} 的 extends 或引用层级过深")
+    section = f"env:{env}"
+    if not cfg.has_section(section):
+        raise WyvernError(f"platformio.ini 里没有 [{section}]")
+    if cfg.has_option(section, option):
+        raw = cfg.get(section, option)
+    else:
+        parent = cfg.get(section, "extends", fallback="").strip()
+        if parent:
+            return pio_option(cfg, parent.split(":", 1)[-1], option, _depth + 1)
+        raw = cfg.get("env", option, fallback="") if cfg.has_section("env") else ""
+    out: list[str] = []
+    for line in _pio_lines(raw):
+        m = _PIO_REF_RE.fullmatch(line)
+        if m:
+            ref_section, ref_option = m.group(1), m.group(2)
+            if ref_section == "env":
+                out.extend(_pio_lines(cfg.get("env", ref_option, fallback="")))
+            else:
+                out.extend(pio_option(cfg, ref_section.split(":", 1)[1], ref_option, _depth + 1))
+        else:
+            out.append(line)
+    return out
+
+
+def parse_defines(flags: list[str]) -> list[tuple[str, str]]:
+    """从 build_flags 里取出 -D 宏，其余参数忽略。"""
+    import shlex
+
+    tokens: list[str] = []
+    for line in flags:
+        tokens.extend(shlex.split(line))
+    defines = []
+    i = 0
+    while i < len(tokens):
+        tok = tokens[i]
+        if tok == "-D" and i + 1 < len(tokens):
+            body = tokens[i + 1]
+            i += 2
+        elif tok.startswith("-D") and len(tok) > 2:
+            body = tok[2:]
+            i += 1
+        else:
+            i += 1
+            continue
+        name, _, value = body.partition("=")
+        defines.append((name, value if value else "1"))
+    return defines
+
+
+def library_names(lib_deps: list[str]) -> list[str]:
+    """PlatformIO 的 owner/Name@^1.2 → Arduino 库名 Name；本地 symlink:// 和 file:// 库不在此列。"""
+    names = []
+    for dep in lib_deps:
+        if "://" in dep:
+            continue
+        name = dep.split("@", 1)[0].strip()
+        name = name.split("/", 1)[-1].strip()
+        if name and name not in names:
+            names.append(name)
+    return names
+
+
+def sim_pack(project: Path, out: Path | None = None) -> Path:
+    import zipfile
+
+    project = project.resolve()
+    sim = project / "sim"
+    diagram = sim / "diagram.json"
+    ini_path = project / "firmware" / "platformio.ini"
+    if not diagram.exists():
+        raise WyvernError(f"{project.name} 没有 sim/diagram.json，不能打包仿真工程")
+    if not ini_path.exists():
+        raise WyvernError(f"找不到 {ini_path}")
+    cfg = read_pio_ini(ini_path)
+    src_dir = project / "firmware" / cfg.get("platformio", "src_dir", fallback="src").strip()
+    env = "sim" if cfg.has_section("env:sim") else cfg.get("platformio", "default_envs", fallback="").split(",")[0].strip()
+    if not env:
+        raise WyvernError("platformio.ini 里既没有 [env:sim] 也没有 default_envs")
+
+    defines = parse_defines(pio_option(cfg, env, "build_flags"))
+    lib_deps = pio_option(cfg, env, "lib_deps")
+    libs_txt = sim / "libraries.txt"
+    if libs_txt.exists():
+        libraries = [
+            line.strip()
+            for line in libs_txt.read_text(encoding="utf-8").splitlines()
+            if line.strip() and not line.strip().startswith("#")
+        ]
+    else:
+        libraries = library_names(lib_deps)
+
+    files: dict[str, str] = {}
+
+    def add_sources(directory: Path, origin: str) -> None:
+        for f in sorted(directory.iterdir()):
+            if not f.is_file() or f.suffix.lower() not in CODE_EXTS or f.name in NEVER_PACK:
+                continue
+            if f.name in files:
+                raise WyvernError(f"{origin} 里的 {f.name} 与已有文件重名，网页版工程是平铺的，无法打包")
+            files[f.name] = f.read_text(encoding="utf-8")
+
+    add_sources(src_dir, src_dir.name)
+    # 本地共享库（symlink:// 或 file://）的源码一并平铺进去
+    for dep in lib_deps:
+        if "://" not in dep:
+            continue
+        rel = dep.split("://", 1)[1]
+        lib_dir = (ini_path.parent / rel).resolve()
+        for sub in (lib_dir / "src", lib_dir):
+            if sub.is_dir():
+                add_sources(sub, lib_dir.name)
+                break
+
+    inos = [name for name in files if name.endswith(".ino")]
+    if len(inos) != 1:
+        raise WyvernError(f"{src_dir} 里应当正好有一个 .ino，实际 {len(inos)} 个")
+    if defines:
+        header = "// 由 tools/wyvern.py sim-pack 生成：platformio.ini [env:%s] 的编译参数\n" % env
+        header += "".join(f"#define {name} {value}\n" for name, value in defines)
+        files[inos[0]] = header + "\n" + files[inos[0]]
+
+    out = out or (sim / "build" / f"{project.name}-velxio.zip")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(out, "w", compression=zipfile.ZIP_DEFLATED) as z:
+        z.writestr("diagram.json", diagram.read_text(encoding="utf-8"))
+        for name in sorted(files):
+            z.writestr(name, files[name])
+        if libraries:
+            z.writestr("libraries.txt", "# 由 tools/wyvern.py sim-pack 生成\n" + "\n".join(libraries) + "\n")
+    return out
+
+
+def cmd_sim_pack(args, root: Path = ROOT) -> int:
+    project = Path(args.project)
+    if not project.is_absolute():
+        project = (Path.cwd() / project).resolve()
+    out = Path(args.output).resolve() if args.output else None
+    path = sim_pack(project, out)
+    print(f"已生成 {path}")
+    print("在 velxio.dev 点文件树上方的“打开”图标，选择这个 zip 即可导入电路和代码。")
     return 0
 
 
@@ -631,22 +801,56 @@ def check_project(project: Path, root: Path, files: set[Path], report: Report, f
                 pass
 
 
+def root_readmes(root: Path) -> list[Path]:
+    """根目录下带项目表标记的 README（中文版必有，英文、意大利语版有标记时一并维护）。"""
+    result = []
+    for readme in sorted(root.glob("README*.md")):
+        text = readme.read_text(encoding="utf-8")
+        if PROJECTS_START in text and PROJECTS_END in text:
+            result.append(readme)
+    return result
+
+
 def check_root_readme(root: Path, projects: list[Path], report: Report) -> None:
-    readme = root / "README.md"
-    if not readme.exists():
+    main = root / "README.md"
+    if not main.exists():
         report.error("README.md", "缺少根 README")
         return
-    text = readme.read_text(encoding="utf-8")
-    if PROJECTS_START not in text or PROJECTS_END not in text:
+    readmes = root_readmes(root)
+    if main not in readmes:
         report.error("README.md", f"缺少项目表标记 {PROJECTS_START} / {PROJECTS_END}")
-        return
-    table = text.split(PROJECTS_START, 1)[1].split(PROJECTS_END, 1)[0]
-    listed = set(re.findall(r"\(projects/([^/)]+)/?\)", table))
     actual = {p.name for p in projects}
-    for missing in sorted(actual - listed):
-        report.error("README.md", f"项目表里没有 projects/{missing}/")
-    for extra in sorted(listed - actual):
-        report.error("README.md", f"项目表里的 projects/{extra}/ 不存在")
+    for readme in readmes:
+        text = readme.read_text(encoding="utf-8")
+        table = text.split(PROJECTS_START, 1)[1].split(PROJECTS_END, 1)[0]
+        listed = set(re.findall(r"\(projects/([^/)]+)/?\)", table))
+        for missing in sorted(actual - listed):
+            report.error(readme.name, f"项目表里没有 projects/{missing}/")
+        for extra in sorted(listed - actual):
+            report.error(readme.name, f"项目表里的 projects/{extra}/ 不存在")
+
+
+def check_shared_libraries(root: Path, report: Report) -> None:
+    """libraries/ 下的共享库交给 tools/check_libraries.py（存在时）检查元数据。"""
+    libs_dir = root / "libraries"
+    checker = root / "tools" / "check_libraries.py"
+    if not libs_dir.is_dir() or not checker.exists():
+        return
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("wyvern_check_libraries", checker)
+    if spec is None or spec.loader is None:
+        return
+    module = importlib.util.module_from_spec(spec)
+    try:
+        spec.loader.exec_module(module)
+        check_library = module.check_library
+    except Exception as e:  # noqa: BLE001 - 检查脚本本身出错也要报告
+        report.error("tools/check_libraries.py", f"无法加载：{e}")
+        return
+    for lib in sorted(p for p in libs_dir.iterdir() if p.is_dir()):
+        for problem in check_library(lib) or []:
+            report.error(lib.relative_to(root).as_posix(), str(problem))
 
 
 def run_check(root: Path = ROOT, fix: bool = False) -> Report:
@@ -667,6 +871,7 @@ def run_check(root: Path = ROOT, fix: bool = False) -> Report:
     for project in projects:
         check_project(project, root, file_set, report, fix)
     check_root_readme(root, projects, report)
+    check_shared_libraries(root, report)
 
     md_files = [
         f for f in files if f.suffix.lower() == ".md" and "templates" not in f.relative_to(root).parts[:1]
@@ -732,6 +937,11 @@ def build_parser() -> argparse.ArgumentParser:
     bom = sub.add_parser("bom", help="把 hardware/bom.csv 渲染成 Markdown 表")
     bom.add_argument("project", help="项目目录，如 projects/env-node")
     bom.set_defaults(func=cmd_bom)
+
+    pack = sub.add_parser("sim-pack", help="把项目打包成 Velxio 网页版可导入的 zip")
+    pack.add_argument("project", help="项目目录，如 projects/env-node")
+    pack.add_argument("-o", "--output", help="输出路径，默认 sim/build/<项目名>-velxio.zip")
+    pack.set_defaults(func=cmd_sim_pack)
     return p
 
 

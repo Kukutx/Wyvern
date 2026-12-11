@@ -16,7 +16,7 @@
     "serial_wait": false,
     "upload": "USB 线直连（板载 CP2102 或 CH340 串口芯片），一直卡在 Connecting 时按住 BOOT 键",
     "velxio_kind": "esp32",
-    "diagram_type": "wokwi-esp32-devkit-v1",
+    "diagram_type": "board-velxio-esp32",
     "diagram_id": "esp"
   },
   "esp32s3": {
@@ -35,7 +35,7 @@
     "serial_wait": false,
     "upload": "USB 线接标有 UART（或 COM）的那个口；串口监视器也用这个口",
     "velxio_kind": "esp32-s3",
-    "diagram_type": "board-esp32-s3-devkitc-1",
+    "diagram_type": "board-velxio-esp32-s3",
     "diagram_id": "esp"
   },
   "esp32c3": {
@@ -54,7 +54,7 @@
     "serial_wait": false,
     "upload": "USB 线直连（板载 USB 转串口芯片）",
     "velxio_kind": "esp32-c3",
-    "diagram_type": "board-esp32-c3-devkitm-1",
+    "diagram_type": "board-velxio-esp32-c3",
     "diagram_id": "esp"
   },
   "uno": {
@@ -139,7 +139,7 @@
     "serial_wait": true,
     "upload": "按住 BOOTSEL 插 USB，第一次上传后可直接上传",
     "velxio_kind": "raspberry-pi-pico",
-    "diagram_type": "wokwi-pi-pico",
+    "diagram_type": "wokwi-raspberry-pi-pico",
     "diagram_id": "pico"
   }
 }

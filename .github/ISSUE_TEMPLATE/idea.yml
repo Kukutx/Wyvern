@@ -1,0 +1,21 @@
+name: 新想法
+description: 新项目、新功能或改进建议
+labels: ["idea"]
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: 想解决什么问题
+      description: 场景和用途，比做法更重要
+    validations:
+      required: true
+  - type: textarea
+    id: approach
+    attributes:
+      label: 初步做法
+      description: 开发板、传感器、执行器，大致的工作方式
+  - type: textarea
+    id: done
+    attributes:
+      label: 做到什么程度算完成
+      description: 可以验证的标准，如“土壤湿度低于 30% 时 1 分钟内开始浇水”

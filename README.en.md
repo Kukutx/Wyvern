@@ -1,0 +1,106 @@
+# Wyvern
+
+[![repo-check](https://github.com/Kukutx/Wyvern/actions/workflows/repo-check.yml/badge.svg)](https://github.com/Kukutx/Wyvern/actions/workflows/repo-check.yml)
+[![templates](https://github.com/Kukutx/Wyvern/actions/workflows/templates.yml/badge.svg)](https://github.com/Kukutx/Wyvern/actions/workflows/templates.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
+[中文](README.md) · **English** · [Italiano](README.it.md)
+
+Wyvern is a home for hardware and embedded projects: sensors, control and hardware–software integration on Arduino, ESP32, STM32 and RP2040. Every project follows the same layout, build pipeline, documentation style and checks. A new project is one command away, and every push runs the unit tests and builds the firmware; on boards that Velxio can simulate, CI also checks the simulation project.
+
+The name comes from the wyvern of European heraldry: a small, quick, two-legged dragon, which suits small embedded devices.
+
+Project documentation is written in Chinese. This README and the [Chinese one](README.md) cover the same ground.
+
+## Projects
+
+<!-- projects:start -->
+| Project | Board | Description |
+| --- | --- | --- |
+<!-- projects:end -->
+
+## Getting started
+
+1. Install [VS Code](https://code.visualstudio.com/) with the PlatformIO IDE extension, Git, and Python 3.10 or newer. Drivers and Windows-specific issues are covered in the [setup guide](docs/getting-started.md) (Chinese).
+2. Clone the repository:
+
+   ```bash
+   git clone https://github.com/Kukutx/Wyvern.git
+   cd Wyvern
+   ```
+
+3. Create a project from the template (`boards` lists the available board presets):
+
+   ```bash
+   python tools/wyvern.py boards
+   python tools/wyvern.py new my-sensor --board esp32 --title "Temperature logger"
+   ```
+
+   The generated project already builds, uploads, has unit tests and a CI workflow. Search for `TODO(new-project)` and fill in your own content.
+
+4. Build, upload and open the serial monitor:
+
+   ```bash
+   cd projects/my-sensor/firmware
+   pio run -t upload
+   pio device monitor        # READY means it booted; type help for the command list
+   ```
+
+5. Before committing, run `python tools/wyvern.py check`.
+
+## Layout
+
+```
+Wyvern/
+├── projects/<name>/        one directory per hardware project
+│   ├── README.md           features, parts, wiring, flashing, usage, troubleshooting
+│   ├── ROADMAP.md          done and next
+│   ├── firmware/           PlatformIO project; the source folder is also an Arduino IDE sketch
+│   ├── hardware/bom.csv    bill of materials; the table in the README is generated from it
+│   ├── docs/               wiring and other notes
+│   └── sim/                optional: Velxio simulation (circuit + automated test steps)
+├── libraries/              Arduino libraries shared across projects, referenced with symlink://
+├── templates/              new-project template and board presets (boards.json)
+├── tools/                  repository tools: wyvern.py (new, check, BOM, sim-pack) and more
+├── docs/                   general documentation
+└── .github/                CI workflows; the shared build steps live in actions/firmware/
+```
+
+## Conventions
+
+- **Firmware** is built with PlatformIO. The source folder doubles as a sketch folder that the Arduino IDE opens directly.
+- **One source of truth**: pins and parameters live in `config.h`. Wi-Fi passwords and tokens go in `secrets.h`, which is git-ignored; the repository only holds `secrets.example.h`. Parts are listed only in `hardware/bom.csv`, and the README table is generated from it.
+- **Testable logic**: anything that does not touch hardware goes into headers with unit tests that run on your computer (`pio test -e native`).
+- **Safety lives in the firmware**: timeouts, limits and cut-offs never depend on the network, a PC or a cloud service.
+- **Simulate first**: without the hardware at hand, check the logic in [Velxio](https://velxio.dev/).
+- **CI**: one GitHub Actions workflow per project, all sharing the steps in [`.github/actions/firmware`](.github/actions/firmware/action.yml). Each push runs the tests, builds the firmware and uploads it as an artifact.
+
+The full rules are in [CONTRIBUTING.md](CONTRIBUTING.md) (Chinese).
+
+## Documentation (Chinese)
+
+| Document | Contents |
+| --- | --- |
+| [Setup guide](docs/getting-started.md) | Tools and drivers, first upload, serial debugging, common problems |
+| [Board reference](docs/boards.md) | Logic levels, usable pins, boot-sensitive pins, upload methods, simulation support |
+| [Wiring and BOM rules](docs/wiring-and-bom.md) | How to document wiring and parts; power, logic levels, grounding |
+| [Firmware conventions](docs/firmware-guide.md) | Layout, non-blocking loop, configuration and secrets, logging, serial commands, tests |
+| [Velxio simulation](docs/velxio.md) | Simulating in the browser, writing simulation tests, running them in CI |
+
+## Board presets
+
+| Preset | Board | Logic | Wi-Fi | Velxio |
+| --- | --- | --- | --- | --- |
+| `esp32` | ESP32 DevKit V1 | 3.3V | ✓ | ✓ |
+| `esp32s3` | ESP32-S3-DevKitC-1 | 3.3V | ✓ | ✓ |
+| `esp32c3` | ESP32-C3-DevKitM-1 | 3.3V | ✓ | ✓ |
+| `uno` | Arduino Uno R3 | 5V | | ✓ |
+| `nano` | Arduino Nano | 5V | | ✓ |
+| `blackpill` | STM32F411CE Black Pill | 3.3V | | web editor only (paid) |
+| `pico` | Raspberry Pi Pico | 3.3V | | ✓ |
+
+Adding a board means adding one entry to [`templates/boards.json`](templates/boards.json); CI then generates a project for it and builds it.
+
+## License
+
+[MIT](LICENSE)

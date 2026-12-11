@@ -127,6 +127,26 @@ runs:
       shell: bash
       run: echo "仓库没有配置 VELXIO_CLI_TOKEN，只做了 lint。需要在 CI 里跑仿真时见 docs/velxio.md。"
 
+    - name: 打包 Velxio 网页版工程
+      id: simpack
+      if: inputs.sim-env != '' && inputs.upload == 'true'
+      shell: bash
+      env:
+        PROJECT: ${{ inputs.project }}
+      run: |
+        out="$RUNNER_TEMP/velxio/$(basename "$PROJECT")-velxio.zip"
+        python "$GITHUB_WORKSPACE/tools/wyvern.py" sim-pack "$PROJECT" -o "$out"
+        echo "path=$out" >> "$GITHUB_OUTPUT"
+        echo "name=velxio-$(basename "$PROJECT")" >> "$GITHUB_OUTPUT"
+
+    - name: 上传 Velxio 网页版工程
+      if: steps.simpack.outputs.path != ''
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: ${{ steps.simpack.outputs.name }}
+        path: ${{ steps.simpack.outputs.path }}
+        retention-days: 14
+
     - name: 整理固件
       id: collect
       if: inputs.upload == 'true'
