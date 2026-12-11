@@ -1,4 +1,5 @@
 // app.h（串口命令、运行时间）的单元测试，在电脑上运行：pio test -e native
+// 按行读取、开机秒数这些来自共享库的部件由库自己的单测覆盖，这里只测本项目的逻辑。
 #include <unity.h>
 
 #include "app.h"
@@ -27,29 +28,9 @@ static void test_parse_rejects_bad_input() {
   TEST_ASSERT_EQUAL(static_cast<int>(Cmd::Unknown), parse("a b c d"));
 }
 
-static void test_line_buffer_drops_overlong_line() {
-  app::LineBuffer<8> buf;
-  int done = 0;
-  for (const char* s = "0123456789\nkeys\r\n"; *s; ++s) done += buf.feed(*s) ? 1 : 0;
-  TEST_ASSERT_EQUAL(1, done);
-  TEST_ASSERT_EQUAL_STRING("keys", buf.line());
-}
-
-static void test_uptime_survives_millis_wraparound() {
-  app::Uptime up;
-  uint32_t now = 0;
-  for (int i = 0; i < 10; ++i) {
-    now += 0x20000000u;  // 每步约 6.2 天，累计跨过回绕
-    up.update(now);
-  }
-  TEST_ASSERT_EQUAL_UINT32(static_cast<uint32_t>(10ULL * 0x20000000u / 1000u), up.seconds());  // ULL：32 位平台上 unsigned long 只有 32 位
-}
-
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_parse_commands);
   RUN_TEST(test_parse_rejects_bad_input);
-  RUN_TEST(test_line_buffer_drops_overlong_line);
-  RUN_TEST(test_uptime_survives_millis_wraparound);
   return UNITY_END();
 }

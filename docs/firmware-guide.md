@@ -74,7 +74,7 @@ if (now - lastReadMs >= READ_PERIOD_MS) {   // 无符号减法，millis() 回绕
 
 - 比较时间一律写成 `now - last >= period`，不要写 `now >= last + period`，后者在 `millis()` 约 49.7 天回绕时出错。
 - 也不要存一个绝对的截止时间点，再用有符号差值 `(int32_t)(now - deadline) >= 0` 判断到没到：它只在 24.8 天内有效。如果条件可能很久都不满足（比如土一直是湿的），过了 24.8 天“早就到了”会被当成“还没到”，设备要再等几周才动作。状态机里的计时改成累加经过的毫秒，见 plant-waterer 的 [`controller.h`](../projects/plant-waterer/firmware/PlantWaterer/controller.h)。
-- 运行时间不要直接用 `millis() / 1000`，它 49.7 天归零一次。用模板 `app.h` 里的 `Uptime` 按整秒累加，ESP32 也可以用 64 位的 `esp_timer_get_time()`。
+- 运行时间不要直接用 `millis() / 1000`，它 49.7 天归零一次。用共享库的 `wyvern::Uptime`（wyvern_timing.h）按整秒累加，ESP32 也可以用 64 位的 `esp_timer_get_time()`。
 - 需要多步的动作（浇水 3 秒、停 1 分钟、再测量）写成状态机，每次 `loop()` 只推进一步。
 - 网络连接、传感器读取失败要能重试，不能卡死主循环。WiFi 重连用递增的间隔（模板里的 `net.h`）。
 

@@ -6,6 +6,7 @@
 // 仿真测试以它为准，改动时请保留。之后进入深度睡眠，定时醒来时串口不再输出。
 
 #include <Arduino.h>
+#include <Wyvern.h>  // 共享库 libraries/Wyvern：按行读串口
 #include <esp_sleep.h>
 #include <esp_system.h>
 #if !WYVERN_SIM
@@ -21,7 +22,7 @@
 // 深度睡眠时保留，冷启动时为全 0（magic 不对，会重新初始化）
 RTC_DATA_ATTR static beacon::Memory g_mem;
 
-static app::LineBuffer<SERIAL_LINE_MAX> g_line;
+static wyvern::LineReader<SERIAL_LINE_MAX> g_line;
 static bool g_sensorOk = false;
 static bthome::Reading g_reading;  // 最近一次测量
 static uint32_t g_windowStartMs = 0;

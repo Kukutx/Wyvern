@@ -53,7 +53,7 @@
 3. 打开串口（115200），看到 `READY`。默认是节点，节点号 1。
 4. 在要当网关的那块上输入 `role gateway`，它会重启成网关。有多个节点时，给每个节点设不同的号：`id 2`、`id 3`……
 
-也可以用 Arduino IDE：库管理器里装 RadioLib（8.x）和 Adafruit BME280，开发板选 ESP32 Dev Module，然后打开 `firmware/LoraLink/LoraLink.ino`。
+也可以用 Arduino IDE：库管理器里装 RadioLib（8.x）和 Adafruit BME280，开发板选 ESP32 Dev Module，然后打开 `firmware/LoraLink/LoraLink.ino`。另外在仓库根目录运行一次 `python tools/link_arduino_libs.py`，把共享库 Wyvern 链接进 Arduino 的库目录。
 
 ## 使用
 

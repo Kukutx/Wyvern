@@ -2,6 +2,8 @@
 // 定时读温湿度（和气压），保存 24 小时历史，提供网页仪表盘、JSON/CSV/Prometheus 接口，
 // 可选 MQTT 与 Home Assistant 自动发现；Wi-Fi 和 MQTT 可以在网页上设置。说明见 ../../README.md，参数见 config.h。
 
+#include <Wyvern.h>  // 共享库 libraries/Wyvern：按行读串口
+
 #include "config.h"
 #include "config_store.h"
 #include "mqtt_link.h"
@@ -18,7 +20,7 @@ struct SerialSink {
   void write(const char* s, size_t n) { Serial.write(reinterpret_cast<const uint8_t*>(s), n); }
 };
 
-env::LineBuffer<64> serialLine;
+wyvern::LineReader<64> serialLine;
 uint32_t lastSampleMs = 0;
 uint32_t lastInitMs = 0;
 bool initWait = false;  // 刚初始化过或刚判为故障：等 SENSOR_REINIT_MS 再试
@@ -177,12 +179,15 @@ void loop() {
   mqtt::loop();
 
   while (Serial.available() > 0) {
-    if (serialLine.feed(static_cast<char>(Serial.read()))) {
-      if (serialLine.overflowed()) {
-        Serial.println("这一行太长，已丢弃");
-      } else {
+    switch (serialLine.push(static_cast<char>(Serial.read()))) {
+      case wyvern::LineResult::Line:
         handleLine(serialLine.line());
-      }
+        break;
+      case wyvern::LineResult::TooLong:
+        Serial.println("这一行太长，已丢弃");
+        break;
+      default:
+        break;
     }
   }
 

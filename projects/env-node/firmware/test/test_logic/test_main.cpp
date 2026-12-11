@@ -268,33 +268,6 @@ static void test_parse_rejects_bad_input() {
   TEST_ASSERT_EQUAL(static_cast<int>(Cmd::Unknown), static_cast<int>(env::parseCommand("averyveryverylongword").cmd));
 }
 
-static void test_line_buffer_handles_crlf_and_overflow() {
-  env::LineBuffer<8> lb;
-  const char* input = "status\r\n";
-  bool done = false;
-  for (const char* p = input; *p; ++p) {
-    if (lb.feed(*p)) {
-      TEST_ASSERT_FALSE(done);
-      done = true;
-      TEST_ASSERT_EQUAL_STRING("status", lb.line());
-    }
-  }
-  TEST_ASSERT_TRUE(done);
-
-  bool overflowLine = false;
-  for (const char* p = "0123456789\n"; *p; ++p) {
-    if (lb.feed(*p)) overflowLine = lb.overflowed();
-  }
-  TEST_ASSERT_TRUE(overflowLine);
-
-  for (const char* p = "net\n"; *p; ++p) {
-    if (lb.feed(*p)) {
-      TEST_ASSERT_FALSE(lb.overflowed());
-      TEST_ASSERT_EQUAL_STRING("net", lb.line());
-    }
-  }
-}
-
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_sanitize_drops_implausible_values);
@@ -316,6 +289,5 @@ int main() {
   RUN_TEST(test_node_id_is_sanitized_and_has_mac_suffix);
   RUN_TEST(test_parse_commands);
   RUN_TEST(test_parse_rejects_bad_input);
-  RUN_TEST(test_line_buffer_handles_crlf_and_overflow);
   return UNITY_END();
 }

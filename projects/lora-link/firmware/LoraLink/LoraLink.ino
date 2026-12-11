@@ -10,6 +10,7 @@
 // 仿真测试和自动化脚本以它为准，改动时请保留。
 
 #include <Arduino.h>
+#include <Wyvern.h>  // 共享库 libraries/Wyvern：按行读串口、开机秒数
 #include <Preferences.h>
 #include <SPI.h>
 
@@ -31,8 +32,8 @@ uint8_t g_key[packet::kKeySize];
 uint8_t g_role = DEFAULT_ROLE;
 uint16_t g_nodeId = DEFAULT_NODE_ID;
 Preferences g_prefs;
-app::LineBuffer<SERIAL_LINE_MAX> g_line;
-app::Uptime g_uptime;
+wyvern::LineReader<SERIAL_LINE_MAX> g_line;
+wyvern::Uptime g_uptime;
 bool g_ledLevel = false;
 uint32_t g_activityMs = 0;  // 最近一次收发的时刻，之后 100 ms 内 LED 常亮
 bool g_activity = false;
