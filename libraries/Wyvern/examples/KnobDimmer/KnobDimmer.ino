@@ -39,25 +39,25 @@ void pollInputs() {
     level = wyvern::clamp(level + delta * kStepPercent, 0, 100);
     on = true;
     applyLevel();
-    logger.info("knob", "亮度 %d%%", level);
+    logger.info("knob", F("亮度 %d%%"), level);
   }
   switch (button.update(millis())) {
     case wyvern::Button::Click:
       on = !on;
       applyLevel();
-      logger.info("btn", "%s", on ? "开" : "关");
+      logger.info("btn", F("%s"), on ? "开" : "关");
       break;
     case wyvern::Button::DoubleClick:
       level = 100;
       on = true;
       applyLevel();
-      logger.info("btn", "最亮");
+      logger.info("btn", F("最亮"));
       break;
     case wyvern::Button::LongPress:
       level = 50;
       on = true;
       applyLevel();
-      logger.info("btn", "恢复 50%%");
+      logger.info("btn", F("恢复 50%%"));
       break;
     default:
       break;
@@ -65,7 +65,7 @@ void pollInputs() {
 }
 
 void report() {
-  logger.debug("stat", "count=%ld errors=%u late=%lums", knob.count(), static_cast<unsigned>(knob.errors()),
+  logger.debug("stat", F("count=%ld errors=%u late=%lums"), knob.count(), static_cast<unsigned>(knob.errors()),
                static_cast<unsigned long>(tasks.maxLateMs()));
 }
 
@@ -73,11 +73,15 @@ void setup() {
   Serial.begin(115200);
   bool irq = knob.begin();
   button.begin();
-  if (!led.begin(kLedPin, 1000, 8)) logger.error("led", "引脚 %u 不能输出 PWM", static_cast<unsigned>(kLedPin));
+  if (!led.begin(kLedPin, 1000, 8)) logger.error("led", F("引脚 %u 不能输出 PWM"), static_cast<unsigned>(kLedPin));
   applyLevel();
   tasks.every(5, pollInputs);
   tasks.every(5000, report);
-  logger.info("boot", "旋钮%s", irq ? "用中断计数" : "引脚不支持中断，改为轮询");
+  if (irq) {
+    logger.info("boot", F("旋钮用中断计数"));
+  } else {
+    logger.info("boot", F("旋钮引脚不支持中断，改为轮询"));
+  }
 }
 
 void loop() {

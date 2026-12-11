@@ -281,6 +281,13 @@ inline void analogWrite(uint8_t pin, int value) {
 enum { PA0 = 0, PA1, PA2, PA3, PA4, PA5, PA6, PA7, PA8, PB0 = 16, PB6 = 22, PB7, PB8, PB12 = 28, PB13, PB14, PB15 };
 #endif
 
+// F("...")：真核心里字符串放在闪存，类型是 const __FlashStringHelper*；AVR、ESP8266 要用 *_P 函数读
+class __FlashStringHelper;
+#define F(s) (reinterpret_cast<const __FlashStringHelper*>(s))
+#if defined(MOCK_ARCH_ESP8266)
+#define vsnprintf_P vsnprintf
+#endif
+
 // Arduino 的 String（只有本库测试用到的部分）。真实的 String 有一个给 if (str) 用的转换运算符，
 // 返回成员函数指针，能再转成 bool：没有专门重载时，传 String 的调用会悄悄匹配到参数为 bool 的版本
 class String {

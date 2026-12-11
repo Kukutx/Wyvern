@@ -31,7 +31,7 @@ wyvern::Logger<Print> logger(Serial);
 void logTemperature(float c) {
   char t[16] = "?";
   wyvern::formatFixed(t, sizeof(t), c, 1);
-  logger.info("ntc", "%s °C  风扇%s", t, fan.state() ? "开" : "关");
+  logger.info("ntc", F("%s °C  风扇%s"), t, fan.state() ? "开" : "关");
 }
 
 void setup() {
@@ -50,7 +50,7 @@ void loop() {
   if (isnan(c)) {
     fan.force(false);  // 读不到温度时关掉输出；如果接的是加热器，这样也不会一直加热
     digitalWrite(kFanPin, LOW);
-    if (sensorAlarm.allow(now)) logger.error("ntc", "传感器断线或短路（期间省略 %u 条）", sensorAlarm.suppressed());
+    if (sensorAlarm.allow(now)) logger.error("ntc", F("传感器断线或短路（期间省略 %u 条）"), sensorAlarm.suppressed());
     return;
   }
   digitalWrite(kFanPin, fan.update(c) ? HIGH : LOW);

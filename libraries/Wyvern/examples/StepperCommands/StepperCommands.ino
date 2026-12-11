@@ -33,7 +33,7 @@ bool wasRunning = false;
 // 读一个整数参数，格式不对时打印用法并返回 false
 bool argLong(int argc, char** argv, long lo, long hi, long& out) {
   if (argc == 2 && wyvern::parseLongArg(argv[1], lo, hi, &out)) return true;
-  logger.warn("cli", "%s 需要一个 %ld..%ld 的整数", argv[0], lo, hi);
+  logger.warn("cli", F("%s 需要一个 %ld..%ld 的整数"), argv[0], lo, hi);
   return false;
 }
 
@@ -58,7 +58,7 @@ void cmdHalt(int, char**) { motor.halt(); }
 void cmdOff(int, char**) { motor.enable(false); }
 void cmdOn(int, char**) { motor.enable(true); }
 void cmdWhere(int, char**) {
-  logger.info("pos", "位置 %ld，目标 %ld，速度 %d 步/秒", motor.position(), motor.target(),
+  logger.info("pos", F("位置 %ld，目标 %ld，速度 %d 步/秒"), motor.position(), motor.target(),
               static_cast<int>(motor.speed()));
 }
 
@@ -89,9 +89,9 @@ void loop() {
   if (reader.poll(Serial)) {
     wyvern::CommandLine::Result r = commands.dispatch(reader.line());
     if (r == wyvern::CommandLine::Unknown) commands.printHelp(Serial);
-    if (r == wyvern::CommandLine::TooManyArgs) logger.warn("cli", "参数太多");
+    if (r == wyvern::CommandLine::TooManyArgs) logger.warn("cli", F("参数太多"));
   }
   bool running = motor.running();
-  if (wasRunning && !running) logger.info("pos", "到达 %ld", motor.position());
+  if (wasRunning && !running) logger.info("pos", F("到达 %ld"), motor.position());
   wasRunning = running;
 }

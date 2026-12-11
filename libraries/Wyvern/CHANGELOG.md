@@ -9,7 +9,7 @@
 - `wyvern_quadrature.h`：`QuadratureDecoder` 查表正交解码，`RotaryEncoder` 中断或轮询计数。
 - `wyvern_stepper.h`：`StepPlanner` 梯形加减速规划，`Stepper` 支持 step/dir 驱动板和四线单极电机。
 - `wyvern_thermistor.h`：NTC 阻值和温度换算（B 值、Steinhart–Hart）。
-- `wyvern_log.h`：`Logger` 分级日志、`RateLimiter` 限频。
+- `wyvern_log.h`：`Logger` 分级日志、`RateLimiter` 限频。Arduino 下格式串可以写 `F("...")`，AVR、ESP8266 上留在闪存里；示例改用后在 Uno 上每个省 66~150 字节 RAM。
 - `wyvern_cli.h`：`CommandLine` 串口命令表、`parseLongArg` / `parseFloatArg`。
 - `wyvern_scheduler.h`：`Scheduler` 多个周期任务。
 - `wyvern_keypad.h`：`KeyMatrixLogic` 矩阵键盘消抖和按键事件，`Keypad` 逐行扫描（非扫描行保持高阻），`getKey()` 按键位表取字符。

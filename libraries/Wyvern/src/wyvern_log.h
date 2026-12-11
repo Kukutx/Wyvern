@@ -8,6 +8,10 @@
 // 格式化用 vsnprintf，单条超过缓冲区（默认 128 字节）的部分截掉。AVR（Uno 等）的 printf 不支持 %f，
 // 浮点数先用 formatFixed（wyvern_json.h）转成文本，再用 %s 打。
 //
+// Arduino 下格式串可以写成 F("...")：AVR、ESP8266 上字符串留在闪存里，不占 RAM（Uno 只有 2KB，
+// 一句中文日志就是几十字节）。代价是编译器不再检查这种格式串和参数是否匹配。
+//   logger.warn("cfg", F("没有可用的存储，设置不会保存"));
+//
 // RateLimiter 用来压住刷屏的消息：同一类消息每 periodMs 最多放行一次，并记下中间省略了多少条。
 
 #include <stdarg.h>
@@ -101,19 +105,66 @@ class Logger {
   void vlog(LogLevel l, const char* tag, const char* fmt, va_list ap) {
     if (!enabled(l)) return;
     char buf[N];
+    size_t n = prefix(buf, l, tag);
+    advance(n, vsnprintf(buf + n, N - n, fmt, ap));
+    out_.print(buf);
+    out_.print("\r\n");
+  }
+
+#if defined(ARDUINO)
+  // 格式串放在闪存里的版本：logger.info("tag", F("...%d"), v)
+  void error(const char* tag, const __FlashStringHelper* fmt, ...) {
+    va_list ap;
+    va_start(ap, fmt);
+    vlog(LogLevel::Error, tag, fmt, ap);
+    va_end(ap);
+  }
+  void warn(const char* tag, const __FlashStringHelper* fmt, ...) {
+    va_list ap;
+    va_start(ap, fmt);
+    vlog(LogLevel::Warn, tag, fmt, ap);
+    va_end(ap);
+  }
+  void info(const char* tag, const __FlashStringHelper* fmt, ...) {
+    va_list ap;
+    va_start(ap, fmt);
+    vlog(LogLevel::Info, tag, fmt, ap);
+    va_end(ap);
+  }
+  void debug(const char* tag, const __FlashStringHelper* fmt, ...) {
+    va_list ap;
+    va_start(ap, fmt);
+    vlog(LogLevel::Debug, tag, fmt, ap);
+    va_end(ap);
+  }
+
+  void vlog(LogLevel l, const char* tag, const __FlashStringHelper* fmt, va_list ap) {
+    if (!enabled(l)) return;
+    char buf[N];
+    size_t n = prefix(buf, l, tag);
+    const char* f = reinterpret_cast<const char*>(fmt);
+#if defined(__AVR__) || defined(ARDUINO_ARCH_ESP8266)
+    advance(n, vsnprintf_P(buf + n, N - n, f, ap));  // 闪存要按专门的方式读
+#else
+    advance(n, vsnprintf(buf + n, N - n, f, ap));  // 其他平台的闪存直接映射在地址空间里
+#endif
+    out_.print(buf);
+    out_.print("\r\n");
+  }
+#endif
+
+ private:
+  // 时间戳、级别字母和 tag，返回写了多少字节
+  size_t prefix(char* buf, LogLevel l, const char* tag) const {
     size_t n = 0;
     if (clock_ != nullptr) {
       uint32_t ms = clock_();
       n = advance(n, snprintf(buf, N, "[%5lu.%03u] ", static_cast<unsigned long>(ms / 1000u),
                               static_cast<unsigned>(ms % 1000u)));
     }
-    n = advance(n, snprintf(buf + n, N - n, "%c %s: ", logLevelLetter(l), tag ? tag : "-"));
-    advance(n, vsnprintf(buf + n, N - n, fmt, ap));
-    out_.print(buf);
-    out_.print("\r\n");
+    return advance(n, snprintf(buf + n, N - n, "%c %s: ", logLevelLetter(l), tag ? tag : "-"));
   }
 
- private:
   // snprintf 返回“本该写入”的长度，可能超过剩余空间；这里截到缓冲区末尾
   static size_t advance(size_t n, int written) {
     if (written <= 0) return n;

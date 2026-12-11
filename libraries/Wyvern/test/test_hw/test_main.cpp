@@ -853,6 +853,34 @@ void test_keypad_scan_and_keys() {
   TEST_ASSERT_EQUAL(2, constRaw.logic().pressedCount());
 }
 
+struct LogCapture {
+  char text[160] = "";
+  void print(const char* s) { strncat(text, s, sizeof(text) - strlen(text) - 1); }
+};
+
+void test_logger_flash_format_strings() {
+  LogCapture out;
+  Logger<LogCapture, 48> logger(out, LogLevel::Info, nullptr);
+  logger.info("cfg", F("period=%u name=%s"), 250u, "kitchen");
+  TEST_ASSERT_EQUAL_STRING("I cfg: period=250 name=kitchen\r\n", out.text);
+  out.text[0] = '\0';
+  logger.debug("pid", F("不输出 %d"), 1);  // 级别不够
+  TEST_ASSERT_EQUAL_STRING("", out.text);
+  logger.warn("w", F("%s"), "012345678901234567890123456789012345678901234567890123456789");  // 超长截断
+  TEST_ASSERT_EQUAL(47u + 2u, strlen(out.text));
+  out.text[0] = '\0';
+  logger.error(nullptr, F("x"));
+  TEST_ASSERT_EQUAL_STRING("E -: x\r\n", out.text);
+  Logger<LogCapture> timed(out, LogLevel::Debug, clockMs);
+  out.text[0] = '\0';
+  mock::advanceMs(1234);
+  timed.debug("t", F("ok"));
+  char expect[40];
+  snprintf(expect, sizeof(expect), "[%5lu.%03u] D t: ok\r\n", static_cast<unsigned long>(millis() / 1000u),
+           static_cast<unsigned>(millis() % 1000u));
+  TEST_ASSERT_EQUAL_STRING(expect, out.text);
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_pwm_begin_and_write);
@@ -896,6 +924,7 @@ int main() {
   RUN_TEST(test_i2c_recover_bus);
   RUN_TEST(test_i2c_scan);
   RUN_TEST(test_keypad_scan_and_keys);
+  RUN_TEST(test_logger_flash_format_strings);
   RUN_TEST(test_watchdog_begin_feed_and_platform_timeouts);
   RUN_TEST(test_watchdog_end_and_reset_reason);
 #if defined(MOCK_ESP32_CORE)

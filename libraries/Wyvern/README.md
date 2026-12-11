@@ -41,7 +41,7 @@ Arduino IDE 靠这一行找到本库，所以即使只用其中一部分，也�
 | `wyvern_battery.h` | 分压换算、带回差的电量分级、锂电剩余电量估算 | 否 |
 | `wyvern_thermistor.h` | NTC 热敏电阻：ADC 读数换算阻值，B 值或 Steinhart–Hart 公式换算温度，断线 / 短路返回 `NAN` | 否 |
 | `wyvern_scheduler.h` | `Scheduler`：多个周期任务，可增删、暂停、改周期，记录最大延迟 | 否 |
-| `wyvern_log.h` | `Logger` 分级日志（时间戳、单条定长缓冲，超长截断）、`RateLimiter` 限频 | 否 |
+| `wyvern_log.h` | `Logger` 分级日志（时间戳、单条定长缓冲，超长截断；Arduino 下格式串可写 `F("...")`，AVR、ESP8266 上不占 RAM）、`RateLimiter` 限频 | 否 |
 | `wyvern_cli.h` | `CommandLine` 串口命令表（就地拆分参数）、`parseLongArg` / `parseFloatArg` 严格解析 | 否 |
 | `wyvern_config.h` | `ConfigTable` 可调参数表：字段直接指向自己的配置结构体，按名字读写、检查范围和长度，一行接进串口命令（`set gain 2.5`），整表导出 JSON | 否 |
 | `wyvern_json.h` | `JsonBuffer` 定长缓冲区拼 JSON（自动逗号、转义，溢出可检测，NaN 写 `null`）；`formatFixed` 不靠 printf 格式化小数，AVR 也能用 | 否 |

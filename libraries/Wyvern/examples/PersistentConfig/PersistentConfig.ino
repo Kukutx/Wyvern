@@ -53,7 +53,11 @@ void cmdConfig(int argc, char** argv) {
 }
 
 void cmdSave(int, char**) {
-  logger.info("cfg", "%s", settings.save(cfg) ? "已保存" : "保存失败（这个平台没有可用的存储）");
+  if (settings.save(cfg)) {
+    logger.info("cfg", F("已保存"));
+  } else {
+    logger.warn("cfg", F("保存失败（这个平台没有可用的存储）"));
+  }
 }
 
 void cmdDefaults(int, char**) {
@@ -73,9 +77,9 @@ wyvern::CommandLine commands(kCommands, sizeof(kCommands) / sizeof(kCommands[0])
 void setup() {
   Serial.begin(115200);
   pinMode(kLedPin, OUTPUT);
-  if (!settings.begin()) logger.warn("cfg", "这个平台没有可用的存储，设置不会保存");
+  if (!settings.begin()) logger.warn("cfg", F("这个平台没有可用的存储，设置不会保存"));
   wyvern::SettingsStatus st = settings.load(cfg, kDefaults);
-  logger.info("cfg", "读取设置：%s", wyvern::settingsStatusName(st));  // 第一次上电是 empty
+  logger.info("cfg", F("读取设置：%s"), wyvern::settingsStatusName(st));  // 第一次上电是 empty
   apply();
   config.print(Serial);
 }

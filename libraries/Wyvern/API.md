@@ -333,6 +333,12 @@ logger.debug("pid", "err=%d", err);              // 级别低于 Info，不输�
 
 格式化用 vsnprintf，单条超过缓冲区（默认 128 字节）的部分截掉。AVR（Uno 等）的 printf 不支持 %f，浮点数先用 formatFixed（wyvern_json.h）转成文本，再用 %s 打。
 
+Arduino 下格式串可以写成 F("...")：AVR、ESP8266 上字符串留在闪存里，不占 RAM（Uno 只有 2KB，一句中文日志就是几十字节）。代价是编译器不再检查这种格式串和参数是否匹配。
+
+```cpp
+logger.warn("cfg", F("没有可用的存储，设置不会保存"));
+```
+
 RateLimiter 用来压住刷屏的消息：同一类消息每 periodMs 最多放行一次，并记下中间省略了多少条。
 
 - `typedef uint32_t (*ClockMsFn)()`
@@ -362,6 +368,11 @@ RateLimiter 用来压住刷屏的消息：同一类消息每 periodMs 最多放�
 - `void info(const char* tag, const char* fmt, ...)`
 - `void debug(const char* tag, const char* fmt, ...)`
 - `void vlog(LogLevel l, const char* tag, const char* fmt, va_list ap)`：已有 va_list 时用它（例如自己再包一层可变参数函数）
+- `void error(const char* tag, const __FlashStringHelper* fmt, ...)`：格式串放在闪存里的版本：logger.info("tag", F("...%d"), v)
+- `void warn(const char* tag, const __FlashStringHelper* fmt, ...)`
+- `void info(const char* tag, const __FlashStringHelper* fmt, ...)`
+- `void debug(const char* tag, const __FlashStringHelper* fmt, ...)`
+- `void vlog(LogLevel l, const char* tag, const __FlashStringHelper* fmt, va_list ap)`
 
 ### `class RateLimiter`
 
