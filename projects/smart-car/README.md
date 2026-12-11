@@ -15,7 +15,8 @@ ESP32 自己开一个 WiFi 热点，手机连上后用浏览器打开 `http://19
 - 安全停车：500ms 收不到指令（手机锁屏、切后台、走出信号范围）自动停车；起步和换向有斜坡，减少电机冲击和电压骤降。
 - 避障：前方小于 20cm 时禁止前进，后退和原地转向不受影响；网页上可开关，并实时显示距离。
 - 串口调试：串口监视器里输入同样的指令也能控制，方便仿真和排错。
-- AI 控制：接入家里 WiFi 后，可以在电脑上用自然语言指挥（“前进 50 厘米然后右转”），模型可选云端 Claude 或本地 Ollama，见 [AI 控制](#ai-控制)。
+- AI 控制：接入家里 WiFi 后，可以在电脑上用自然语言指挥（“前进 50 厘米然后右转”“回到起点”“看看前面有什么”），模型可选云端 Claude 或本地 Ollama，见 [AI 控制](#ai-控制)。
+- 可选扩展：测速码盘（距离和角度闭环）、电池电压保护、舵机扫描、三路循迹、车载摄像头、离线语音遥控器，按需加装，见 [扩展模块](#扩展模块可选)。
 - 所有引脚、热点名、速度上限都在 [`firmware/SmartCar/config.h`](firmware/SmartCar/config.h) 一个文件里改。
 
 ## 物料清单
@@ -108,7 +109,8 @@ wyvern-ai chat --car sim                          # 先用内置模拟器试，�
 wyvern-ai web --car http://wyvern-car.local       # 连真车，浏览器打开 http://localhost:8765
 ```
 
-模型默认用云端 Claude，加 `--provider ollama` 改用本地模型。为什么这样设计、安全如何保证，见 [docs/ai.md](docs/ai.md)。
+模型默认用云端 Claude，加 `--provider ollama` 改用本地模型。网关启动时读取小车的 `/api/info`，装了哪些模块就给模型哪些工具：
+有码盘时“前进 50 厘米”由固件闭环完成，装了舵机能先扫描再绕行，接了摄像头能看图回答。为什么这样设计、安全如何保证，见 [docs/ai.md](docs/ai.md)。
 
 ## 调参
 
@@ -120,6 +122,22 @@ wyvern-ai web --car http://wyvern-car.local       # 连真车，浏览器打开 
 | `OBSTACLE_CM` | 20 | 车速快、刹不住时调大 |
 | `INVERT_LEFT/RIGHT` | 0 | 推前进时某个轮子反转 |
 | `JOY_DEADZONE` | 8 | 摇杆在中间时车还会微动 |
+
+## 扩展模块（可选）
+
+每个模块在 `config.h` 里有一个开关，默认都关；不装也不影响基本功能。全部打开的编译环境是 `pio run -e esp32dev-full`。
+
+| 模块 | 开关 | 接线 | 带来什么 |
+| --- | --- | --- | --- |
+| 测速码盘 ×2（HC-020K 等，20 槽码盘） | `ENABLE_ENCODERS` | 左 GPIO34、右 GPIO35（模块输出 5V 时分压） | `/api/move`、`/api/turn` 闭环，误差几个百分点；里程计 `/api/status` 的 `odo` |
+| 电池电压检测 | `ENABLE_BATTERY` | 电池正极 → 100kΩ → GPIO36 → 47kΩ → GND | 低电量提示，低于 6.4V 拒绝行驶，保护 18650 |
+| SG90 舵机云台（超声波装在上面） | `ENABLE_SERVO` | 信号 GPIO17，电源接 5V | `/api/scan` 左右扫描测距，AI 用来找空旷方向 |
+| 三路循迹模块（TCRT5000） | `ENABLE_LINE` | 左 GPIO21、中 GPIO22、右 GPIO23 | `/api/line` 沿黑线行驶 |
+| 车载摄像头（ESP32-CAM） | 独立板子 | 只接 5V 和 GND | AI 的 `look` 工具，手机看实时画面，见 [camera/](camera/) |
+| 离线语音遥控器（ESP32-S3 + INMP441） | 独立板子 | 见 [voice/](voice/) | 说 “Hi ESP, go forward” 直接控车，不用电脑和网络 |
+
+码盘的轮径、轮距（`WHEEL_DIAMETER_MM`、`TRACK_WIDTH_MM`）按实物量一下填进 `config.h`，转角才准。
+`/api/info` 会告诉调用方当前固件开了哪些模块和各项限值。
 
 ## 常见问题
 
@@ -143,8 +161,10 @@ smart-car/
 │   ├── ai.md                # AI 方案与安全设计
 │   └── velxio-sim.md        # Velxio 仿真步骤
 ├── ai-bridge/               # 电脑端 AI 网关（Python）
+├── camera/                  # 车载摄像头固件（ESP32-CAM）
+├── voice/                   # 离线语音遥控器固件（ESP32-S3 + ESP-SR）
 └── firmware/
-    ├── platformio.ini       # esp32dev（真板）、esp32dev-sim（仿真）、esp32dev-full（全部模块）、native（单元测试）
+    ├── platformio.ini       # esp32dev（真板）、esp32dev-full（全部模块）、esp32dev-sim（仿真）、native（单元测试）
     ├── SmartCar/            # 固件源码，也是 Arduino IDE 草图目录
     │   ├── SmartCar.ino     # 主程序：WiFi、HTTP、WebSocket、/api/*、控制循环
     │   ├── config.h         # 所有可调参数
@@ -162,4 +182,4 @@ smart-car/
 
 ## 路线图
 
-测速码盘、离线语音命令词、摄像头 + 多模态等后续计划见 [ROADMAP.md](ROADMAP.md)。
+已完成和后续计划见 [ROADMAP.md](ROADMAP.md)。
