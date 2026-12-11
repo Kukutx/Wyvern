@@ -33,6 +33,8 @@
 //     wyvern_bme280.h      Bme280 温度、湿度、气压（也认 BMP280）
 //     wyvern_bh1750.h      Bh1750 环境光照度
 //     wyvern_ina219.h      Ina219 电流、电压、功率
+//     wyvern_scd4x.h       Scd4x 二氧化碳、温度、湿度（SCD40 / SCD41）
+//     wyvern_ads1115.h     Ads1115 16 位模数转换，4 路单端或 2 路差分
 //   纯逻辑 + 硬件封装（逻辑部分可在电脑上测试，Arduino 下多出右边的类）
 //     wyvern_analog.h      读数换算毫伏                               → 各平台 ADC 满量程、参考电压，readMilliVolts
 //     wyvern_button.h      ButtonLogic 单击 / 双击 / 长按 / 连发      → Button
@@ -58,6 +60,7 @@
 #define WYVERN_VERSION_MINOR 3
 #define WYVERN_VERSION_PATCH 0
 
+#include "wyvern_ads1115.h"
 #include "wyvern_analog.h"
 #include "wyvern_battery.h"
 #include "wyvern_bh1750.h"
@@ -84,6 +87,7 @@
 #include "wyvern_quadrature.h"
 #include "wyvern_queue.h"
 #include "wyvern_relay.h"
+#include "wyvern_scd4x.h"
 #include "wyvern_scheduler.h"
 #include "wyvern_settings.h"
 #include "wyvern_state.h"

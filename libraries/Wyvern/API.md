@@ -37,6 +37,8 @@
 - [wyvern_bme280.h](#wyvern_bme280h)：Bme280 温度、湿度、气压（也认 BMP280）
 - [wyvern_bh1750.h](#wyvern_bh1750h)：Bh1750 环境光照度
 - [wyvern_ina219.h](#wyvern_ina219h)：Ina219 电流、电压、功率
+- [wyvern_scd4x.h](#wyvern_scd4xh)：Scd4x 二氧化碳、温度、湿度（SCD40 / SCD41）
+- [wyvern_ads1115.h](#wyvern_ads1115h)：Ads1115 16 位模数转换，4 路单端或 2 路差分
 
 **纯逻辑 + 硬件封装（逻辑部分可在电脑上测试，Arduino 下多出右边的类）**
 
@@ -892,6 +894,10 @@ uint16_t conversionMs() const;                              // 发命令后多�
 template <class W> SensorRead read(W& wire);                // 读结果、校验、换算
 ```
 
+- 初始化要分几步、每步之间要等（比如 SCD4x 停止测量后要等 500 ms）：init() 改为返回 SensorRead，Busy 表示这一步做完了、settleMs 后再调用一次，Done 表示全部完成，Failed 下个周期从头再来。做到第几步用 initStep() / setInitStep() 记，begin() 和失败后基类会清零。
+- read() 返回 Busy 时基类默认每 5 ms 再读一次，最多 10 次。设备要等得更久，或者一次读要分几步（先问数据好了没有、再读数据），在构造函数里调用 setBusyRetry(间隔, 次数)。
+- 传感器按自己的节拍出数据（SCD4x）：调用 setPeriodFromRead(true)，周期改为从拿到数据的时刻算起，每次和传感器重新对齐，两边时钟有偏差也不会越差越多；setMinPeriod() 限制 setPeriod() 的下限。
+
 - `template <class TwoWireT> bool i2cProbe(TwoWireT& wire, uint8_t address)`：设备是否应答这个地址
 - `template <class TwoWireT> bool i2cWrite(TwoWireT& wire, uint8_t address, const uint8_t* data, uint8_t len)`：写 len 个字节（一次传输，结尾发 STOP）。地址和每个字节都应答才返回 true
 - `template <class TwoWireT> bool i2cRead(TwoWireT& wire, uint8_t address, uint8_t* buf, uint8_t len)`：读 len 个字节。设备给的字节数不对时返回 false，多出来的字节读掉丢弃
@@ -913,14 +919,14 @@ template <class W> SensorRead read(W& wire);                // 读结果、校�
 
 按周期测量的 I2C 传感器驱动的公共流程，用法和自己写驱动的方法见本文件开头
 
-- `template <class TwoWireT> bool begin(TwoWireT& wire, uint32_t now = 0)`：立即初始化一次，返回设备是否应答并完成初始化。失败时 update() 会继续按周期重试
+- `template <class TwoWireT> bool begin(TwoWireT& wire, uint32_t now = 0)`：立即初始化一次（分步初始化的驱动只做第一步，其余由 update() 推进），返回设备是否应答。失败时 update() 会继续按周期重试
 - `template <class TwoWireT> bool update(TwoWireT& wire, uint32_t now)`：每轮 loop 调用，读到新数据的那一轮返回 true
 - `bool ok() const`：有过读数，且最近没有连续失败 3 次
 - `uint32_t errors() const`：累计失败次数（初始化、发命令、读结果）
 - `uint8_t consecutiveErrors() const`
 - `uint8_t address() const`
 - `uint32_t period() const`
-- `void setPeriod(uint32_t ms)`：改测量周期，下一次测量起生效
+- `void setPeriod(uint32_t ms)`：改测量周期，下一次测量起生效。不会短于驱动规定的下限（比如 SCD4x 不能比传感器的节拍短）
 
 - `inline bool i2cRecoverBus(uint8_t sda, uint8_t scl, uint8_t halfPeriodUs = 5)`（需要 Arduino）：让卡住的 I2C 总线恢复空闲。返回 true 表示 SDA、SCL 都已是高电平。halfPeriodUs 是时钟半周期，默认 5 µs（约 100 kHz）。SCL 一直被拉低（短路、从机死锁）时返回 false
 
@@ -1067,7 +1073,7 @@ void loop() {
 ### `class Bh1750 : public I2cSensor<Bh1750>`
 
 - `explicit Bh1750(uint8_t address = 0x23, Resolution resolution = Resolution::High, uint32_t periodMs = 1000)`
-- `bool setMeasurementTime(uint8_t mtreg)`：31～254，超出范围返回 false、不改。下一次测量前重新初始化，写进传感器
+- `bool setMeasurementTime(uint8_t mtreg)`：31～254，超出范围返回 false、不改。正在进行的测量照旧按原来的值换算，之后重新初始化写进传感器
 - `uint8_t measurementTime() const`
 - `float lux() const`：最近一次读数（lx）；还没读到时是 NaN
 - `static float toLux(uint16_t raw, uint8_t mtreg, Resolution resolution)`：原始读数换算 lx：raw / 1.2 × 69 / mtreg，High2 再除以 2
@@ -1120,6 +1126,131 @@ void loop() {
 - `Shunt80mV`
 - `Shunt160mV`
 - `Shunt320mV`
+
+## wyvern_scd4x.h
+
+Sensirion SCD40 / SCD41 二氧化碳传感器（光声原理，同时给出温度和湿度），I2C 地址固定 0x62。不阻塞。
+
+```cpp
+wyvern::Scd4x co2;  // 周期测量，约 5 秒一个读数
+void setup() { Wire.begin(); co2.begin(Wire, millis()); }
+void loop() {
+  if (co2.update(Wire, millis())) {
+    Serial.print(co2.ppm());
+    Serial.println(" ppm");
+  }
+}
+```
+
+- 三种模式：Periodic（约 5 秒一次，默认）、LowPower（约 30 秒一次，省电）、SingleShot（只有 SCD41：每个周期测一次、测完空闲，周期由构造参数给，最短 5 秒）。
+- 传感器按自己的节拍出数据。驱动先问数据好了没有再读，不会读到 NACK；周期比传感器的节拍略短，每次拿到数据后重新对齐，两边时钟有偏差也不会漏读或越等越久。
+- 初始化分几步：停止测量（等 500 ms）、重新加载设置、读序列号校验、写配置、开始测量，由 update() 一步步推进，不卡 loop()。第一个读数在开始测量约 5 秒后。SCD41 若被别的程序设成了睡眠，第一次初始化会失败并发唤醒命令，下一个周期再初始化就好。
+- setAmbientPressure(hPa)：传当前气压（比如 BME280 的读数）做压力补偿，测量中随时可以调用，读完下一个数据时写给传感器。没有气压计时用 setAltitude() 按海拔补偿。气压偏离 1013 hPa 越多，补偿越重要。
+- setTemperatureOffset()：传感器自身和外壳发热会让温度读数偏高，出厂默认按 4 °C 补偿。这个值只影响温度和湿度读数，不影响 CO2。
+- 自动自校准（ASC）出厂开启：它假定传感器累计运行的每一周里，至少有一次连续运行 4 小时以上、期间接触到室外新鲜空气（约 400 ppm）。长期放在不通风的地方（大棚、密闭箱）要用 setAutoCalibration(false) 关掉。
+- 改温度补偿、海拔、ASC 会让驱动重新初始化一次（这些命令只能在传感器空闲时发），设置不写入传感器的 EEPROM，断电后由驱动重新写。
+- scd4xDecode() 是纯逻辑，可以单独用来解码别的方式读来的 9 字节数据。
+
+- `inline bool scd4xDecode(const uint8_t* b, uint16_t& ppm, float& celsius, float& humidity)`：read_measurement 的 9 字节：CO2、温度、湿度三个 16 位数（高字节在前），各跟 1 字节 CRC-8。三个 CRC 都对才返回 true
+
+### `class Scd4x : public I2cSensor<Scd4x>`
+
+SCD40 / SCD41，用法见文件开头
+
+- `explicit Scd4x(Mode mode = Mode::Periodic, uint32_t periodMs = 60000)`：periodMs 只在 SingleShot 模式下用（最短 5000）；另外两种模式的节拍由传感器决定 begin() 只做初始化的第一步（停止测量），返回传感器是否应答，后面几步由 update() 推进。setPeriod()：单次测量模式最短 5 秒；另外两种模式可以比传感器的节拍长（每次读最新的一个数据），不能比默认值（4.5 秒、28.5 秒）短
+- `uint16_t ppm() const`
+- `float celsius() const`
+- `float humidity() const`
+- `uint64_t serialNumber() const`：48 位序列号，初始化时读出（CRC 校验过），没读到时是 0
+- `Mode mode() const`
+- `void setAmbientPressure(float hpa)`：当前气压（hPa，700～1200），读完下一个数据时写给传感器；NaN 或超出范围时忽略
+- `void setAltitude(uint16_t meters)`：安装地点的海拔（米，0～3000）。设了 setAmbientPressure() 之后以气压为准
+- `void setTemperatureOffset(float celsius)`：温度补偿（°C，0～20），出厂默认 4
+- `void setAutoCalibration(bool on)`
+
+#### `enum class Mode : uint8_t`
+
+- `Periodic`
+- `LowPower`
+- `SingleShot`
+
+## wyvern_ads1115.h
+
+TI ADS1115 16 位模数转换器（4 路单端或 2 路差分，内置可编程增益），I2C。不阻塞。
+
+```cpp
+wyvern::Ads1115 adc(0x48, wyvern::Ads1115::Range::V4_096);
+void setup() {
+  Wire.begin();
+  adc.useInput(wyvern::Ads1115::Input::Ain0);
+  adc.useInput(wyvern::Ads1115::Input::Ain1);
+  adc.begin(Wire, millis());
+}
+void loop() {
+  if (adc.update(Wire, millis())) Serial.println(adc.volts(wyvern::Ads1115::Input::Ain0), 4);
+}
+```
+
+- 每个周期把 useInput() 选中的输入按顺序各转换一次（单次转换模式，转换完自动掉电），全部转完的那一轮 update() 返回 true。默认只用 Ain0。
+- 地址由 ADDR 脚决定：接 GND 0x48、VDD 0x49、SDA 0x4A、SCL 0x4B，一条总线最多 4 片。
+- 量程（Range）是正负满量程电压，默认 ±2.048 V，数值越小分辨率越高（±0.256 V 档每个数 7.8 µV）。不管量程多大，输入引脚的电压都不能超出 GND - 0.3 V～VDD + 0.3 V：3.3 V 供电时选 ±4.096 V 档量 0～3.3 V，读数不会到满量程。单端输入只有正半边，可用 15 位。
+- 采样率（Rate）越低噪声越小，默认 128 次每秒（一次约 8 ms）；内部振荡器有 ±10% 误差，等待时间按慢的算。
+- 转换时间、量程都按 ADS1115。12 位的 ADS1015 寄存器相同但数据左对齐、采样率不同，这个驱动不支持。
+
+### `class Ads1115 : public I2cSensor<Ads1115>`
+
+ADS1115，用法见文件开头
+
+- `explicit Ads1115(uint8_t address = 0x48, Range range = Range::V2_048, Rate rate = Rate::Sps128, uint32_t periodMs = 100)`
+- `void useInput(Input in)`：把一个输入加进每个周期的转换列表（最多 8 种，按 Input 的顺序转换）
+- `void clearInputs()`
+- `int16_t raw(Input in) const`：最近一次的原始读数（-32768～32767），没用的输入是 0
+- `float volts(Input in) const`：换算成伏特（按转换这个读数时的量程）
+- `Range range() const`
+- `Rate rate() const`
+- `void setRange(Range r)`：改量程或采样率：这个周期照旧转换完，之后重新初始化，下个周期起生效
+- `void setRate(Rate r)`
+- `static float toVolts(int16_t raw, Range range)`
+- `static uint16_t fullScaleMv(Range range)`
+- `static uint16_t samplesPerSecond(Rate rate)`
+- `uint16_t configValue(Input in) const`：配置寄存器的值：开始一次单次转换、选输入、量程、采样率（已生效的），比较器关闭
+
+#### `enum class Input : uint8_t`
+
+输入（多路选择器）：单端 AinN 对 GND，DiffXY 是 AINX - AINY
+
+- `Diff01`
+- `Diff03`
+- `Diff13`
+- `Diff23`
+- `Ain0`
+- `Ain1`
+- `Ain2`
+- `Ain3`
+
+#### `enum class Range : uint8_t`
+
+正负满量程电压
+
+- `V6_144`
+- `V4_096`
+- `V2_048`
+- `V1_024`
+- `V0_512`
+- `V0_256`
+
+#### `enum class Rate : uint8_t`
+
+每秒转换次数
+
+- `Sps8`
+- `Sps16`
+- `Sps32`
+- `Sps64`
+- `Sps128`
+- `Sps250`
+- `Sps475`
+- `Sps860`
 
 ## wyvern_analog.h
 

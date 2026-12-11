@@ -1,12 +1,18 @@
 // I2C 传感器驱动的模糊测试（libFuzzer）：总线上每次传输应答与否、回几个字节、回什么，以及调用的时间间隔、
 // 中途改周期、重新 begin()、改 BH1750 测量时间，都由模糊器决定。检查：
 // - update() 返回 true 的那一轮一定读过数据，驱动给出的数值和这里另写的双精度参考解码一致、在物理范围内，
-//   CRC 不对的数据（按另写的逐位 CRC 判断）永远不会被接受；BME280 的整数补偿和数据手册的浮点版公式对照
-//   （校准参数取真实芯片附近的值；校准数据乱的时候只要求不溢出、结果有限）；
+//   CRC 不对的数据（按另写的逐位 CRC 判断，模拟设备偶尔只弄坏其中一个 CRC）永远不会被接受；
+//   BME280 的整数补偿和数据手册的浮点版公式对照（校准参数取真实芯片附近的值；校准数据乱的时候只要求
+//   不溢出、结果有限）；
 // - 发测量命令后要等够数据手册的转换时间才读，初始化后要等够稳定时间才发第一个命令；
-// - 一次 update() 最多 4 次总线传输（BME280 初始化读校准数据那一步 10 次）；成功后 ok() 为
-// true、连续失败数清零；累计失败数不减少；
-// - 时间从任意起点开始、跨大步前进，覆盖 millis() 回绕。
+// - 一次 update() 最多 4 次总线传输（BME280 初始化读校准数据那一步 10 次，ADS1115 5 次）；
+//   成功后 ok() 为 true、连续失败数清零；累计失败数不减少；
+// - SCD4x：每条命令（和读）离上一条被接受的命令至少隔它的执行时间（停止测量 500 ms、重新加载 30 ms、
+//   单次测量 5 s、其余 1 ms）；只能空闲时发的命令不会在周期测量中发出；读数前一定问过数据好了没有；
+// - ADS1115：读转换结果之前一定读到过“转换完成”；每个周期选中的输入都转换过、读数对应各自的输入；
+//   写进去的配置的量程、采样率、单次模式和驱动的设置一致；
+// - 时间从任意起点开始、跨大步前进，覆盖 millis() 回绕；中途改配置（SCD4x 的海拔、温度补偿、ASC、气压，
+//   ADS1115 的输入、量程、采样率）。
 //
 // 运行：python tools/native_fuzz.py libraries/Wyvern -k sensors --time 60
 
@@ -16,10 +22,12 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "wyvern_ads1115.h"
 #include "wyvern_bh1750.h"
 #include "wyvern_bme280.h"
 #include "wyvern_humidity.h"
 #include "wyvern_ina219.h"
+#include "wyvern_scd4x.h"
 
 #define CHECK(cond)                                                            \
   do {                                                                         \
@@ -60,7 +68,28 @@ uint8_t refCrc(const uint8_t* b, size_t n) {
   return static_cast<uint8_t>(crc);
 }
 
-enum class Kind : uint8_t { Sht4x, Sht3x, Aht20, Bh1750, Ina219, Bme280 };
+enum class Kind : uint8_t { Sht4x, Sht3x, Aht20, Bh1750, Ina219, Bme280, Scd4x, Ads1115 };
+const uint8_t kKinds = 8;
+
+// SCD4x 命令执行时间（Sensirion 官方驱动发命令后等的时间）
+uint32_t scdExecMs(uint16_t cmd) {
+  switch (cmd) {
+    case 0x3F86:
+      return 500;
+    case 0x3646:
+    case 0x36F6:
+      return 30;
+    case 0x219D:
+      return 5000;
+    default:
+      return 1;
+  }
+}
+
+bool scdIdleOnly(uint16_t cmd) {
+  return cmd == 0x3646 || cmd == 0x3682 || cmd == 0x241D || cmd == 0x2427 || cmd == 0x2416 || cmd == 0x21B1 ||
+         cmd == 0x21AC || cmd == 0x219D;
+}
 
 // 模拟总线：应答和回复都从模糊输入里取。“正确”的回复按设备协议生成（CRC 对、INA219 读回写入的配置），
 // 其余情况回随机字节、少回或不应答
@@ -71,7 +100,7 @@ class FuzzBus {
   uint32_t now = 0;
   int transfers = 0;
   // 最近一次数据读取
-  uint8_t last[8] = {};
+  uint8_t last[16] = {};
   size_t lastLen = 0;
   uint32_t lastReadAt = 0;
   // INA219 最近读到的两个寄存器
@@ -89,6 +118,26 @@ class FuzzBus {
   bool calibRealistic = true;  // BME280 最近读到的校准数据是按真实芯片生成的
   int genTp[12] = {};          // 生成的校准参数，用来核对驱动的解析
   int genH[6] = {};            // h1～h6
+  // SCD4x：最近一条被接受的命令、周期测量状态、数据好了没有
+  uint16_t scdCmd = 0;
+  uint32_t scdCmdAt = 0;
+  bool scdHaveCmd = false;
+  bool scdSkipTiming = false;  // 重新 begin() 后的第一条命令不查间隔
+  bool scdPeriodic = false;
+  bool scdReadyAnswered = false;  // 最近一次数据就绪查询的回答是“好了”
+  bool scdShotDone = false;       // 单次测量命令被接受过
+  // ADS1115：最近写的配置、正在进行的转换、转换完成标志、本周期转换完的输入
+  uint16_t adsConfig = 0;
+  uint8_t adsMux = 0;
+  uint8_t adsRate = 0;
+  uint32_t adsStartAt = 0;
+  bool adsConverting = false;
+  bool adsReady = false;
+  uint8_t adsDone = 0;
+  int16_t adsValue[8] = {};
+  uint8_t adsPgaOf[8] = {};  // 各输入最近一次转换的量程
+  // BH1750：写进传感器的测量时间，和正在进行的那次测量用的
+  uint8_t bhMtHigh = 69 >> 5, bhMt = 69, bhMtMeasure = 69;
 
   void beginTransmission(uint8_t) { txLen_ = 0; }
   size_t write(uint8_t b) {
@@ -97,6 +146,7 @@ class FuzzBus {
   }
   uint8_t endTransmission(bool = true) {
     transfers++;
+    if (kind_ == Kind::Scd4x) scdCheckGap();
     if (in_.u8() % 8 == 0) return 2;  // 不应答
     noteWrite();
     return 0;
@@ -105,6 +155,7 @@ class FuzzBus {
     transfers++;
     rxLen_ = rxPos_ = 0;
     if (len > sizeof(rx_)) abort();
+    if (kind_ == Kind::Scd4x) scdCheckGap();
     const uint8_t mode = in_.u8() % 8;
     if (mode == 0) return 0;  // 不应答
     if (mode == 1) {          // 少回
@@ -141,8 +192,15 @@ class FuzzBus {
         if (txLen_ == 3 && c == 0xAC) markMeasure(c);
         break;
       case Kind::Bh1750:
-        if ((c & 0xE0) == 0x60) markInit();  // 测量时间低 5 位是初始化的最后一条
-        if (c == 0x20 || c == 0x21 || c == 0x23) markMeasure(c);
+        if ((c & 0xF8) == 0x40) bhMtHigh = c & 0x07;
+        if ((c & 0xE0) == 0x60) {  // 测量时间低 5 位是初始化的最后一条
+          bhMt = static_cast<uint8_t>((bhMtHigh << 5) | (c & 0x1F));
+          markInit();
+        }
+        if (c == 0x20 || c == 0x21 || c == 0x23) {
+          bhMtMeasure = bhMt;
+          markMeasure(c);
+        }
         break;
       case Kind::Bme280:
         pointer_ = c;
@@ -156,7 +214,54 @@ class FuzzBus {
           markInit();
         }
         break;
+      case Kind::Scd4x:
+        scdWrite();
+        break;
+      case Kind::Ads1115:
+        pointer_ = c;
+        if (txLen_ == 3 && c == 0x01) {
+          adsConfig = static_cast<uint16_t>((tx_[1] << 8) | tx_[2]);
+          adsReady = false;
+          if (adsConfig & 0x8000) {
+            // 芯片在转换时写“开始”会被忽略：驱动必须先读到“空闲”
+            CHECK(!adsConverting);
+            adsConverting = true;
+            adsStartAt = now;
+            adsMux = static_cast<uint8_t>((adsConfig >> 12) & 7);
+            adsRate = static_cast<uint8_t>((adsConfig >> 5) & 7);
+            markMeasure(adsMux);
+          } else {
+            markInit();
+          }
+        }
+        break;
     }
+  }
+
+  void scdCheckGap() {
+    if (scdHaveCmd && !scdSkipTiming) CHECK(now - scdCmdAt >= scdExecMs(scdCmd));
+  }
+
+  void scdWrite() {
+    if (txLen_ < 2) return;
+    const uint16_t cmd = static_cast<uint16_t>((tx_[0] << 8) | tx_[1]);
+    if (txLen_ == 5) CHECK(refCrc(tx_ + 2, 2) == tx_[4]);  // 带参数的命令，参数后面跟 CRC
+    if (scdIdleOnly(cmd)) CHECK(!scdPeriodic);
+    scdCmd = cmd;
+    scdCmdAt = now;
+    scdHaveCmd = true;
+    scdSkipTiming = false;
+    if (cmd == 0x3F86) scdPeriodic = false;
+    if (cmd == 0x21B1 || cmd == 0x21AC) {
+      scdPeriodic = true;
+      markInit();
+    }
+    if (cmd == 0x219D) {
+      scdShotDone = true;
+      markMeasure(0);
+    }
+    if (cmd == 0xEC05) CHECK(scdReadyAnswered);  // 先问过、回答是“好了”才读
+    if (cmd == 0xE4B8 || cmd == 0xEC05) scdReadyAnswered = false;
   }
 
   void markInit() {
@@ -188,6 +293,21 @@ class FuzzBus {
       if (len == 7) rx_[6] = refCrc(rx_, 6);
     } else if (kind_ == Kind::Bme280) {
       bmeReply(len);
+    } else if (kind_ == Kind::Scd4x) {
+      for (uint8_t i = 0; i + 2 < len; i += 3) rx_[i + 2] = refCrc(rx_ + i, 2);
+    }
+    // Sensirion 格式（每两字节跟一个 CRC）：偶尔只坏一个 CRC，随机字节很难碰巧让其余几个都对
+    const bool sensirion = kind_ == Kind::Sht4x || kind_ == Kind::Sht3x || kind_ == Kind::Scd4x;
+    if (sensirion && len >= 3 && len % 3 == 0 && in_.u8() % 8 == 0) {
+      rx_[2 + 3 * (in_.u8() % (len / 3))] ^= static_cast<uint8_t>(1u << (in_.u8() % 8));
+    } else if (kind_ == Kind::Ads1115 && pointer_ == 0x01 && len == 2) {
+      // 转换中最高位读 0：短于最快的转换时间一定还在转换，长于最慢的一定完了，中间随机
+      static const uint16_t kSps[8] = {8, 16, 32, 64, 128, 250, 475, 860};
+      const uint32_t elapsed = now - adsStartAt, fastest = 900u / kSps[adsRate], slowest = 1100u / kSps[adsRate] + 1;
+      const bool busy = adsConverting && (elapsed < fastest || (elapsed < slowest && (in_.u8() & 1)));
+      const uint16_t v = static_cast<uint16_t>((adsConfig & 0x7FFF) | (busy ? 0 : 0x8000));
+      rx_[0] = static_cast<uint8_t>(v >> 8);
+      rx_[1] = static_cast<uint8_t>(v);
     } else if (kind_ == Kind::Ina219 && pointer_ == 0x00 && len == 2) {
       rx_[0] = static_cast<uint8_t>(inaConfig >> 8);
       rx_[1] = static_cast<uint8_t>(inaConfig);
@@ -232,6 +352,31 @@ class FuzzBus {
   }
 
   void noteRead(uint8_t len) {
+    if (kind_ == Kind::Scd4x) {
+      if (rxLen_ != len) return;
+      if (scdCmd == 0xE4B8 && len == 3) {
+        scdReadyAnswered = refCrc(rx_, 2) == rx_[2] && (((rx_[0] << 8) | rx_[1]) & 0x07FF) != 0;
+      } else if (scdCmd == 0xEC05 && len == 9) {
+        memcpy(last, rx_, 9);
+        lastLen = 9;
+        lastReadAt = now;
+      }
+      return;
+    }
+    if (kind_ == Kind::Ads1115) {
+      if (rxLen_ != 2) return;
+      const uint16_t v = static_cast<uint16_t>((rx_[0] << 8) | rx_[1]);
+      if (pointer_ == 0x01 && (v & 0x8000)) {
+        if (adsConverting) adsReady = true;  // 驱动开始的那次转换完成了
+        adsConverting = false;
+      } else if (pointer_ == 0x00) {
+        CHECK(adsReady);  // 读结果前一定确认过转换完成
+        adsValue[adsMux] = static_cast<int16_t>(v);
+        adsPgaOf[adsMux] = static_cast<uint8_t>((adsConfig >> 9) & 7);
+        adsDone = static_cast<uint8_t>(adsDone | (1u << adsMux));
+      }
+      return;
+    }
     if (kind_ == Kind::Ina219) {
       if (pointer_ == 0x01) checkSettled();
       if (rxLen_ == 2 && (pointer_ == 0x01 || pointer_ == 0x02)) {
@@ -333,9 +478,10 @@ struct Bh1750Case {
   Bh1750Case(HumidityPrecision prec, uint32_t period)
       : dev(0x23, static_cast<Bh1750::Resolution>(static_cast<uint8_t>(prec)), period),
         r(static_cast<Bh1750::Resolution>(static_cast<uint8_t>(prec))) {}
-  uint32_t conversion(const FuzzBus&) const {
+  // 按发测量命令时传感器里的测量时间（中途改的要等这次测量结束才写进去）
+  uint32_t conversion(const FuzzBus& bus) const {
     const double base = r == Bh1750::Resolution::Low ? 24.0 : 180.0;
-    return static_cast<uint32_t>(base * dev.measurementTime() / 69.0);  // 不小于这个值（向下取整）
+    return static_cast<uint32_t>(base * bus.bhMtMeasure / 69.0);  // 不小于这个值（向下取整）
   }
   uint32_t settle() const { return 0; }
   static bool needsCommand() { return true; }
@@ -343,7 +489,7 @@ struct Bh1750Case {
   void checkReading(const FuzzBus& bus) {
     CHECK(bus.lastLen == 2);
     const double raw = (bus.last[0] << 8) | bus.last[1];
-    double lux = raw / 1.2 * 69.0 / dev.measurementTime();
+    double lux = raw / 1.2 * 69.0 / bus.bhMtMeasure;
     if (r == Bh1750::Resolution::High2) lux /= 2;
     CHECK(near(dev.lux(), lux, lux * 1e-5 + 1e-3));
     CHECK(dev.lux() >= 0.0f && dev.lux() < 130000.0f);
@@ -443,9 +589,94 @@ struct Bme280Case {
   }
 };
 
+struct Scd4xCase {
+  Scd4x dev;
+  Scd4xCase(Scd4x::Mode mode, uint32_t period) : dev(mode, period) {}
+  uint32_t conversion(const FuzzBus&) const { return 5000; }
+  uint32_t settle() const { return 0; }
+  bool needsCommand() const { return dev.mode() == Scd4x::Mode::SingleShot; }
+  static int maxTransfers() { return 4; }
+  void checkReading(FuzzBus& bus) {
+    CHECK(bus.lastLen == 9 && bus.lastReadAt == bus.now);
+    for (int i = 0; i < 9; i += 3) CHECK(refCrc(bus.last + i, 2) == bus.last[i + 2]);
+    CHECK(dev.ppm() == ((bus.last[0] << 8) | bus.last[1]));
+    CHECK(near(dev.celsius(), -45.0 + 175.0 * ((bus.last[3] << 8) | bus.last[4]) / 65535.0, 0.01));
+    CHECK(near(dev.humidity(), 100.0 * ((bus.last[6] << 8) | bus.last[7]) / 65535.0, 0.01));
+    if (dev.mode() == Scd4x::Mode::SingleShot) CHECK(bus.scdShotDone);
+  }
+};
+
+struct Ads1115Case {
+  Ads1115 dev;
+  uint8_t inputs = 1u << 4;    // 默认 Ain0
+  bool pendingInputs = false;  // 刚换了输入，这个周期不完整
+  Ads1115Case(HumidityPrecision prec, uint32_t period)
+      : dev(0x48, static_cast<Ads1115::Range>(static_cast<uint8_t>(prec) * 2), Ads1115::Rate::Sps860, period) {}
+  uint32_t conversion(const FuzzBus&) const { return 0; }
+  uint32_t settle() const { return 0; }
+  static bool needsCommand() { return false; }
+  static int maxTransfers() { return 5; }  // 读配置、读结果（各 2 次传输）、开始下一路
+  void checkReading(FuzzBus& bus) {
+    if (pendingInputs) {
+      pendingInputs = false;
+      bus.adsDone = 0;
+      return;
+    }
+    CHECK((bus.adsDone & inputs) == inputs);  // 选中的输入这个周期都转换过
+    for (uint8_t i = 0; i < 8; i++) {
+      if (!(inputs & (1u << i))) continue;
+      const Ads1115::Input in = static_cast<Ads1115::Input>(i);
+      CHECK(dev.raw(in) == bus.adsValue[i]);
+      // 按转换时的量程换算（中途改量程不影响已转换的读数）
+      static const double kFsMv[8] = {6144, 4096, 2048, 1024, 512, 256, 256, 256};
+      CHECK(near(dev.volts(in), bus.adsValue[i] * kFsMv[bus.adsPgaOf[i]] / 32768000.0, 1e-6));
+    }
+    // 最近写的配置：单次模式、比较器关
+    CHECK((bus.adsConfig & 0x0100) && (bus.adsConfig & 0x0003) == 3);
+    bus.adsDone = 0;
+  }
+};
+
 void setMeasurementTime(Bh1750& dev, uint8_t mt) { dev.setMeasurementTime(mt); }
 template <class T>
 void setMeasurementTime(T&, uint8_t) {}
+
+// 中途改配置
+template <class Case>
+void configure(Input&, FuzzBus&, Case&) {}
+void configure(Input& in, FuzzBus&, Scd4xCase& c) {
+  switch (in.u8() % 4) {
+    case 0:
+      c.dev.setAltitude(in.u16());
+      break;
+    case 1:
+      c.dev.setTemperatureOffset(static_cast<float>(in.u8()) / 10.0f);
+      break;
+    case 2:
+      c.dev.setAutoCalibration(in.u8() & 1);
+      break;
+    default:
+      c.dev.setAmbientPressure(600.0f + static_cast<float>(in.u16() % 700));
+      break;
+  }
+}
+void configure(Input& in, FuzzBus& bus, Ads1115Case& c) {
+  const uint8_t op = in.u8();
+  if (op % 4 == 0) {
+    c.dev.setRange(static_cast<Ads1115::Range>(in.u8() % 6));
+  } else if (op % 4 == 1) {
+    c.dev.setRate(static_cast<Ads1115::Rate>(in.u8() % 8));
+  } else {
+    // 换一组输入（至少一个）；本周期已转换的不算，下一个完整周期起按新的一组检查
+    c.inputs = static_cast<uint8_t>(in.u8() | 1);
+    c.dev.clearInputs();
+    for (uint8_t i = 0; i < 8; i++) {
+      if (c.inputs & (1u << i)) c.dev.useInput(static_cast<Ads1115::Input>(i));
+    }
+    c.pendingInputs = true;
+  }
+  (void)bus;
+}
 
 template <class Case>
 void run(Input& in, FuzzBus& bus, Case& c) {
@@ -459,11 +690,14 @@ void run(Input& in, FuzzBus& bus, Case& c) {
       // 重新 begin() 时稳定时间只对这一次真正发出的初始化命令算：AHT20 状态字显示已校准时不再发命令，
       // 可以马上测量
       bus.firstSinceInit = false;
+      bus.scdSkipTiming = true;  // 重新 begin() 从停止测量开始，不等上一条命令执行完（传感器会拒绝，驱动重试）
       c.dev.begin(bus, bus.now);
     } else if (op == 0xF1) {
       c.dev.setPeriod(1u + in.u16());
     } else if (op == 0xF2) {
       setMeasurementTime(c.dev, in.u8());
+    } else if (op == 0xF3) {
+      configure(in, bus, c);
     } else {
       const int before = bus.transfers;
       const bool measuringBefore = bus.measuring;
@@ -474,7 +708,7 @@ void run(Input& in, FuzzBus& bus, Case& c) {
       if (fresh) {
         CHECK(c.dev.ok() && c.dev.consecutiveErrors() == 0);
         c.checkReading(bus);
-        if (Case::needsCommand()) CHECK(measuringBefore && bus.now - measureAt >= c.conversion(bus));
+        if (c.needsCommand()) CHECK(measuringBefore && bus.now - measureAt >= c.conversion(bus));
       }
     }
     CHECK(c.dev.errors() >= lastErrors);
@@ -487,7 +721,7 @@ void run(Input& in, FuzzBus& bus, Case& c) {
 
 extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
   Input in(data, size);
-  const Kind kind = static_cast<Kind>(in.u8() % 6);
+  const Kind kind = static_cast<Kind>(in.u8() % kKinds);
   const HumidityPrecision prec = static_cast<HumidityPrecision>(in.u8() % 3);
   const uint32_t period = 1u + in.u16();
   FuzzBus bus(in, kind);
@@ -515,6 +749,16 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
     }
     case Kind::Bme280: {
       Bme280Case c(prec, period);
+      run(in, bus, c);
+      break;
+    }
+    case Kind::Scd4x: {
+      Scd4xCase c(static_cast<Scd4x::Mode>(static_cast<uint8_t>(prec)), period);
+      run(in, bus, c);
+      break;
+    }
+    case Kind::Ads1115: {
+      Ads1115Case c(prec, period);
       run(in, bus, c);
       break;
     }

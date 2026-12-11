@@ -28,7 +28,7 @@ class Bh1750 : public I2cSensor<Bh1750> {
   explicit Bh1750(uint8_t address = 0x23, Resolution resolution = Resolution::High, uint32_t periodMs = 1000)
       : I2cSensor<Bh1750>(address, periodMs), resolution_(resolution) {}
 
-  // 31～254，超出范围返回 false、不改。下一次测量前重新初始化，写进传感器
+  // 31～254，超出范围返回 false、不改。正在进行的测量照旧按原来的值换算，之后重新初始化写进传感器
   bool setMeasurementTime(uint8_t mtreg) {
     if (mtreg < 31 || mtreg > 254) return false;
     mtreg_ = mtreg;
@@ -55,6 +55,7 @@ class Bh1750 : public I2cSensor<Bh1750> {
     const uint8_t cmds[3] = {0x01, static_cast<uint8_t>(0x40 | (mtreg_ >> 5)),
                              static_cast<uint8_t>(0x60 | (mtreg_ & 0x1F))};
     settleMs = 0;
+    activeMt_ = mtreg_;
     for (uint8_t i = 0; i < 3; i++) {
       if (!i2cWrite(wire, address(), &cmds[i], 1)) return false;
     }
@@ -72,19 +73,20 @@ class Bh1750 : public I2cSensor<Bh1750> {
   // 数据手册的最长测量时间，按测量时间寄存器同比例放大，向上取整
   uint16_t conversionMs() const {
     const uint32_t base = resolution_ == Resolution::Low ? 24 : 180;
-    return static_cast<uint16_t>((base * mtreg_ + 68) / 69);
+    return static_cast<uint16_t>((base * activeMt_ + 68) / 69);
   }
 
   template <class TwoWireT>
   SensorRead read(TwoWireT& wire) {
     uint8_t b[2];
     if (!i2cRead(wire, address(), b, 2)) return SensorRead::Failed;
-    lux_ = toLux(static_cast<uint16_t>((b[0] << 8) | b[1]), mtreg_, resolution_);
+    lux_ = toLux(static_cast<uint16_t>((b[0] << 8) | b[1]), activeMt_, resolution_);
     return SensorRead::Done;
   }
 
   Resolution resolution_;
   uint8_t mtreg_ = 69;
+  uint8_t activeMt_ = 69;  // 已写进传感器的值，换算用它
   float lux_ = NAN;
 };
 

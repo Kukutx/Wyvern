@@ -55,6 +55,8 @@ Arduino IDE 靠这一行找到本库，所以即使只用其中一部分，也�
 | `wyvern_bme280.h` | `Bme280` 温度、湿度、气压（开机读芯片 ID，BMP280 也能用）：强制模式、可调过采样，补偿按数据手册的整数算法、和 Bosch 官方驱动对照过；断电重启丢了配置会自动重写 | 否（传 `Wire`） |
 | `wyvern_bh1750.h` | `Bh1750` 环境光照度：单次测量后自动掉电，三档分辨率，可调测量时间（暗处更灵敏或测直射阳光） | 否（传 `Wire`） |
 | `wyvern_ina219.h` | `Ina219` 电流、电压、功率：按采样电阻阻值自己换算（不用芯片的校准寄存器），四档量程、可设平均次数，超量程有标志 | 否（传 `Wire`） |
+| `wyvern_scd4x.h` | `Scd4x` 二氧化碳浓度、温度、湿度（SCD40 / SCD41）：周期、低功耗、单次（只有 SCD41）三种模式；初始化分步进行、不卡 `loop()`，先问数据好了没有再读，按传感器的节拍对齐；可传气压做补偿，可设海拔、温度补偿、关自动自校准 | 否（传 `Wire`） |
+| `wyvern_ads1115.h` | `Ads1115` 16 位模数转换：4 路单端或 2 路差分，六档量程、八档采样率，每个周期把选中的输入轮流转换一次；初始化写配置后读回比对 | 否（传 `Wire`） |
 | `wyvern_analog.h` | 读数换算毫伏；Arduino 下给出各平台 `analogRead()` 的默认满量程 `kAnalogMax`、参考电压，`readMilliVolts()` 多次采样取平均（ESP32 用核心带校准的读法） | 逻辑部分否 |
 | `wyvern_button.h` | `ButtonLogic` 单击 / 双击 / 长按 / 连发；`Button` 读引脚 | 逻辑部分否 |
 | `wyvern_keypad.h` | `KeyMatrixLogic` 矩阵键盘整帧消抖、按下 / 松开事件排队；`Keypad` 逐行扫描 3×4、4×4 薄膜键盘（非扫描行保持高阻，多键同按不短路），`getKey()` 取字符 | 逻辑部分否 |
@@ -101,6 +103,8 @@ Arduino IDE 靠这一行找到本库，所以即使只用其中一部分，也�
 - `ModbusSensor`：经 RS485 每 2 秒读一次 Modbus 温湿度变送器（XY-MD02 一类），失败时打印原因
 - `RoomClimate`：温湿度（BME280 / SHT4x / SHT3x / AHT20 开机自动识别）和光照，每 2 秒输出一行 JSON，含气压、露点、绝对湿度、体感温度
 - `PowerMeter`：INA219 功率计，累计 mWh、mAh，每秒输出一行 JSON
+- `AirQuality`：SCD40 / SCD41 测二氧化碳，接了 BME280 就用它的气压做补偿，超过 1000 ppm 亮灯提示通风，每 5 秒输出一行 JSON
+- `PrecisionVoltmeter`：ADS1115 四路电压，每 0.5 秒输出一行 JSON，附带 Ain0 一段时间内的平均值和噪声
 
 ## 各平台说明
 

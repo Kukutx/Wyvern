@@ -1,19 +1,24 @@
-// I2C 传感器驱动（SHT4x、SHT3x、AHT20、BME280 / BMP280、BH1750、INA219）和气象换算。驱动是模板，这里接模拟的 Wire 和
-// 按数据手册写的模拟设备：核对命令字节、等待时间、CRC 校验、换算结果，以及失败重试和掉线后重新初始化。
+// I2C 传感器驱动（SHT4x、SHT3x、AHT20、BME280 / BMP280、BH1750、INA219、SCD4x、ADS1115）
+// 和气象换算。驱动是模板，这里接模拟的 Wire 和按数据手册写的模拟设备：核对命令字节、等待时间、
+// CRC 校验、换算结果，以及失败重试和掉线后重新初始化。
 // 换算的参考值来自数据手册（Sensirion CRC 示例 0xBEEF → 0x92，INA219 配置默认值 0x399F、满量程寄存器值）
 // 和另写的双精度参考实现；体感温度对照美国国家气象局的酷热指数表。BME280 的补偿用 BMP280 数据手册 3.12 的
-// 计算示例（t_fine 128422、25.08 °C），并在本地和 Bosch 官方 BME280_SensorAPI 逐值对照过。
+// 计算示例（t_fine 128422、25.08 °C），并在本地和 Bosch 官方 BME280_SensorAPI 逐值对照过。SCD4x 的读数换算用
+// 数据手册 read_measurement 的例子（0x6667 → 25 °C、0x5EB9 → 37 %RH）；模拟的 SCD4x 和 ADS1115 带时间，
+// 命令间隔不够、在测量中发只能空闲时发的命令、转换没完就读，都记为违规。
 #include <math.h>
 #include <string.h>
 #include <unity.h>
 
 #include <Wire.h>
+#include <wyvern_ads1115.h>
 #include <wyvern_bh1750.h>
 #include <wyvern_bme280.h>
 #include <wyvern_crc.h>
 #include <wyvern_humidity.h>
 #include <wyvern_i2c.h>
 #include <wyvern_ina219.h>
+#include <wyvern_scd4x.h>
 #include <wyvern_weather.h>
 
 using namespace wyvern;
@@ -141,6 +146,200 @@ struct FakeBme280 : MockI2cDevice {
     if (pointer == 0xF7) dataReads++;
     for (size_t i = 0; i < len; i++) out[i] = regs[static_cast<uint8_t>(pointer + i)];
     return len;
+  }
+};
+
+// SCD40 / SCD41：按数据手册的命令表和执行时间建模。时间由测试推进（now），传感器按自己的节拍出数据
+struct FakeScd4x : MockI2cDevice {
+  uint32_t now = 0;
+  uint32_t interval = 5000;  // 周期测量的实际节拍，测时钟偏差时改
+  bool scd41 = true;
+  bool asleep = false;
+  bool periodic = false;
+  bool lowPower = false;
+  bool hasData = false;
+  uint32_t nextSample = 0;
+  uint32_t busyUntil = 0;
+  bool shotPending = false;
+  uint32_t shotDoneAt = 0;
+  uint16_t lastCmd = 0;
+  uint16_t ppm = 500, rawT = 0x6667, rawH = 0x5EB9;
+  uint16_t offsetRaw = 1498, altitude = 0, asc = 1, pressure = 1013;
+  int violations = 0, samples = 0, dataReads = 0, stops = 0, starts = 0, shots = 0, pressureWrites = 0;
+
+  void advance() {
+    while (periodic && static_cast<int32_t>(now - nextSample) >= 0) {
+      hasData = true;
+      samples++;
+      nextSample += lowPower ? interval * 6 : interval;
+    }
+    if (shotPending && static_cast<int32_t>(now - shotDoneAt) >= 0) {
+      shotPending = false;
+      hasData = true;
+      samples++;
+    }
+  }
+  bool idleOnly() {
+    if (periodic) violations++;
+    return !periodic;
+  }
+  bool onWrite(const uint8_t* d, size_t len) override {
+    advance();
+    if (len < 2) return false;
+    const uint16_t cmd = static_cast<uint16_t>((d[0] << 8) | d[1]);
+    if (asleep) {
+      if (cmd == 0x36F6) asleep = false;
+      return false;  // 睡眠时什么都不应答，唤醒命令本身也不应答
+    }
+    if (static_cast<int32_t>(now - busyUntil) < 0) {
+      violations++;  // 上一条命令还没执行完
+      return false;
+    }
+    uint16_t arg = 0;
+    if (len == 5) {
+      if (crc8Sensirion(d + 2, 2) != d[4]) return false;
+      arg = static_cast<uint16_t>((d[2] << 8) | d[3]);
+    } else if (len != 2) {
+      return false;
+    }
+    lastCmd = cmd;
+    busyUntil = now + 1;
+    switch (cmd) {
+      case 0x36F6:
+        return false;  // 唤醒命令永远不应答
+      case 0x3F86:
+        periodic = lowPower = false;
+        hasData = false;
+        stops++;
+        busyUntil = now + 500;
+        return true;
+      case 0x3646:
+        busyUntil = now + 20;
+        return idleOnly();
+      case 0x3682:
+        return idleOnly();
+      case 0x241D:
+        offsetRaw = arg;
+        return idleOnly();
+      case 0x2427:
+        altitude = arg;
+        return idleOnly();
+      case 0x2416:
+        asc = arg;
+        return idleOnly();
+      case 0xE000:
+        pressure = arg;
+        pressureWrites++;
+        return true;
+      case 0x21B1:
+      case 0x21AC:
+        if (!idleOnly()) return false;
+        periodic = true;
+        lowPower = cmd == 0x21AC;
+        hasData = false;
+        nextSample = now + (lowPower ? interval * 6 : interval);
+        starts++;
+        return true;
+      case 0x219D:
+        if (!scd41 || !idleOnly()) return false;
+        shotPending = true;
+        shotDoneAt = now + 5000;
+        busyUntil = now + 5000;
+        shots++;
+        return true;
+      case 0xE4B8:
+      case 0xEC05:
+        return true;
+      default:
+        return false;
+    }
+  }
+  size_t onRead(uint8_t* out, size_t len) override {
+    advance();
+    const uint16_t cmd = lastCmd;
+    lastCmd = 0;
+    if (static_cast<int32_t>(now - busyUntil) < 0) {
+      violations++;
+      return 0;
+    }
+    uint16_t w[3] = {0, 0, 0};
+    size_t n = 9;
+    if (cmd == 0x3682) {
+      w[0] = 0x1234;
+      w[1] = 0x5678;
+      w[2] = 0x9ABC;
+    } else if (cmd == 0xE4B8) {
+      w[0] = hasData ? 0x8006 : 0x8000;  // 只有低 11 位表示有没有数据
+      n = 3;
+    } else if (cmd == 0xEC05 && hasData) {
+      w[0] = ppm;
+      w[1] = rawT;
+      w[2] = rawH;
+      hasData = false;
+      dataReads++;
+    } else {
+      return 0;  // 没有数据时读测量结果被 NACK
+    }
+    if (len != n) return 0;
+    for (size_t i = 0; i < n / 3; i++) {
+      out[3 * i] = static_cast<uint8_t>(w[i] >> 8);
+      out[3 * i + 1] = static_cast<uint8_t>(w[i]);
+      out[3 * i + 2] = crc8Sensirion(out + 3 * i, 2);
+    }
+    return n;
+  }
+};
+
+// ADS1115：配置寄存器写最高位开始一次转换，转换期间读配置最高位为 0。输入电压按量程换算成读数
+struct FakeAds1115 : MockI2cDevice {
+  uint32_t now = 0;
+  float slow = 1.0f;  // 振荡器偏慢的倍数
+  float inputs[8] = {};
+  uint16_t config = 0x8583;  // 上电默认值
+  int16_t result = 0;
+  uint8_t pointer = 0;
+  bool converting = false;
+  uint32_t doneAt = 0;
+  bool ignoreConfig = false;
+  int violations = 0, conversions = 0;
+
+  void advance() {
+    if (converting && static_cast<int32_t>(now - doneAt) >= 0) {
+      converting = false;
+      static const float kFs[8] = {6.144f, 4.096f, 2.048f, 1.024f, 0.512f, 0.256f, 0.256f, 0.256f};
+      const float v = inputs[(config >> 12) & 7] / kFs[(config >> 9) & 7] * 32768.0f;
+      result = static_cast<int16_t>(v > 32767.0f ? 32767 : v < -32768.0f ? -32768 : lroundf(v));
+    }
+  }
+  bool onWrite(const uint8_t* d, size_t len) override {
+    advance();
+    if (len == 0 || d[0] > 3) return false;
+    pointer = d[0];
+    if (len == 3 && pointer == 1 && !ignoreConfig) {
+      if (converting) violations++;  // 上一次还没转换完就开始下一次
+      config = static_cast<uint16_t>(((d[1] << 8) | d[2]) & 0x7FFF);
+      if (d[1] & 0x80) {
+        static const uint16_t kSps[8] = {8, 16, 32, 64, 128, 250, 475, 860};
+        converting = true;
+        conversions++;
+        doneAt = now + static_cast<uint32_t>(ceilf(1000.0f * slow / kSps[(config >> 5) & 7]));
+      }
+    }
+    return len == 1 || len == 3;
+  }
+  size_t onRead(uint8_t* out, size_t len) override {
+    advance();
+    if (len != 2) return 0;
+    uint16_t v = 0;
+    if (pointer == 1) {
+      v = static_cast<uint16_t>(config | (converting ? 0 : 0x8000));
+    } else if (pointer == 0) {
+      if (converting) violations++;  // 没转换完就读结果
+      v = static_cast<uint16_t>(result);
+    }
+    out[0] = static_cast<uint8_t>(v >> 8);
+    out[1] = static_cast<uint8_t>(v);
+    return 2;
   }
 };
 
@@ -361,7 +560,7 @@ void test_aht20_calibrates_and_waits_while_busy() {
 
   // 一直忙：重读 10 次后算失败
   aht20Reply(dev, 0x98, 0x80000, 0x60000);
-  uint32_t t = 10 + 1000;  // 周期从上一次发命令（10）算起
+  uint32_t t = 10 + 1000;  // 周期从上一次发命令（10）算起，等忙的时间不往后推
   aht.update(bus.wire, t);
   t += 80;
   for (int i = 0; i <= 10; i++) {
@@ -522,6 +721,18 @@ void test_bh1750() {
   TEST_ASSERT_TRUE(light.update(bus.wire, 181 + 663));
   TEST_ASSERT_FLOAT_WITHIN(0.01f, 57.95f, light.lux());  // 256 × 57.5 / 254
 
+  // 测量中改测量时间：这次照旧按 254 等够、换算，测完再重新初始化
+  light.update(bus.wire, 1181);  // 发测量命令
+  TEST_ASSERT_TRUE(light.setMeasurementTime(69));
+  before = dev.writeCount;
+  TEST_ASSERT_FALSE(light.update(bus.wire, 1181 + 662));
+  TEST_ASSERT_EQUAL(before, dev.writeCount);  // 没有打断这次测量
+  TEST_ASSERT_TRUE(light.update(bus.wire, 1181 + 663));
+  TEST_ASSERT_FLOAT_WITHIN(0.01f, 57.95f, light.lux());
+  light.update(bus.wire, 1181 + 664);
+  dev.expectWrite(before + 1, mtHigh, 1);
+  dev.expectWrite(before + 2, mtLow, 1);
+
   TEST_ASSERT_FLOAT_WITHIN(0.01f, 500.0f, Bh1750::toLux(1200, 69, Bh1750::Resolution::High2));
   Bh1750 coarse(0x5C, Bh1750::Resolution::Low);
   ScriptedDevice dev2;
@@ -615,6 +826,211 @@ void test_weather() {
   TEST_ASSERT_TRUE(isnan(seaLevelHpa(NAN, 100.0f)));
 }
 
+// 按 1 ms 步进推进时间，返回 update() 读到新数据的次数
+template <class Sensor, class Fake>
+int runFor(Sensor& sensor, Fake& dev, TwoWire& wire, uint32_t& t, uint32_t ms) {
+  int got = 0;
+  for (uint32_t end = t + ms; t != end; t++) {
+    dev.now = t;
+    if (sensor.update(wire, t)) got++;
+  }
+  return got;
+}
+
+void test_scd4x_decode() {
+  // 数据手册 read_measurement 的例子：500 ppm、25 °C、37 %RH
+  uint8_t b[9] = {0x01, 0xF4, 0, 0x66, 0x67, 0xA2, 0x5E, 0xB9, 0x3C};
+  b[2] = crc8Sensirion(b, 2);
+  uint16_t ppm = 0;
+  float t = 0, h = 0;
+  TEST_ASSERT_TRUE(scd4xDecode(b, ppm, t, h));
+  TEST_ASSERT_EQUAL_UINT16(500, ppm);
+  TEST_ASSERT_FLOAT_WITHIN(0.01f, 25.0f, t);
+  TEST_ASSERT_FLOAT_WITHIN(0.01f, 37.0f, h);
+  b[8] ^= 1;
+  TEST_ASSERT_FALSE(scd4xDecode(b, ppm, t, h));
+}
+
+void test_scd4x_periodic_follows_sensor_clock() {
+  const uint32_t intervals[3] = {5000, 4850, 5150};  // 传感器时钟偏差 ±3%
+  for (uint32_t interval : intervals) {
+    FakeScd4x dev;
+    dev.interval = interval;
+    Bus bus(0x62, &dev);
+    Scd4x co2;
+    uint32_t t = 0;
+    dev.now = t;
+    TEST_ASSERT_TRUE(co2.begin(bus.wire, t));
+    TEST_ASSERT_EQUAL(1, dev.stops);
+    const int got = runFor(co2, dev, bus.wire, t, 600000);  // 10 分钟
+    TEST_ASSERT_EQUAL(0, dev.violations);
+    TEST_ASSERT_EQUAL(1, dev.starts);
+    TEST_ASSERT_EQUAL_UINT32(0, co2.errors());
+    TEST_ASSERT_TRUE(co2.ok());
+    TEST_ASSERT_EQUAL(dev.dataReads, got);
+    TEST_ASSERT_TRUE(dev.samples - dev.dataReads <= 1);  // 一个都没漏（最后一个可能还没来得及读）
+    TEST_ASSERT_EQUAL_UINT16(500, co2.ppm());
+    TEST_ASSERT_FLOAT_WITHIN(0.01f, 25.0f, co2.celsius());
+    TEST_ASSERT_FLOAT_WITHIN(0.01f, 37.0f, co2.humidity());
+    TEST_ASSERT_TRUE(co2.serialNumber() == 0x123456789ABCULL);
+  }
+}
+
+void test_scd4x_settings_and_pressure() {
+  FakeScd4x dev;
+  Bus bus(0x62, &dev);
+  Scd4x co2;
+  co2.setTemperatureOffset(2.5f);
+  co2.setTemperatureOffset(NAN);  // 忽略
+  co2.setAmbientPressure(950.4f);
+  co2.setAmbientPressure(500.0f);  // 超出范围，忽略
+  uint32_t t = 0;
+  dev.now = t;
+  co2.begin(bus.wire, t);
+  TEST_ASSERT_EQUAL(1, runFor(co2, dev, bus.wire, t, 6000));
+  TEST_ASSERT_EQUAL_UINT16(936, dev.offsetRaw);  // round(2.5 × 65535 / 175)
+  TEST_ASSERT_EQUAL_UINT16(950, dev.pressure);   // 读完第一个数据后写入
+  TEST_ASSERT_EQUAL(1, dev.pressureWrites);
+  TEST_ASSERT_EQUAL_UINT16(0, dev.altitude);  // 没设过的不写
+  TEST_ASSERT_EQUAL_UINT16(1, dev.asc);
+
+  // 测量中改海拔和 ASC：先停止测量，空闲时写，再重新开始
+  co2.setAltitude(5000);  // 夹到 3000
+  co2.setAutoCalibration(false);
+  runFor(co2, dev, bus.wire, t, 12000);
+  TEST_ASSERT_EQUAL(0, dev.violations);
+  TEST_ASSERT_EQUAL_UINT16(3000, dev.altitude);
+  TEST_ASSERT_EQUAL_UINT16(0, dev.asc);
+  TEST_ASSERT_EQUAL_UINT16(936, dev.offsetRaw);
+  TEST_ASSERT_EQUAL(2, dev.starts);
+  TEST_ASSERT_TRUE(dev.dataReads >= 2);
+  TEST_ASSERT_EQUAL_UINT32(0, co2.errors());
+}
+
+void test_scd4x_low_power_and_single_shot() {
+  FakeScd4x dev;
+  Bus bus(0x62, &dev);
+  Scd4x slow(Scd4x::Mode::LowPower);
+  uint32_t t = 0;
+  dev.now = t;
+  slow.begin(bus.wire, t);
+  const int got = runFor(slow, dev, bus.wire, t, 600000);
+  TEST_ASSERT_EQUAL(0, dev.violations);
+  TEST_ASSERT_EQUAL(19, got);  // 每 30 秒一个，第一个在开始测量 30 秒后
+  TEST_ASSERT_EQUAL(dev.samples, got);
+  TEST_ASSERT_EQUAL_UINT32(0, slow.errors());
+
+  FakeScd4x dev41;
+  Bus bus41(0x62, &dev41);
+  Scd4x shot(Scd4x::Mode::SingleShot, 1000);  // 周期最短 5 秒
+  TEST_ASSERT_EQUAL_UINT32(5000, shot.period());
+  shot.setPeriod(100);
+  TEST_ASSERT_EQUAL_UINT32(5000, shot.period());
+  slow.setPeriod(1000);  // 比传感器的节拍短：按 28.5 秒
+  TEST_ASSERT_EQUAL_UINT32(28500, slow.period());
+  shot.setPeriod(60000);
+  t = 0;
+  dev41.now = t;
+  shot.begin(bus41.wire, t);
+  TEST_ASSERT_EQUAL(5, runFor(shot, dev41, bus41.wire, t, 300000));
+  TEST_ASSERT_EQUAL(0, dev41.violations);
+  TEST_ASSERT_EQUAL(0, dev41.starts);  // 单次测量不进周期模式
+  TEST_ASSERT_EQUAL(5, dev41.shots);
+  TEST_ASSERT_EQUAL_UINT32(0, shot.errors());
+
+  // SCD40 不支持单次测量：发命令失败，记为错误
+  FakeScd4x dev40;
+  dev40.scd41 = false;
+  Bus bus40(0x62, &dev40);
+  Scd4x wrong(Scd4x::Mode::SingleShot, 5000);
+  t = 0;
+  dev40.now = t;
+  wrong.begin(bus40.wire, t);
+  TEST_ASSERT_EQUAL(0, runFor(wrong, dev40, bus40.wire, t, 30000));
+  TEST_ASSERT_TRUE(wrong.errors() > 0);
+  TEST_ASSERT_FALSE(wrong.ok());
+}
+
+void test_scd4x_wakes_and_recovers() {
+  FakeScd4x dev;
+  dev.asleep = true;  // 别的程序让 SCD41 睡了
+  Bus bus(0x62, &dev);
+  Scd4x co2;
+  uint32_t t = 0;
+  dev.now = t;
+  TEST_ASSERT_FALSE(co2.begin(bus.wire, t));
+  TEST_ASSERT_FALSE(dev.asleep);  // 发过唤醒命令
+  TEST_ASSERT_TRUE(runFor(co2, dev, bus.wire, t, 15000) >= 1);
+  TEST_ASSERT_EQUAL_UINT32(1, co2.errors());
+
+  // 拔掉：连续失败 3 次后 ok() 变 false；插回（传感器重新上电，回到空闲）后重新初始化并恢复
+  bus.wire.devices[0x62] = nullptr;
+  runFor(co2, dev, bus.wire, t, 30000);
+  TEST_ASSERT_FALSE(co2.ok());
+  FakeScd4x fresh;
+  fresh.ppm = 800;
+  bus.wire.devices[0x62] = &fresh;
+  int got = 0;
+  for (uint32_t end = t + 20000; t != end; t++) {
+    fresh.now = t;
+    if (co2.update(bus.wire, t)) got++;
+  }
+  TEST_ASSERT_TRUE(got >= 1);
+  TEST_ASSERT_TRUE(co2.ok());
+  TEST_ASSERT_EQUAL_UINT16(800, co2.ppm());
+  TEST_ASSERT_EQUAL(0, fresh.violations);
+}
+
+void test_ads1115() {
+  FakeAds1115 dev;
+  dev.inputs[4] = 1.0f;   // Ain0
+  dev.inputs[5] = 3.3f;   // Ain1
+  dev.inputs[3] = -0.5f;  // Ain2 - Ain3
+  dev.inputs[7] = 5.0f;   // Ain3：超过 ±4.096 V 量程，读数饱和
+  Bus bus(0x48, &dev);
+  Ads1115 adc(0x48, Ads1115::Range::V4_096, Ads1115::Rate::Sps128, 100);
+  TEST_ASSERT_EQUAL_HEX16(0xC383, adc.configValue(Ads1115::Input::Ain0));  // 和 Adafruit_ADS1X15 相同
+  adc.useInput(Ads1115::Input::Ain1);
+  adc.useInput(Ads1115::Input::Diff23);
+  adc.useInput(Ads1115::Input::Ain3);
+  uint32_t t = 0;
+  dev.now = t;
+  TEST_ASSERT_TRUE(adc.begin(bus.wire, t));
+  TEST_ASSERT_EQUAL(0, dev.conversions);  // 初始化只写配置，不开始转换
+  TEST_ASSERT_EQUAL(10, runFor(adc, dev, bus.wire, t, 1000));
+  TEST_ASSERT_EQUAL(40, dev.conversions);  // 每个周期 4 路各一次
+  TEST_ASSERT_EQUAL(0, dev.violations);
+  TEST_ASSERT_EQUAL_INT16(8000, adc.raw(Ads1115::Input::Ain0));
+  TEST_ASSERT_FLOAT_WITHIN(0.0002f, 1.0f, adc.volts(Ads1115::Input::Ain0));
+  TEST_ASSERT_FLOAT_WITHIN(0.0002f, 3.3f, adc.volts(Ads1115::Input::Ain1));
+  TEST_ASSERT_FLOAT_WITHIN(0.0002f, -0.5f, adc.volts(Ads1115::Input::Diff23));
+  TEST_ASSERT_EQUAL_INT16(32767, adc.raw(Ads1115::Input::Ain3));
+  TEST_ASSERT_EQUAL_INT16(0, adc.raw(Ads1115::Input::Ain2));  // 没选的输入
+  TEST_ASSERT_EQUAL_UINT32(0, adc.errors());
+
+  // 振荡器慢 30%：多等一轮再读，不算失败
+  dev.slow = 1.3f;
+  TEST_ASSERT_EQUAL(10, runFor(adc, dev, bus.wire, t, 1000));
+  TEST_ASSERT_EQUAL(0, dev.violations);
+  TEST_ASSERT_EQUAL_UINT32(0, adc.errors());
+
+  // 改量程：这个周期照旧转换完（读数按原量程换算），之后重新初始化，按新量程转换和换算
+  adc.setRange(Ads1115::Range::V2_048);
+  TEST_ASSERT_FLOAT_WITHIN(0.0002f, 1.0f, adc.volts(Ads1115::Input::Ain0));
+  runFor(adc, dev, bus.wire, t, 300);
+  TEST_ASSERT_EQUAL_INT16(16000, adc.raw(Ads1115::Input::Ain0));
+  TEST_ASSERT_FLOAT_WITHIN(0.0002f, 1.0f, adc.volts(Ads1115::Input::Ain0));
+  TEST_ASSERT_EQUAL_UINT16(475, Ads1115::samplesPerSecond(Ads1115::Rate::Sps475));
+  TEST_ASSERT_FLOAT_WITHIN(0.0001f, 0.256f * 32767.0f / 32768.0f, Ads1115::toVolts(32767, Ads1115::Range::V0_256));
+
+  // 地址上是别的芯片：写配置读回来对不上
+  FakeAds1115 other;
+  other.ignoreConfig = true;
+  Bus bus2(0x48, &other);
+  Ads1115 adc2;
+  TEST_ASSERT_FALSE(adc2.begin(bus2.wire, 0));
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_i2c_helpers);
@@ -630,5 +1046,11 @@ int main() {
   RUN_TEST(test_bh1750);
   RUN_TEST(test_ina219);
   RUN_TEST(test_weather);
+  RUN_TEST(test_scd4x_decode);
+  RUN_TEST(test_scd4x_periodic_follows_sensor_clock);
+  RUN_TEST(test_scd4x_settings_and_pressure);
+  RUN_TEST(test_scd4x_low_power_and_single_shot);
+  RUN_TEST(test_scd4x_wakes_and_recovers);
+  RUN_TEST(test_ads1115);
   return UNITY_END();
 }
