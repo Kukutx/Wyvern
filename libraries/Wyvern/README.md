@@ -1,6 +1,6 @@
 # Wyvern 共享库
 
-Wyvern 各项目共用的固件基础件：非阻塞定时与多任务调度、传感器滤波、PID、日志与串口命令行、两轮差速底盘、直流电机和步进电机驱动、按键与旋钮、超声波、码盘、舵机、热敏电阻。全部是头文件，不分配堆内存；纯逻辑部分在电脑上有单元测试，硬件部分支持 AVR、ESP32（Arduino 核心 2.x 和 3.x）、STM32、ESP8266、RP2040。
+Wyvern 各项目共用的固件基础件：非阻塞定时与多任务调度、传感器滤波、PID、日志与串口命令行、掉电保存的设置、两轮差速底盘、直流电机和步进电机驱动、按键与旋钮、超声波、码盘、舵机、热敏电阻。全部是头文件，不分配堆内存；纯逻辑部分在电脑上有单元测试，硬件部分支持 AVR、ESP32（Arduino 核心 2.x 和 3.x）、STM32、ESP8266、RP2040。
 
 ## 引用
 
@@ -44,6 +44,7 @@ Arduino IDE 靠这一行找到本库，所以即使只用其中一部分，也�
 | `wyvern_button.h` | `ButtonLogic` 单击 / 双击 / 长按 / 连发；`Button` 读引脚 | 逻辑部分否 |
 | `wyvern_quadrature.h` | `QuadratureDecoder` 查表正交解码（抖动不计数）；`RotaryEncoder` 旋钮 / 电机编码器，中断或轮询 | 逻辑部分否 |
 | `wyvern_stepper.h` | `StepPlanner` 梯形加减速、正好停在目标；`Stepper` 接 step/dir 驱动板或四线单极电机 | 逻辑部分否 |
+| `wyvern_settings.h` | 设置记录编解码（魔数、版本号、CRC32）；`Settings` 掉电保存到 NVS（ESP32）或 EEPROM，内容没变不写 | 逻辑部分否 |
 | `wyvern_pwm.h` | `PwmOut`：各平台统一的 PWM，可设频率和分辨率 | 是 |
 | `wyvern_hbridge.h` | `HBridgeMotor`：TB6612 / L298N（PWM + 方向）和 DRV8833 / L9110S（双 PWM） | 是 |
 | `wyvern_hcsr04.h` | `HcSr04`：中断方式非阻塞测距，引脚不支持中断时退回 `pulseIn` | 是 |
@@ -66,6 +67,7 @@ Arduino IDE 靠这一行找到本库，所以即使只用其中一部分，也�
 - `KnobDimmer`：旋钮调光，单击 / 双击 / 长按，多任务调度和日志
 - `StepperCommands`：串口命令控制步进电机（28BYJ-48 + ULN2003，或 A4988 / DRV8825）
 - `NtcThermometer`：热敏电阻测温，迟滞控制风扇，传感器断线告警限频
+- `PersistentConfig`：串口命令修改设置，掉电保存
 
 ## 各平台说明
 

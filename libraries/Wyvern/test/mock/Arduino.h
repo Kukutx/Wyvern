@@ -25,7 +25,9 @@
 #endif
 
 #if !defined(MOCK_ESP32_CORE) && !defined(MOCK_ARCH_STM32) && !defined(MOCK_ARCH_ESP8266)
-// 通用平台按 AVR 的 Arduino.h 定义这几个宏：库和示例里用这些名字（比如变量叫 cli）在这里就会编译失败
+// 通用平台按 AVR（Uno）模拟：架构宏，以及 AVR 的 Arduino.h 定义的这几个宏——
+// 库和示例里用了这些名字（比如变量叫 cli）在这里就会编译失败
+#define ARDUINO_ARCH_AVR 1
 #define cli()
 #define sei()
 #define abs(x) ((x) > 0 ? (x) : -(x))

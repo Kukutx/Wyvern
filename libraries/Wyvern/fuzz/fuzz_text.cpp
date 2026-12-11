@@ -1,4 +1,4 @@
-// wyvern_text.h、wyvern_cli.h 的模糊测试（libFuzzer）：任意字节都不能越界或触发未定义行为，
+// wyvern_text.h、wyvern_cli.h、wyvern_settings.h（记录解码）的模糊测试（libFuzzer）：任意字节都不能越界或触发未定义行为，
 // 接受 / 拒绝的结果和解析出的值要与一份按文法逐字符写的参考实现一致。
 //
 // 运行：python tools/native_fuzz.py libraries/Wyvern -k text --time 60
@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "wyvern_cli.h"
+#include "wyvern_settings.h"
 #include "wyvern_text.h"
 
 #define CHECK(cond)                                                            \
@@ -198,6 +199,22 @@ void fuzzLineReader(const uint8_t* data, size_t size) {
   }
 }
 
+// ---------- 设置记录 ----------
+// 任意字节当作存储里读出的记录：解码不能越界；判为有效时，重新编码必须得到同样的字节
+void fuzzSettings(const uint8_t* data, size_t size) {
+  for (uint16_t payload : {0, 1, 4, 13}) {
+    uint8_t out[13] = {0};
+    uint16_t version = size > 4 ? static_cast<uint16_t>(data[4] | (data[5 % size] << 8)) : 1;
+    wyvern::SettingsStatus st = wyvern::decodeSettings(data, size, version, out, payload);
+    if (st == wyvern::SettingsStatus::Ok) {
+      uint8_t again[13 + wyvern::kSettingsOverhead];
+      size_t n = wyvern::encodeSettings(version, out, payload, again);
+      CHECK(n == wyvern::settingsRecordSize(payload) && n <= size);
+      CHECK(memcmp(again, data, n) == 0);
+    }
+  }
+}
+
 }  // namespace
 
 extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
@@ -212,5 +229,6 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
   fuzzDispatch(s);
   fuzzLineReader<2>(data + 1, size - 1);
   fuzzLineReader<16>(data + 1, size - 1);
+  fuzzSettings(data + 1, size - 1);
   return 0;
 }

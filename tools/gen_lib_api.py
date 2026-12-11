@@ -357,6 +357,9 @@ def parse_header(path: Path) -> Module:
                     sig = (template_prefix + " " if template_prefix else "") + clean_signature(text)
                     add(Item("function", sig, doc, arduino))
                     new_scope = Scope("body", depth + 1, documented=False)
+                elif text.startswith(("const ", "constexpr ", "static const")) and current().kind == "namespace":
+                    add(Item("constant", clean_signature(text), doc, arduino))
+                    new_scope = None
                 elif current().kind == "class" and not text.startswith(("friend",)):
                     kind = "constant" if text.startswith(("static const", "static constexpr")) else "field"
                     add(Item(kind, clean_signature(text), doc, arduino))

@@ -28,6 +28,7 @@
 - [wyvern_button.h](#wyvern_buttonh)：ButtonLogic 单击 / 双击 / 长按 / 连发 → Button
 - [wyvern_quadrature.h](#wyvern_quadratureh)：QuadratureDecoder 正交解码 → RotaryEncoder（中断或轮询）
 - [wyvern_stepper.h](#wyvern_stepperh)：StepPlanner 梯形加减速步进规划 → Stepper（step/dir、四线）
+- [wyvern_settings.h](#wyvern_settingsh)：设置记录编解码（版本号、CRC32） → Settings 掉电保存（EEPROM / NVS）
 
 **硬件（需要 Arduino 框架）**
 
@@ -243,6 +244,7 @@ goal.start(DriveGoal::Straight, +1, ticksForDistance(50, mpt), 150, left.count()
 - `float y = 0.0f`：cm
 - `float heading = 0.0f`：度，0..360，顺时针
 
+- `const float kPi = 3.14159265f`
 - `inline float mmPerTick(float wheelDiameterMm, int ticksPerRev)`：每个脉冲对应的轮子行程（mm）。ticksPerRev 按实际计数的边沿算：20 槽码盘上下沿都计就是 40。
 - `inline long ticksForDistance(float cm, float mmPerTickV)`：走 cm 厘米需要的脉冲数（四舍五入，不分方向）
 - `inline long ticksForSpin(float deg, float trackMm, float mmPerTickV)`：原地转 deg 度时每个轮子需要的脉冲数：轮子沿半径为轮距一半的圆弧走
@@ -292,6 +294,7 @@ float c = wyvern::ntcCelsiusBeta(r, 10000.0f, 3950.0f);  // 25°C 时 10kΩ，B 
 
 引脚悬空（NTC 断线）或被短路时返回 NAN，用 isnan() 判断。
 
+- `const float kKelvinOffset = 273.15f`
 - `inline float ntcResistance(int adc, int adcMax, float seriesOhm, bool ntcToGround = true)`：由 ADC 读数算 NTC 阻值（Ω）。adcMax：满量程读数（10 位 1023，12 位 4095）
 - `inline float ntcCelsiusBeta(float rOhm, float r0Ohm, float beta, float t0Celsius = 25.0f)`：B 值公式：1/T = 1/T0 + ln(R/R0)/B。0~100°C 内误差一般在 1°C 以内
 - `inline float ntcCelsiusSteinhart(float rOhm, float a, float b, float c)`：Steinhart–Hart 公式：1/T = A + B·ln(R) + C·ln(R)³。系数由三个温度点标定得到，宽温区更准
@@ -542,6 +545,59 @@ void loop() { motor.run(micros()); }  // loop 里不要有 delay，否则步子�
 - `StepDir`
 - `FourWireHalf`
 - `FourWireFull`
+
+## wyvern_settings.h
+
+掉电保存的设置：把一个结构体（校准值、阈值、模式……）存进 EEPROM 或 Flash，带魔数、版本号、长度和 CRC32 校验。第一次上电、改了结构体、写到一半断电时都读不出有效数据，这时用默认值，不会读出乱码。
+
+```cpp
+struct Config { int16_t servoTrim; uint16_t obstacleCm; };
+const Config kDefaults = {0, 25};
+wyvern::Settings<Config> settings(1);  // 1 是 Config 的版本号：增删、改字段后加 1，旧数据就不会被误读
+Config cfg;
+void setup() { settings.begin(); settings.load(cfg, kDefaults); }
+void onTrimChanged() { cfg.servoTrim = 5; settings.save(cfg); }  // 内容没变时不写，省 Flash 寿命
+```
+
+存储位置（编译时按平台选）：
+
+- ESP32：Preferences（NVS），命名空间 "wyvern"，键名默认 "cfg"
+- AVR：片上 EEPROM，从 address 开始，只改写变化的字节
+- ESP8266、RP2040（Earle Philhower 核心）：EEPROM 库（Flash 模拟），save 时 commit
+- STM32（STM32duino）：EEPROM 库的缓冲接口，整页读改写一次，而不是每个字节擦写一次
+- 其他平台（Arduino mbed 等）：begin() 返回 false，load 一律给默认值
+
+结构体只放定长的成员（整数、浮点、char 数组），不要放指针或 String。记录按本机内存布局原样保存，只在同一块板子上读回。
+
+记录格式：魔数 "WYVS"（4 字节）、版本号（2 字节，小端）、长度（2 字节，小端）、数据、CRC32（4 字节，小端，覆盖前面全部字节）。纯逻辑部分（crc32、encodeSettings、decodeSettings）不依赖 Arduino，可在电脑上测试。
+
+- `inline uint32_t crc32(const void* data, size_t len, uint32_t crc = 0)`：CRC-32（IEEE 802.3，和 zlib、以太网相同）。逐位计算，不占查表的 1KB；crc 传上一段的结果可以分段算
+
+### `enum class SettingsStatus : uint8_t`
+
+- `Ok`
+- `Empty`：没有存过（全是 0xFF 或 0x00），第一次上电时正常
+- `BadMagic`：这块地方存的是别的东西
+- `BadVersion`：结构体版本号对不上（固件改了设置格式）
+- `BadSize`：长度对不上
+- `BadCrc`：数据损坏，比如写到一半断电
+- `NoStorage`：这个平台没有可用的存储，或 begin() 没成功
+
+- `inline const char* settingsStatusName(SettingsStatus s)`
+- `const size_t kSettingsOverhead = 12`：头 8 字节 + CRC 4 字节
+- `constexpr size_t settingsRecordSize(size_t payloadSize)`：一条记录占多少字节
+- `inline size_t encodeSettings(uint16_t version, const void* payload, uint16_t size, uint8_t* out)`：把 payload 编成一条记录写进 out（至少 settingsRecordSize(size) 字节），返回记录长度
+- `inline SettingsStatus decodeSettings(const uint8_t* rec, size_t recLen, uint16_t version, void* payload, uint16_t size)`：校验一条记录；通过时把数据拷进 payload，否则 payload 不动
+
+### `template <class T> class Settings`（需要 Arduino）
+
+- `static const size_t kRecordSize = settingsRecordSize(sizeof(T))`
+- `explicit Settings(uint16_t version, uint16_t address = 0, const char* key = "cfg")`：version：T 的版本号；address：EEPROM 平台上的起始地址（多份设置时错开）；key：ESP32 上 NVS 的键名
+- `bool begin(size_t eepromSize = 0)`：ESP8266、RP2040 要先申请模拟 EEPROM 的大小：多份设置时用 eepromSize 给出总字节数（默认刚好放下这一份）
+- `SettingsStatus load(T& out, const T& defaults)`：读出设置；读不到有效记录时 out = defaults。返回值说明原因（Ok 以外都已经用了默认值）
+- `bool save(const T& value)`：保存；和已存的内容完全相同时不写。成功（含无需写入）返回 true
+- `bool erase()`：清掉已存的记录，下次 load 得到默认值
+- `SettingsStatus status() const`：最近一次 load 的结果
 
 ## wyvern_pwm.h
 

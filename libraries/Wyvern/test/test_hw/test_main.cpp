@@ -7,8 +7,19 @@
 
 using namespace wyvern;
 
+#if defined(MOCK_ESP32_CORE)
+#include <Preferences.h>
+#else
+#include <EEPROM.h>
+#endif
+
 void setUp() {
   mock::reset();
+#if defined(MOCK_ESP32_CORE)
+  mock::resetNvs();
+#else
+  mock::resetEeprom();
+#endif
 #if defined(MOCK_ESP32_CORE) && MOCK_ESP32_CORE == 2
   wyvern::detail::ledcUsedChannels() = 0;  // 每个用例都从空的 LEDC 通道开始
 #endif
@@ -408,6 +419,98 @@ void test_stepper_full_step_and_disable_holds_position() {
   TEST_ASSERT_EQUAL(100, m.position());
 }
 
+// ---------- Settings ----------
+struct Cfg {
+  int16_t trim;
+  uint16_t obstacleCm;
+  char name[8];
+};
+static const Cfg kDefaults = {0, 25, "car"};
+
+// 实际写入存储的次数：NVS 是 putBytes 次数，EEPROM 是改写的字节数或 commit 次数
+static int storageWrites() {
+#if defined(MOCK_ESP32_CORE)
+  return mock::nvsWrites();
+#elif defined(MOCK_ARCH_STM32) || defined(MOCK_ARCH_ESP8266)
+  return mock::eeprom().commits;
+#else
+  return mock::eeprom().byteWrites;
+#endif
+}
+
+void test_settings_roundtrip_and_no_redundant_writes() {
+  Settings<Cfg> s(1, 16);
+  TEST_ASSERT_TRUE(s.begin());
+#if defined(MOCK_ARCH_ESP8266)
+  TEST_ASSERT_EQUAL(16 + Settings<Cfg>::kRecordSize, mock::eeprom().length);  // 按需申请模拟 EEPROM
+#endif
+  Cfg c;
+  TEST_ASSERT_EQUAL((int)SettingsStatus::Empty, (int)s.load(c, kDefaults));
+  TEST_ASSERT_EQUAL(25, c.obstacleCm);
+  TEST_ASSERT_EQUAL_STRING("car", c.name);
+
+  c.trim = -7;
+  c.obstacleCm = 40;
+  TEST_ASSERT_TRUE(s.save(c));
+  int writes = storageWrites();
+  TEST_ASSERT_TRUE(writes > 0);
+  TEST_ASSERT_TRUE(s.save(c));  // 内容没变：不写
+  TEST_ASSERT_EQUAL(writes, storageWrites());
+
+  Cfg back;
+  TEST_ASSERT_EQUAL((int)SettingsStatus::Ok, (int)s.load(back, kDefaults));
+  TEST_ASSERT_EQUAL(-7, back.trim);
+  TEST_ASSERT_EQUAL(40, back.obstacleCm);
+
+  TEST_ASSERT_TRUE(s.erase());
+  TEST_ASSERT_EQUAL((int)SettingsStatus::Empty, (int)s.load(back, kDefaults));
+  TEST_ASSERT_EQUAL(25, back.obstacleCm);
+}
+
+void test_settings_version_change_uses_defaults() {
+  Settings<Cfg> v1(1);
+  v1.begin();
+  Cfg c = kDefaults;
+  c.trim = 3;
+  v1.save(c);
+  Settings<Cfg> v2(2);  // 固件升级后改了设置格式
+  v2.begin();
+  Cfg out;
+  TEST_ASSERT_EQUAL((int)SettingsStatus::BadVersion, (int)v2.load(out, kDefaults));
+  TEST_ASSERT_EQUAL(0, out.trim);
+}
+
+#if !defined(MOCK_ESP32_CORE)
+void test_settings_detects_corruption_and_fits_eeprom() {
+  Settings<Cfg> s(1);
+  s.begin();
+  Cfg c = kDefaults;
+  s.save(c);
+  mock::eeprom().data[9] ^= 0x01;  // 数据区翻转一位：比如写到一半断电
+  Cfg out;
+  TEST_ASSERT_EQUAL((int)SettingsStatus::BadCrc, (int)s.load(out, kDefaults));
+#if !defined(MOCK_ARCH_ESP8266)
+  Settings<Cfg> tooFar(1, 1020);  // 超出 1KB 的 EEPROM
+  TEST_ASSERT_FALSE(tooFar.begin());
+  TEST_ASSERT_FALSE(tooFar.save(c));
+  TEST_ASSERT_EQUAL((int)SettingsStatus::NoStorage, (int)tooFar.load(out, kDefaults));
+#endif
+}
+#endif
+
+#if !defined(MOCK_ESP32_CORE) && !defined(MOCK_ARCH_STM32) && !defined(MOCK_ARCH_ESP8266)
+void test_settings_avr_updates_only_changed_bytes() {
+  Settings<Cfg> s(1);
+  s.begin();
+  Cfg c = kDefaults;
+  s.save(c);
+  int before = mock::eeprom().byteWrites;
+  c.trim = 1;  // 改一个字段：只有它和 CRC 的字节会被改写
+  s.save(c);
+  TEST_ASSERT_TRUE(mock::eeprom().byteWrites - before <= 6);
+}
+#endif
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_pwm_begin_and_write);
@@ -432,5 +535,13 @@ int main() {
   RUN_TEST(test_stepper_invert_dir);
   RUN_TEST(test_stepper_four_wire_phases);
   RUN_TEST(test_stepper_full_step_and_disable_holds_position);
+  RUN_TEST(test_settings_roundtrip_and_no_redundant_writes);
+  RUN_TEST(test_settings_version_change_uses_defaults);
+#if !defined(MOCK_ESP32_CORE)
+  RUN_TEST(test_settings_detects_corruption_and_fits_eeprom);
+#endif
+#if !defined(MOCK_ESP32_CORE) && !defined(MOCK_ARCH_STM32) && !defined(MOCK_ARCH_ESP8266)
+  RUN_TEST(test_settings_avr_updates_only_changed_bytes);
+#endif
   return UNITY_END();
 }

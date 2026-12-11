@@ -9,6 +9,7 @@
 #include <wyvern_log.h>
 #include <wyvern_quadrature.h>
 #include <wyvern_scheduler.h>
+#include <wyvern_settings.h>
 #include <wyvern_stepper.h>
 #include <wyvern_thermistor.h>
 
@@ -362,6 +363,43 @@ void test_scheduler() {
   TEST_ASSERT_EQUAL(1, s.every(10, taskB));  // 空出来的位可以再用
 }
 
+// ---------- 设置记录 ----------
+void test_crc32_known_values() {
+  TEST_ASSERT_EQUAL_HEX32(0xCBF43926u, crc32("123456789", 9));  // CRC-32/IEEE 的标准校验值
+  TEST_ASSERT_EQUAL_HEX32(0x00000000u, crc32("", 0));
+  uint32_t part = crc32("1234", 4);
+  TEST_ASSERT_EQUAL_HEX32(0xCBF43926u, crc32("56789", 5, part));  // 分段计算结果相同
+}
+
+void test_settings_codec() {
+  struct P {
+    int32_t a;
+    uint8_t b;
+  };
+  P in = {-123456, 7}, out = {0, 0};
+  uint8_t rec[settingsRecordSize(sizeof(P))];
+  TEST_ASSERT_EQUAL(sizeof(rec), encodeSettings(3, &in, sizeof(P), rec));
+  TEST_ASSERT_EQUAL_MEMORY("WYVS", rec, 4);
+  TEST_ASSERT_EQUAL((int)SettingsStatus::Ok, (int)decodeSettings(rec, sizeof(rec), 3, &out, sizeof(P)));
+  TEST_ASSERT_EQUAL(-123456, out.a);
+  TEST_ASSERT_EQUAL(7, out.b);
+
+  TEST_ASSERT_EQUAL((int)SettingsStatus::BadVersion, (int)decodeSettings(rec, sizeof(rec), 4, &out, sizeof(P)));
+  TEST_ASSERT_EQUAL((int)SettingsStatus::BadSize, (int)decodeSettings(rec, sizeof(rec), 3, &out, sizeof(P) - 1));
+  TEST_ASSERT_EQUAL((int)SettingsStatus::BadSize, (int)decodeSettings(rec, 5, 3, &out, sizeof(P)));
+  rec[sizeof(rec) - 1] ^= 0x80;
+  out.a = 99;
+  TEST_ASSERT_EQUAL((int)SettingsStatus::BadCrc, (int)decodeSettings(rec, sizeof(rec), 3, &out, sizeof(P)));
+  TEST_ASSERT_EQUAL(99, out.a);  // 校验不过时不改动输出
+  memset(rec, 0xFF, sizeof(rec));
+  TEST_ASSERT_EQUAL((int)SettingsStatus::Empty, (int)decodeSettings(rec, sizeof(rec), 3, &out, sizeof(P)));
+  memset(rec, 0x00, sizeof(rec));
+  TEST_ASSERT_EQUAL((int)SettingsStatus::Empty, (int)decodeSettings(rec, sizeof(rec), 3, &out, sizeof(P)));
+  rec[0] = 'X';
+  TEST_ASSERT_EQUAL((int)SettingsStatus::BadMagic, (int)decodeSettings(rec, sizeof(rec), 3, &out, sizeof(P)));
+  TEST_ASSERT_EQUAL_STRING("bad-crc", settingsStatusName(SettingsStatus::BadCrc));
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_button_click_without_double_click);
@@ -380,5 +418,7 @@ int main() {
   RUN_TEST(test_cli_dispatch);
   RUN_TEST(test_cli_parse_args);
   RUN_TEST(test_scheduler);
+  RUN_TEST(test_crc32_known_values);
+  RUN_TEST(test_settings_codec);
   return UNITY_END();
 }

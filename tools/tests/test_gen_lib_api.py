@@ -78,6 +78,8 @@ T twice(T v) {
 
 enum class Color : uint8_t { Red, Green };
 
+const int kLimit = 3;  // 上限
+
 namespace detail {
 inline int secret() { return 42; }
 }  // namespace detail
@@ -127,6 +129,7 @@ def test_renders_public_api_with_comments(tmp_path):
     assert "- `int x`：横坐标" in text
     assert "- `template <class T> T twice(T v)`：两倍" in text
     assert "- `Red`" in text and "- `Green`" in text
+    assert "- `const int kLimit = 3`：上限" in text
     assert "hidden" not in text  # private
     assert "secret" not in text  # namespace detail
     assert "- `inline int readPin(int pin)`（需要 Arduino）：读引脚" in text

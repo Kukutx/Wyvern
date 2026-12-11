@@ -24,6 +24,7 @@
 //     wyvern_button.h      ButtonLogic 单击 / 双击 / 长按 / 连发      → Button
 //     wyvern_quadrature.h  QuadratureDecoder 正交解码                 → RotaryEncoder（中断或轮询）
 //     wyvern_stepper.h     StepPlanner 梯形加减速步进规划             → Stepper（step/dir、四线）
+//     wyvern_settings.h    设置记录编解码（版本号、CRC32）            → Settings 掉电保存（EEPROM / NVS）
 //   硬件（需要 Arduino 框架）
 //     wyvern_pwm.h           PwmOut 跨平台 PWM（可设频率、分辨率）
 //     wyvern_hbridge.h       HBridgeMotor：TB6612、L298N、DRV8833 等直流电机驱动
@@ -49,6 +50,7 @@
 #include "wyvern_pid.h"
 #include "wyvern_quadrature.h"
 #include "wyvern_scheduler.h"
+#include "wyvern_settings.h"
 #include "wyvern_stepper.h"
 #include "wyvern_text.h"
 #include "wyvern_thermistor.h"
