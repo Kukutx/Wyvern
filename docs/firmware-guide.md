@@ -122,7 +122,9 @@ python tools/native_fuzz.py projects/<项目>/firmware -k <名字> --time 300   
 
 ## 依赖版本
 
-`platformio.ini` 里的 `platform` 和 `lib_deps` 都固定大版本（如 `platformio/espressif32 @ ^9.0.0`、`adafruit/Adafruit BME280 Library @ ^2.3.0`），避免上游发布新大版本时项目突然编译不过。升级时改版本号、推送，让 CI 验证。新项目的开发板版本来自 [`templates/boards.json`](../templates/boards.json)。
+- `platform` 固定到确切版本（如 `platformio/espressif32 @ 9.0.0`），所有项目用同一个版本。平台版本一变，Arduino 核心可能跟着变，核心升级曾经悄悄改变过 OTA 口令校验这类行为；版本一致，共享库在各项目里的表现也一致。
+- `lib_deps` 固定大版本（如 `adafruit/Adafruit BME280 Library @ ^2.3.0`），避免上游发布新大版本时项目突然编译不过。
+- 升级时在一个 PR 里同时改 [`templates/boards.json`](../templates/boards.json) 和各项目的 `platformio.ini`，推送后让 CI 验证。
 
 截至 2026 年 12 月，`espressif32` 9.x 对应 ESP32 Arduino 核心 4.0（基于 ESP-IDF 6.1），网上不少教程还是 1.x、2.x 时代的写法（如 LEDC 的 `ledcSetup`），照搬前先确认 API 是否已变。
 
