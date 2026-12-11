@@ -42,7 +42,7 @@ static void test_uptime_survives_millis_wraparound() {
     now += 0x20000000u;  // 每步约 6.2 天，累计跨过回绕
     up.update(now);
   }
-  TEST_ASSERT_EQUAL_UINT32(10UL * 0x20000000u / 1000UL, up.seconds());
+  TEST_ASSERT_EQUAL_UINT32(static_cast<uint32_t>(10ULL * 0x20000000u / 1000u), up.seconds());  // ULL：32 位平台上 unsigned long 只有 32 位
 }
 
 int main(int, char**) {
