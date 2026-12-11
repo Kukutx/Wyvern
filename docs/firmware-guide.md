@@ -49,6 +49,16 @@ PlatformIO 通过 `src_dir = <草图名>` 编译同一个目录，所以 Platfor
 - 没有 `secrets.h` 也必须能编译、能运行（退化为离线模式）。CI 会分别在有、无 `secrets.h` 两种情况下编译。
 - `tools/wyvern.py check` 会拦截误提交的 `secrets.h`。
 
+### 交给别人用的设备：网页配网
+
+`secrets.h` 适合自己开发。设备要交给不会编译固件的人时，让他们用手机填 Wi-Fi，做法参考 env-node（[`provision.h`](../projects/env-node/firmware/EnvNode/provision.h)、[`config_store.h`](../projects/env-node/firmware/EnvNode/config_store.h)、[`web.h`](../projects/env-node/firmware/EnvNode/web.h)）：
+
+- `secrets.h` 里的值是出厂默认，网页保存的设置存在 NVS（`Preferences`）里，优先于它；串口命令能清除网页设置、恢复默认。
+- 没有可用的 Wi-Fi 时开热点和强制门户（`DNSServer` 把所有域名解析到自己），手机连上后自动弹出设置页。
+- 改设置的接口要防别的网页代发请求：检查 `Host` 是设备自己的地址（防 DNS 重绑定），要求自定义请求头（浏览器跨站请求不能随意加头，防 CSRF）；只允许从热点修改，或者局域网里先通过 Digest 登录。
+- 读设置时不返回密码，只返回“已设置”标志；密码留空表示保留原值。
+- 表单解析和校验写成纯函数，配单元测试和模糊测试：长度、可打印字符、URL 编码不完整等坏输入都要拒绝，并且出错时不改动已有设置。
+
 ## 主循环不阻塞
 
 `loop()` 里不用 `delay()` 等待，用 `millis()` 判断时间到了没有：

@@ -78,6 +78,8 @@
 // 热点开着时每次重试会让热点短暂掉线，所以上限放宽到 2 分钟。
 #define WIFI_RETRY_MIN_MS 10000UL
 #define WIFI_RETRY_MAX_MS 120000UL
+// 有手机连着热点时（正在设置或在看数据），最多隔这么久才试一次连路由器
+#define WIFI_RETRY_AP_BUSY_MS 600000UL
 
 #define HTTP_PORT 80
 

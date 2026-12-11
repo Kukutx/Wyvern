@@ -1,6 +1,8 @@
 #pragma once
 // 节点的纯逻辑：重试退避、传感器健康、按时间桶记录历史、节点 ID、串口命令。
 // 时间都由调用方传入（毫秒，可回绕），不依赖 Arduino，可在电脑上测试。
+// 计时一律用“从某时刻起经过了多久”（now - since），不存绝对截止点：后者用有符号差值判断，
+// 隔 24.8 天以上才检查时会把“早就到了”当成“还没到”。
 
 #include <ctype.h>
 #include <stddef.h>
@@ -12,20 +14,15 @@
 
 namespace env {
 
-// a 是否已到达或越过 b（毫秒计数器回绕安全）
-inline bool reached(uint32_t now, uint32_t deadline) {
-  return static_cast<int32_t>(now - deadline) >= 0;
-}
-
 // 指数退避：失败一次，下次尝试的间隔翻倍，直到上限；成功后复位
 class Backoff {
  public:
   Backoff(uint32_t minMs, uint32_t maxMs) : min_(minMs), max_(maxMs), delay_(minMs) {}
 
-  bool due(uint32_t now) const { return !waiting_ || reached(now, next_); }
+  bool due(uint32_t now) const { return !waiting_ || now - since_ >= lastWait_; }
 
   void fail(uint32_t now) {
-    next_ = now + delay_;
+    since_ = now;
     waiting_ = true;
     lastWait_ = delay_;
     delay_ = delay_ > max_ / 2 ? max_ : delay_ * 2;
@@ -45,7 +42,7 @@ class Backoff {
   uint32_t min_;
   uint32_t max_;
   uint32_t delay_;
-  uint32_t next_ = 0;
+  uint32_t since_ = 0;
   uint32_t lastWait_ = 0;
   bool waiting_ = false;
 };
@@ -83,23 +80,22 @@ class Recorder {
     acc_.add(s);
   }
 
-  // 关闭所有已经到期的桶。长时间没调用时，中间缺的桶按缺失补上，最多补满一圈。
+  // 关闭所有已经到期的桶。长时间没调用时，中间缺的桶按缺失补上；
+  // 缺的超过一整圈时，当前桶的读数已经比整段历史还旧，不再写入。
   void tick(uint32_t now) {
     if (!started_) {
       started_ = true;
       bucketStart_ = now;
       return;
     }
-    size_t closed = 0;
-    while (reached(now, bucketStart_ + bucketMs_)) {
-      if (closed < N) {
-        ring_.push(acc_.empty() ? pack(emptySample()) : pack(acc_.mean()));
-        ++closed;
-      }
-      acc_.reset();
-      bucketStart_ += bucketMs_;
-      lastCloseMs_ = bucketStart_;
-    }
+    const uint32_t due = (now - bucketStart_) / bucketMs_;  // 到期的桶数
+    if (due == 0) return;
+    if (due <= N) ring_.push(acc_.empty() ? pack(emptySample()) : pack(acc_.mean()));
+    const uint32_t gaps = due <= N ? due - 1 : static_cast<uint32_t>(N);
+    for (uint32_t i = 0; i < gaps; ++i) ring_.push(pack(emptySample()));
+    acc_.reset();
+    bucketStart_ += due * bucketMs_;
+    lastCloseMs_ = bucketStart_;
   }
 
   const Ring<N>& ring() const { return ring_; }

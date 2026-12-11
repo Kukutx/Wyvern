@@ -136,6 +136,14 @@ static void test_backoff_survives_millis_wraparound() {
   TEST_ASSERT_TRUE(b.due(nearWrap + 1000));  // 已回绕到小数值
 }
 
+// 失败后很久才再检查（比如 Wi-Fi 断了一个月，期间不尝试 MQTT）：仍然立即可以重试
+static void test_backoff_due_after_a_month() {
+  env::Backoff b(1000, 8000);
+  b.fail(5000);
+  const uint32_t month = 30UL * 24UL * 3600UL * 1000UL;  // 超过 2^31 毫秒
+  TEST_ASSERT_TRUE(b.due(5000 + month));
+}
+
 static void test_health_marks_fault_after_limit() {
   env::Health h(3);
   h.failure();
@@ -172,12 +180,34 @@ static void test_recorder_closes_buckets_and_records_gaps() {
 static void test_recorder_caps_gap_filling_at_capacity() {
   env::Recorder<4> rec(1000);
   rec.add(0, Sample{20.0f, NAN, NAN});
-  rec.tick(1000000);  // 停了很久
+  rec.tick(1000000);  // 停了很久：整圈都是缺失，旧读数不留在历史里
   TEST_ASSERT_EQUAL_UINT(4, rec.ring().size());
+  for (size_t i = 0; i < 4; ++i) TEST_ASSERT_TRUE(isnan(env::unpack(rec.ring().at(i)).t));
   TEST_ASSERT_EQUAL_UINT32(1000000, rec.lastCloseMs());
   rec.add(1000500, Sample{25.0f, NAN, NAN});
   rec.tick(1001000);
   TEST_ASSERT_EQUAL_FLOAT(25.0f, env::unpack(rec.ring().at(3)).t);
+}
+
+static void test_recorder_gap_of_exactly_one_ring_keeps_reading() {
+  env::Recorder<4> rec(1000);
+  rec.add(0, Sample{20.0f, NAN, NAN});
+  rec.tick(4000);  // 4 个桶到期：第一个有读数，后 3 个缺失
+  TEST_ASSERT_EQUAL_UINT(4, rec.ring().size());
+  TEST_ASSERT_EQUAL_FLOAT(20.0f, env::unpack(rec.ring().at(0)).t);
+  TEST_ASSERT_TRUE(isnan(env::unpack(rec.ring().at(3)).t));
+}
+
+static void test_recorder_across_millis_wraparound() {
+  env::Recorder<10> rec(1000);
+  const uint32_t nearWrap = 0xFFFFFE00u;
+  rec.add(nearWrap, Sample{20.0f, NAN, NAN});
+  rec.add(nearWrap + 1500, Sample{22.0f, NAN, NAN});  // 已回绕
+  TEST_ASSERT_EQUAL_UINT(1, rec.ring().size());
+  rec.tick(nearWrap + 2000);
+  TEST_ASSERT_EQUAL_UINT(2, rec.ring().size());
+  TEST_ASSERT_EQUAL_FLOAT(22.0f, env::unpack(rec.ring().at(1)).t);
+  TEST_ASSERT_EQUAL_UINT32(nearWrap + 2000, rec.lastCloseMs());
 }
 
 static void test_status_led_patterns() {
@@ -276,9 +306,12 @@ int main() {
   RUN_TEST(test_range_of_skips_missing_values);
   RUN_TEST(test_backoff_doubles_until_max_and_resets);
   RUN_TEST(test_backoff_survives_millis_wraparound);
+  RUN_TEST(test_backoff_due_after_a_month);
   RUN_TEST(test_health_marks_fault_after_limit);
   RUN_TEST(test_recorder_closes_buckets_and_records_gaps);
   RUN_TEST(test_recorder_caps_gap_filling_at_capacity);
+  RUN_TEST(test_recorder_gap_of_exactly_one_ring_keeps_reading);
+  RUN_TEST(test_recorder_across_millis_wraparound);
   RUN_TEST(test_status_led_patterns);
   RUN_TEST(test_node_id_is_sanitized_and_has_mac_suffix);
   RUN_TEST(test_parse_commands);

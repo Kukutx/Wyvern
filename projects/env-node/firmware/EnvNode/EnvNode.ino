@@ -19,16 +19,18 @@ struct SerialSink {
 };
 
 env::LineBuffer<64> serialLine;
-uint32_t nextSampleMs = 0;
-uint32_t nextInitMs = 0;
+uint32_t lastSampleMs = 0;
+uint32_t lastInitMs = 0;
+bool initWait = false;  // 刚初始化过或刚判为故障：等 SENSOR_REINIT_MS 再试
 bool sensorReady = false;
 
 }  // namespace
 
 // 传感器没就绪时按 SENSOR_REINIT_MS 的间隔重新初始化（热插拔、接触不良后能自己恢复）
 void ensureSensor(uint32_t now) {
-  if (sensorReady || !env::reached(now, nextInitMs)) return;
-  nextInitMs = now + SENSOR_REINIT_MS;
+  if (sensorReady || (initWait && now - lastInitMs < SENSOR_REINIT_MS)) return;
+  lastInitMs = now;
+  initWait = true;
   sensorReady = sensors::begin();
   Serial.printf(sensorReady ? "[sensor] %s 就绪\n" : "[sensor] 找不到 %s，检查接线\n",
                 sensors::name());
@@ -52,7 +54,8 @@ void takeSample(uint32_t now) {
     s.history.tick(now);
     if (!s.health.ok() && sensorReady) {
       sensorReady = false;  // 交给 ensureSensor() 定时重新初始化
-      nextInitMs = now + SENSOR_REINIT_MS;
+      lastInitMs = now;
+      initWait = true;
     }
   }
 
@@ -157,15 +160,15 @@ void setup() {
   net::begin();
   web::begin();
   mqtt::begin();
-  nextSampleMs = millis() + 2000;  // DHT22 上电后要等 1~2 秒才能读
+  lastSampleMs = millis() + 2000UL - SAMPLE_PERIOD_MS;  // 2 秒后第一次采样：DHT22 上电后要等 1~2 秒才能读
   Serial.println("READY");
 }
 
 void loop() {
   const uint32_t now = millis();
-  if (env::reached(now, nextSampleMs)) {
-    nextSampleMs += SAMPLE_PERIOD_MS;
-    if (env::reached(now, nextSampleMs)) nextSampleMs = now + SAMPLE_PERIOD_MS;  // 落后太多时重新对齐
+  if (now - lastSampleMs >= SAMPLE_PERIOD_MS) {
+    lastSampleMs += SAMPLE_PERIOD_MS;
+    if (now - lastSampleMs >= SAMPLE_PERIOD_MS) lastSampleMs = now;  // 落后太多时重新对齐
     takeSample(now);
   }
 

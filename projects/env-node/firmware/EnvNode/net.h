@@ -25,6 +25,7 @@ inline bool haveSta() { return ssid()[0] != '\0'; }
 struct Link {
   env::Backoff retry{WIFI_RETRY_MIN_MS, WIFI_RETRY_MAX_MS};
   uint32_t downSinceMs = 0;
+  uint32_t lastTryMs = 0;
   bool connected = false;
   bool ap = false;
   bool mdns = false;
@@ -88,7 +89,7 @@ inline void startServices() {
 }
 
 inline void begin() {
-  WiFi.persistent(false);                // 不把账号写进闪存，以 secrets.h 为准
+  WiFi.persistent(false);                // 账号由 config_store.h 管理，不让 Wi-Fi 库另存一份
   WiFi.setHostname(node::state().id);    // 要在 mode() 之前设置
   WiFi.mode(WIFI_STA);
   WiFi.setAutoReconnect(false);          // 重连节奏由下面的退避控制
@@ -116,7 +117,11 @@ inline void loop() {
     Serial.println("[net] 连接断开");
   }
 
-  if (!up && haveSta() && l.retry.due(now)) {
+  // 有手机连着热点时少重连：连路由器要逐个信道搜索，热点会跟着换信道，手机就掉线了
+  const bool apInUse = l.ap && WiFi.softAPgetStationNum() > 0;
+  const bool mayTry = !apInUse || now - l.lastTryMs >= WIFI_RETRY_AP_BUSY_MS;
+  if (!up && haveSta() && mayTry && l.retry.due(now)) {
+    l.lastTryMs = now;
     WiFi.disconnect();
     WiFi.begin(ssid(), pass());
     l.retry.fail(now);  // 连上后在上面复位

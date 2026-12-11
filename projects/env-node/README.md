@@ -24,7 +24,7 @@
 - 数据接口：`/api/now`（当前读数）、`/api/history`（历史）、`/api/history.csv`（下载 CSV）、`/metrics`（Prometheus），格式见 [docs/api.md](docs/api.md)。
 - MQTT（可选）：定时发布读数，并通过自动发现直接出现在 Home Assistant 里。
 - 网页配网：手机连上设备热点会自动弹出设置页，从扫描到的列表里选 Wi-Fi、填密码，MQTT 也在这里填；设置存在闪存里，重启不丢。密码不会在网页上显示。
-- 热点兜底：开机 2 分钟还连不上路由器，就打开热点 `Wyvern-Env`；路由器恢复后热点自动关闭。
+- 热点兜底：开机 2 分钟还连不上路由器，就打开热点 `Wyvern-Env`；路由器恢复后热点自动关闭。有手机连着热点时，设备每 10 分钟才试一次连路由器，免得热点反复掉线。
 - 局域网域名：`http://<节点 ID>.local/`，节点 ID 形如 `env-node-a1b2c3`，后 6 位来自芯片 MAC，多块板子不会重名。
 - 无线升级（可选）：设置口令后可以不插 USB 更新固件。
 - 读数检查：超出传感器量程的数值丢弃；连续 3 次读失败判为故障，每 30 秒自动重新初始化，接触不良恢复后不用重启。
@@ -64,7 +64,7 @@ DHT22 的接法、摆放位置的建议见 [docs/wiring.md](docs/wiring.md)。�
 4. 运行 `pio run -t upload` 上传。一直卡在 `Connecting...` 时按住板子上的 BOOT 键。
 5. `pio device monitor` 打开串口，看到 `READY` 即启动成功。连上 Wi-Fi 后会打印 IP，例如 `[net] 已连接 "MyWiFi"，IP 192.168.1.50，信号 -61 dBm`。
 
-也可以用 Arduino IDE 打开 `firmware/EnvNode/EnvNode.ino`：开发板选 ESP32 Dev Module，在库管理器里装 Adafruit BME280 Library、DHT sensor library、PubSubClient（会提示一并安装 Adafruit Unified Sensor 和 Adafruit BusIO，都装上）。
+也可以用 Arduino IDE 打开 `firmware/EnvNode/EnvNode.ino`：开发板选 ESP32 Dev Module，Partition Scheme 选 Minimal SPIFFS (1.9MB APP with OTA/128KB SPIFFS)，在库管理器里装 Adafruit BME280 Library、DHT sensor library、PubSubClient（会提示一并安装 Adafruit Unified Sensor 和 Adafruit BusIO，都装上）。
 
 ## 第一次设置
 
@@ -124,6 +124,7 @@ BME280 出厂精度约 ±1°C、±3%RH，DHT22 约 ±0.5°C、±2~5%RH，个体�
 | `NODE_NAME` | `env-node` | 有多个节点时起个好认的名字，如 `balcony` |
 | `AP_SSID` / `AP_PASSWORD` | `Wyvern-Env` / `wyvern123` | 改热点名和口令（至少 8 位） |
 | `AP_FALLBACK_MS` | 120000 | 连不上路由器多久后开热点 |
+| `WIFI_RETRY_AP_BUSY_MS` | 600000 | 有手机连着热点时，隔多久才试一次连路由器（每次尝试热点会断几秒） |
 | `MQTT_PUBLISH_MS` | 60000 | MQTT 发布间隔 |
 | `PIN_I2C_SDA` / `PIN_I2C_SCL` / `PIN_DHT` | 21 / 22 / 4 | 传感器接在别的引脚上 |
 

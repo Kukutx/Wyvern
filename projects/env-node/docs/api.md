@@ -151,7 +151,7 @@ curl -H 'X-Wyvern: 1' -H 'Content-Type: text/plain' --data 'ssid=Home&pass=my-pa
 
 ### GET /api/scan[?refresh=1]
 
-附近的 Wi-Fi，同名只留信号最强的，按信号排序。扫描在后台进行（约 3 秒），`scanning` 为 `true` 时过一秒再请求。
+附近的 Wi-Fi，同名只留信号最强的，按信号排序。扫描在后台进行（约 3 秒），`scanning` 为 `true` 时过一秒再请求；这期间 `networks` 是上一次的结果（第一次扫描时为空）。`refresh=1` 重新扫描。
 
 ```json
 {"scanning":false,"networks":[{"ssid":"Home","rssi":-48,"open":false},{"ssid":"Cafe","rssi":-74,"open":true}]}

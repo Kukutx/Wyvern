@@ -218,35 +218,32 @@ inline void handleConfigPost() {
 }
 
 // 附近的 Wi-Fi。扫描在后台进行（约 3 秒），页面每秒问一次直到 scanning 为 false。
+// 重新扫描期间返回上一次的结果，列表不会突然变空。
 inline void handleScan() {
   if (!allowConfig()) return;
-  const int16_t n = WiFi.scanComplete();
-  if (n == WIFI_SCAN_RUNNING) {
-    sendJson(200, "{\"scanning\":true,\"networks\":[]}");
-    return;
-  }
-  if (n < 0 || server().hasArg("refresh")) {  // 还没扫过、上次失败，或要求重扫
-    WiFi.scanDelete();
-    WiFi.scanNetworks(true);
-    if (n < 0) {
-      sendJson(200, "{\"scanning\":true,\"networks\":[]}");
-      return;
-    }
-  }
   static env::ScanEntry entries[24];
-  size_t count = 0;
-  for (int16_t i = 0; i < n && count < sizeof(entries) / sizeof(entries[0]); ++i) {
-    env::copyText(entries[count].ssid, sizeof(entries[count].ssid), WiFi.SSID(i).c_str());
-    entries[count].rssi = WiFi.RSSI(i);
-    entries[count].open = WiFi.encryptionType(i) == WIFI_AUTH_OPEN;
-    ++count;
+  static size_t count = 0;
+  const int16_t n = WiFi.scanComplete();
+  bool scanning = n == WIFI_SCAN_RUNNING;
+  if (n >= 0) {  // 有新结果：先存下来，WiFi.scanDelete() 之后就读不到了
+    count = 0;
+    for (int16_t i = 0; i < n && count < sizeof(entries) / sizeof(entries[0]); ++i) {
+      env::copyText(entries[count].ssid, sizeof(entries[count].ssid), WiFi.SSID(i).c_str());
+      entries[count].rssi = WiFi.RSSI(i);
+      entries[count].open = WiFi.encryptionType(i) == WIFI_AUTH_OPEN;
+      ++count;
+    }
+    count = env::tidyScan(entries, count);
   }
-  count = env::tidyScan(entries, count);
+  if (!scanning && (n < 0 || server().hasArg("refresh"))) {  // 还没扫过、上次失败，或要求重扫
+    WiFi.scanDelete();
+    scanning = WiFi.scanNetworks(true) == WIFI_SCAN_RUNNING;
+  }
   char buf[2048];
   env::BufferSink sink(buf, sizeof(buf));
   {
     env::TextOut<env::BufferSink> o(sink);
-    env::writeScanJson(o, entries, count, server().hasArg("refresh"));
+    env::writeScanJson(o, entries, count, scanning);
   }
   sendJson(200, buf);
 }
