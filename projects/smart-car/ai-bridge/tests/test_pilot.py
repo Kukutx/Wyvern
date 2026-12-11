@@ -405,3 +405,25 @@ def test_route_refused_if_manual_started_meanwhile(monkeypatch):
     with pytest.raises(PilotBusy) as e:
         pl._start(TaskState("path", 1), [])
     assert e.value.code == "manual" and not lock.locked()
+
+
+def test_real_car_over_http():
+    """连真车（HTTP 固件）时：手动驾驶发 /api/drive?ms=400，地图快照没有模拟器场景，位置来自固件里程计。"""
+    from test_http_car import fake_firmware
+
+    server, seen = fake_firmware()
+    try:
+        url = f"http://127.0.0.1:{server.server_address[1]}"
+        rt = build(Settings(car=url, map="none", record="", camera="none"), with_provider=False)
+        pl = Pilot(rt, threading.Lock())
+        pl.drive(0, 80, 60)
+        path, q, _ = next(s for s in reversed(seen) if s[0] == "/api/drive")
+        assert q == {"x": "0", "y": "80", "speed": "60", "ms": "400", "avoid": "1"}
+        pl.drive(0, 0, 60)
+        assert seen[-1][0] == "/api/stop"
+        view = pl.map_view()
+        assert "world" not in view and view["navigation"] is True and view["grid"] is None
+        p = pl.pose(rt.car.status())
+        assert p["source"] == "odometry" and p["reliable"] is True
+    finally:
+        server.shutdown()

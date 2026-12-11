@@ -20,6 +20,8 @@ let mapData = null;              // api/map 的结果
 let gridImg = null;              // 栅格渲染成的离屏画布
 let gridKey = '';                // 上次渲染的栅格（内容没变就不重画）
 let cursor = null;               // 键盘操作地图时的十字光标（地图坐标）
+let shownPose = null;            // 画出来的小车位置：两次状态之间平滑过渡
+let poseAnim = 0;
 let mapTimer = 0;
 
 const maxPoints = () => +info.max_path_points || 20;
@@ -95,6 +97,36 @@ function addPose(p, d) {
   lastPose = p;
   lastDist = d;
   $('#pose').textContent = t('pose', { x: num(p.x), y: num(p.y), h: num(p.heading) });
+  animatePose();
+}
+
+// 小车位置的过渡动画：状态每 0.3~0.6 秒来一次，中间按时间插值，车在地图上连续移动而不是一跳一跳。
+// 系统设置了“减少动态效果”、跳得太远（重置位置、校正）或地图没显示时直接到位。
+const POSE_ANIM_MS = 280;
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+function animatePose() {
+  cancelAnimationFrame(poseAnim);
+  const to = lastPose;
+  const from = shownPose;
+  if (!from || reducedMotion.matches || $('#mapCard').hidden || document.hidden ||
+      Math.hypot(to.x - from.x, to.y - from.y) > 80) {
+    shownPose = to;
+    return;
+  }
+  const dh = ((to.heading - from.heading) % 360 + 540) % 360 - 180;    // 走短的那一边
+  const t0 = performance.now();
+  const frame = now => {
+    const k = Math.min(1, (now - t0) / POSE_ANIM_MS);
+    const e = 1 - (1 - k) * (1 - k);
+    shownPose = k >= 1 ? to : {
+      x: from.x + (to.x - from.x) * e,
+      y: from.y + (to.y - from.y) * e,
+      heading: (from.heading + dh * e + 360) % 360,
+    };
+    drawMap();
+    if (k < 1) poseAnim = requestAnimationFrame(frame);
+  };
+  poseAnim = requestAnimationFrame(frame);
 }
 
 // 栅格：每格一个有符号字节，>occ 是障碍，<-occ 是空地，其余没探过（透明）
@@ -161,7 +193,7 @@ function tag(ctx, g, x, y, text, color) {
 
 function drawMap() {
   if ($('#mapCard').hidden || !canvas.clientWidth) return;
-  cssCache = null;
+  const pose = shownPose || lastPose;     // 画车用动画中的位置
   const g = geometry();
   const { X, Y, dpr, W, scale } = g;
   if (canvas.width !== W) { canvas.width = W; canvas.height = W; }
@@ -212,7 +244,8 @@ function drawMap() {
     ctx.strokeStyle = col('--accent');
     ctx.globalAlpha = 0.45;
     ctx.lineWidth = 2 * dpr;
-    polyline(ctx, trail.map(p => [p.x, p.y]), X, Y);
+    // 轨迹最后一点跟着车走，动画过程中线不会跑到车前面去
+    polyline(ctx, trail.slice(0, -1).map(p => [p.x, p.y]).concat(pose ? [[pose.x, pose.y]] : []), X, Y);
     ctx.stroke();
     ctx.globalAlpha = 1;
   }
@@ -244,10 +277,10 @@ function drawMap() {
   // 正在执行的路线：已到达的点变淡，下一个点放大
   if (job && job.state === 'run' && job.targets.length) {
     const rest = job.targets.slice(job.done);
-    if (lastPose && rest.length && !navPath) {
+    if (pose && rest.length && !navPath) {
       ctx.strokeStyle = col('--accent-ink');
       ctx.lineWidth = 2.5 * dpr;
-      polyline(ctx, [[lastPose.x, lastPose.y], ...rest], X, Y);
+      polyline(ctx, [[pose.x, pose.y], ...rest], X, Y);
       ctx.stroke();
     }
     job.targets.forEach(([x, y], i) => {
@@ -262,7 +295,7 @@ function drawMap() {
     ctx.setLineDash([6 * dpr, 5 * dpr]);
     ctx.strokeStyle = col('--accent-ink');
     ctx.lineWidth = 2 * dpr;
-    polyline(ctx, lastPose ? [[lastPose.x, lastPose.y], ...plan] : plan, X, Y);
+    polyline(ctx, pose ? [[pose.x, pose.y], ...plan] : plan, X, Y);
     ctx.stroke();
     ctx.setLineDash([]);
     route.forEach(([x, y], i) => dot(ctx, g, x, y, 8, col('--accent'), i + 1));
@@ -281,9 +314,9 @@ function drawMap() {
     ctx.lineTo(cx, cy + s);
     ctx.stroke();
   }
-  if (!lastPose) return;
+  if (!pose) return;
   // 超声波测距线
-  const h = lastPose.heading * Math.PI / 180;
+  const h = pose.heading * Math.PI / 180;
   const fx = Math.sin(h);
   const fy = Math.cos(h);
   if (lastDist != null) {
@@ -291,15 +324,15 @@ function drawMap() {
     ctx.strokeStyle = col(lastDist < (+info.obstacle_cm || 20) ? '--danger' : '--warn');
     ctx.lineWidth = 1.5 * dpr;
     ctx.beginPath();
-    ctx.moveTo(X(lastPose.x), Y(lastPose.y));
-    ctx.lineTo(X(lastPose.x + fx * lastDist), Y(lastPose.y + fy * lastDist));
+    ctx.moveTo(X(pose.x), Y(pose.y));
+    ctx.lineTo(X(pose.x + fx * lastDist), Y(pose.y + fy * lastDist));
     ctx.stroke();
     ctx.setLineDash([]);
   }
   // 小车：箭头形，尖端朝车头；按屏幕像素定大小，视野再大也看得清
   const r = 9 * dpr / scale;
-  const px = lastPose.x;
-  const py = lastPose.y;
+  const px = pose.x;
+  const py = pose.y;
   ctx.fillStyle = col('--accent');
   ctx.strokeStyle = col('--bg');
   ctx.lineWidth = 2 * dpr;
@@ -571,5 +604,5 @@ hooks.status.push(s => {
 hooks.info.push(() => { view = null; loadMap(); renderRoute(); });
 hooks.theme.push(() => { cssCache = null; renderGrid(true); drawMap(); });
 hooks.lang.push(() => { renderPlaces(); renderRoute(); });
-hooks.reset.push(() => { trail = []; view = null; drawMap(); });
+hooks.reset.push(() => { trail = []; view = null; shownPose = null; drawMap(); });
 if (window.ResizeObserver) new ResizeObserver(() => drawMap()).observe(canvas);
