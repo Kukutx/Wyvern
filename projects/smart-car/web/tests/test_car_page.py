@@ -256,12 +256,17 @@ def test_settings_controls_keep_their_shape(fake_car, probe):
     assert ratio == 1
 
 
+# 用较宽的字体检查（CI 和部分安卓机的默认字体比本机宽），留出余量
+WIDE_FONT = ':root { --font: "DejaVu Sans", "Noto Sans CJK SC", "WenQuanYi Zen Hei", sans-serif !important; }'
+
+
 @pytest.mark.parametrize("locale", ["zh-CN", "en-US", "it-IT"])
 def test_no_clipped_text_on_small_phone(fake_car, probe, locale):
     """360px 宽的小屏上，三种语言的按钮、标签都不被截断。"""
     _, url = fake_car()
-    p = probe(viewport={"width": 360, "height": 740}, locale=locale)
+    p = probe(viewport={"width": 360, "height": 740}, locale=locale, bypass_csp=True)
     p.page.goto(url)
+    p.page.add_style_tag(content=WIDE_FONT)
     p.page.wait_for_selector("#link[data-state=ok]")
     open_settings(p.page)
     clipped = p.page.evaluate("""() => [...document.querySelectorAll(

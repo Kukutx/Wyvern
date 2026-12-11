@@ -129,6 +129,12 @@ body { touch-action: manipulation; user-select: none; -webkit-user-select: none;
 .stop svg { width: 22px; height: 22px; }
 .kbdhint { display: none; margin: 0; color: var(--dim); font-size: 12px; text-align: center; }
 @media (hover: hover) and (pointer: fine) { .kbdhint { display: block; } }
+
+/* 窄屏（≤400px）：状态胶囊只留颜色点，文字放在 title 里；操控方式四个选项排成两行 */
+@media (max-width: 400px) {
+  #link { font-size: 0; gap: 0; padding: 0 10px; }
+  #layoutSeg { display: grid; grid-template-columns: 1fr 1fr; }
+}
 .token-row { display: flex; gap: 8px; }
 .token-row input { flex: 1; min-width: 0; }
 

@@ -196,6 +196,7 @@ function renderLink(force) {
   shownLink = key;
   const pill = $('#link');
   pill.textContent = text;
+  pill.title = text;
   pill.dataset.state = { ws: 'ok', http: link.rtt > 300 ? 'warn' : 'ok', connecting: 'busy', down: 'bad', auth: 'bad', forbidden: 'warn' }[s];
   app.classList.toggle('offline', s === 'down' || s === 'auth');
   const banner = $('#banner');

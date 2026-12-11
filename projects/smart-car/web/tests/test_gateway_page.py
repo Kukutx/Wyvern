@@ -126,11 +126,16 @@ def test_settings_switches_keep_their_width(gateway, probe):
     assert widths and all(w == 46 for w in widths), widths
 
 
+# 用较宽的字体检查（CI 和部分安卓机的默认字体比本机宽），留出余量
+WIDE_FONT = ':root { --font: "DejaVu Sans", "Noto Sans CJK SC", "WenQuanYi Zen Hei", sans-serif !important; }'
+
+
 @pytest.mark.parametrize("locale", ["zh-CN", "en-US", "it-IT"])
 def test_no_clipped_text_on_small_phone(gateway, probe, locale):
     _, url = gateway(SlowProvider)
-    p = probe(viewport={"width": 360, "height": 740}, locale=locale)
+    p = probe(viewport={"width": 360, "height": 740}, locale=locale, bypass_csp=True)
     p.page.goto(url)
+    p.page.add_style_tag(content=WIDE_FONT)
     p.page.wait_for_selector("#link[data-state=ok]")
     js = """() => [...document.querySelectorAll(
         '.seg button, .field, .pill, h1, .btn, .badge, .label, #model, .link-btn')]
