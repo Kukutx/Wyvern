@@ -1,0 +1,11 @@
+# Velxio 仿真工程：同一份固件在模拟的 Raspberry Pi Pico 上运行，两个按键，动作打印到串口。
+# 先编译仿真固件：cd ../firmware && pio run -e sim
+# 检查工程（免费，不需要网络）：velxio-cli lint .
+# 运行（需要 Velxio 付费计划的 CI 令牌）：velxio-cli run .
+# 说明见仓库根目录 docs/velxio.md。
+[velxio]
+version = 1
+board = "raspberry-pi-pico"
+elf = "../firmware/.pio/build/sim/firmware.elf"
+diagram = "diagram.json"
+scenario = "scenario.yaml"

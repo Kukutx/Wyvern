@@ -1,0 +1,85 @@
+# 文档站：把 README、docs/ 和各项目的文档生成 MkDocs 站点（tools/site/build_site.py）。
+# PR 上只做严格构建，保证链接和锚点都有效；推到 master 时再发布到 GitHub Pages。
+# 发布需要仓库设置里把 Pages 的来源设为 GitHub Actions，并加仓库变量 PAGES_ENABLED=true；
+# 没开时发布这一步跳过，构建检查照常跑。
+name: docs
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - "README*.md"
+      - "CONTRIBUTING.md"
+      - "docs/**"
+      - "projects/**/*.md"
+      - "projects/**/*.png"
+      - "projects/**/*.svg"
+      - "projects/**/*.jpg"
+      - "tools/site/**"
+      - ".github/workflows/docs.yml"
+  pull_request:
+    paths:
+      - "README*.md"
+      - "CONTRIBUTING.md"
+      - "docs/**"
+      - "projects/**/*.md"
+      - "projects/**/*.png"
+      - "projects/**/*.svg"
+      - "projects/**/*.jpg"
+      - "tools/site/**"
+      - ".github/workflows/docs.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: tools/site/requirements.txt
+      - name: 安装 MkDocs
+        run: pip install -r tools/site/requirements.txt
+      - name: 生成站点源文件
+        run: python tools/site/build_site.py
+      - name: 严格构建（死链、坏锚点都算失败）
+        run: mkdocs build -f build/site-src/mkdocs.yml --strict
+        env:
+          # Material 的停止维护提示每次都打印一大段；换 Zensical 的计划写在 tools/site/requirements.txt
+          NO_MKDOCS_2_WARNING: "1"
+      - name: 上传站点
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master' && vars.PAGES_ENABLED == 'true'
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: build/site
+
+  deploy:
+    needs: build
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master' && vars.PAGES_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    steps:
+      - name: 发布到 GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

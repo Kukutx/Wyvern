@@ -1,0 +1,50 @@
+name: 问题反馈
+description: 固件、工具或文档的问题
+labels: ["bug"]
+body:
+  - type: input
+    id: project
+    attributes:
+      label: 项目
+      description: projects/ 下的目录名；工具或文档的问题填 tools 或 docs
+      placeholder: env-node
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: 固件版本和开发板
+      description: 串口输入 status 可以看到 fw 版本
+      placeholder: 0.2.0，ESP32 DevKit V1
+  - type: dropdown
+    id: where
+    attributes:
+      label: 在哪里出现
+      options:
+        - 真板
+        - Velxio 仿真
+        - CI
+        - 文档或工具
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: 现象
+      description: 期望看到什么，实际看到什么
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      placeholder: |
+        1. 上电
+        2. 串口输入 ...
+        3. 看到 ...
+  - type: textarea
+    id: log
+    attributes:
+      label: 串口日志或报错
+      description: 贴文字，不要贴截图；记得去掉 WiFi 密码等敏感信息
+      render: text

@@ -1,0 +1,176 @@
+/* AI 网关页。宽屏：左边对话，右边状态和地图；窄屏（手机）：状态在上，对话在下。 */
+#app {
+  min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column;
+  max-width: 1200px; margin: 0 auto;
+  padding: max(10px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(14px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+  gap: 12px;
+}
+.top { display: flex; align-items: center; gap: 8px; }
+.brand { display: flex; align-items: center; gap: 10px; margin-right: auto; min-width: 0; }
+.brand > div { min-width: 0; }
+.brand h1 { margin: 0; font-size: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.brand small { display: block; color: var(--dim); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 46vw; }
+.logo { width: 30px; height: 30px; flex: none; }
+.logo rect { fill: var(--accent); }
+.logo path { fill: none; stroke: var(--accent-fg); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.estop { min-height: 40px; padding: 0 12px; box-shadow: 0 4px 14px color-mix(in oklab, var(--danger) 35%, transparent); }
+.estop kbd { background: rgba(0, 0, 0, .18); border-color: rgba(255, 255, 255, .3); color: inherit; }
+/* 手机上状态胶囊只留颜色点，文字放在 title 里 */
+@media (max-width: 520px) {
+  .estop kbd { display: none; }
+  #link { font-size: 0; gap: 0; padding: 0 10px; }
+}
+
+.banner {
+  display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 14px; border-radius: var(--radius-sm);
+  background: color-mix(in oklab, var(--danger) 16%, var(--surface)); border: 1px solid color-mix(in oklab, var(--danger) 45%, transparent); font-size: 14px;
+}
+.banner span { flex: 1; }
+
+.main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 12px; }
+/* 窄屏：状态卡片在对话上面，摄像头、地图、新对话按钮在对话下面 */
+@media (max-width: 860px) {
+  .main { display: flex; flex-direction: column; }
+  .side { display: contents; }
+  .side > .panel:first-child { order: -1; }
+  .side > :not(:first-child) { order: 1; }
+  #mapCard canvas { max-width: 420px; margin: 0 auto; }
+}
+
+/* 对话 */
+.chat { display: flex; flex-direction: column; min-height: 0; height: calc(100dvh - 110px); min-height: 360px; overflow: hidden; container-type: inline-size; }
+@media (max-width: 860px) { .chat { height: auto; min-height: 62dvh; flex: none; } }
+.log { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 12px; scroll-behavior: smooth; overscroll-behavior: contain; }
+.empty { margin: auto; max-width: 420px; text-align: center; color: var(--dim); }
+.empty .logo.big { width: 48px; height: 48px; opacity: .9; }
+.empty h2 { margin: 12px 0 6px; color: var(--fg); font-size: 18px; }
+.empty p { margin: 0; font-size: 14px; }
+.msg { max-width: min(80%, 620px); padding: 10px 14px; border-radius: 16px; white-space: pre-wrap; word-break: break-word; animation: sheet-in .2s var(--ease); }
+.msg.me { align-self: flex-end; background: var(--accent); color: var(--accent-fg); border-bottom-right-radius: 6px; }
+.msg.ai { align-self: flex-start; background: var(--surface-2); border-bottom-left-radius: 6px; }
+.msg.err { align-self: flex-start; background: color-mix(in oklab, var(--danger) 18%, var(--surface)); border: 1px solid color-mix(in oklab, var(--danger) 40%, transparent); }
+.msg .meta { display: block; margin-top: 4px; color: var(--dim); font-size: 11px; }
+.steps { align-self: flex-start; list-style: none; margin: 0; padding: 0 0 0 6px; display: grid; gap: 4px; font-size: 13px; color: var(--dim); }
+.steps li { position: relative; padding-left: 18px; }
+.steps li::before { content: ""; position: absolute; left: 2px; top: .55em; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
+.steps li.warn::before { background: var(--warn); }
+.steps li.bad::before { background: var(--danger); }
+.steps li.bad, .steps li.warn { color: var(--fg); }
+.typing { align-self: flex-start; display: inline-flex; gap: 4px; padding: 12px 14px; border-radius: 16px; background: var(--surface-2); }
+.typing i { width: 6px; height: 6px; border-radius: 50%; background: var(--dim); animation: pulse 1.2s infinite; }
+.typing i:nth-child(2) { animation-delay: .2s; }
+.typing i:nth-child(3) { animation-delay: .4s; }
+
+.chips { display: flex; gap: 8px; padding: 0 16px 10px; overflow-x: auto; scrollbar-width: none; }
+.chips::-webkit-scrollbar { display: none; }
+/* 鼠标没法方便地横向滚动，有鼠标时换行排开 */
+@media (hover: hover) and (pointer: fine) { .chips { flex-wrap: wrap; } }
+.chip { flex: none; min-height: 34px; padding: 0 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--fg); font-size: 13px; }
+.chip:hover { border-color: var(--accent); }
+.composer { display: flex; align-items: flex-end; gap: 8px; padding: 10px 12px; border-top: 1px solid var(--line); background: var(--surface); }
+.composer textarea {
+  flex: 1; min-width: 0; min-height: 44px; max-height: 140px; padding: 11px 12px; resize: none;
+  border: 1px solid var(--line); border-radius: 12px; background: var(--surface-2); font-size: 16px; line-height: 1.4;
+}
+.composer textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; }
+.composer textarea.interim { color: var(--dim); }
+#mic[aria-pressed=true] { background: var(--danger-bg); color: var(--danger-fg); animation: pulse 1.2s infinite; }
+#send { min-height: 44px; }
+#send.busy svg { animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+/* 对话栏窄时（手机，或大屏三栏时）发送按钮只留图标，按钮的无障碍名称不变 */
+@container (max-width: 440px) { #send span { display: none; } #send { padding: 0 14px; } }
+
+/* 侧栏：宽屏时和对话框一样高，内容多了自己滚动（窄屏拆开排进页面，见上面的媒体查询） */
+@media (min-width: 861px) {
+  .side { display: flex; flex-direction: column; gap: 12px; min-width: 0; max-height: calc(100dvh - 110px); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+}
+/* 大屏且有地图：侧栏分两列，左列状态、摄像头、手动驾驶，右列整列给地图；页面也放宽 */
+@media (min-width: 1180px) {
+  #app:has(#mapCard:not([hidden])) { max-width: 1600px; }
+  .main:has(#mapCard:not([hidden])) { grid-template-columns: minmax(400px, 1fr) minmax(0, 960px); }
+  .side:has(> #mapCard:not([hidden])) { display: grid; grid-template-columns: 300px minmax(0, 1fr); grid-template-rows: repeat(4, auto) minmax(0, 1fr); align-content: start; align-items: start; gap: 12px; }
+  .side:has(> #mapCard:not([hidden])) > * { grid-column: 1; }
+  /* 左列最多 4 张卡（状态、摄像头、手动驾驶、新对话），地图跨全部行；比左列高出的部分落在最后一行，左列卡片之间不留空 */
+  .side > #mapCard:not([hidden], .expanded) { grid-column: 2; grid-row: 1 / -1; position: sticky; top: 0; }
+  #mapCard:not(.expanded) #map { width: min(100%, max(280px, calc(100dvh - 340px))); margin-inline: auto; }
+}
+.panel { padding: 12px 14px; }
+.panel-head { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
+.panel-head .label { margin-right: auto; }
+.badge { padding: 2px 8px; border-radius: 999px; background: var(--accent-soft); color: var(--accent-ink); font-size: 12px; font-weight: 600; }
+.badge.bad { background: color-mix(in oklab, var(--danger) 18%, transparent); color: var(--danger); }
+.big { display: flex; align-items: baseline; gap: 4px; }
+.big b { font-size: 30px; font-variant-numeric: tabular-nums; line-height: 1.1; }
+.big small { color: var(--dim); }
+.big .label { margin-left: auto; }
+/* 前方距离走势（trend.js 画）；大数字按距离区间变色，“前方有障碍”徽章给出文字说明 */
+.trend { display: block; width: 100%; height: 44px; margin: 6px 0 10px; border-radius: var(--radius-sm); background: var(--surface-2); }
+.panel[data-zone=warn] .big b { color: var(--warn); }
+.panel[data-zone=bad] .big b { color: var(--danger); }
+.wheels { display: grid; grid-template-columns: auto 1fr 3.5em; align-items: center; gap: 6px 8px; font-variant-numeric: tabular-nums; font-size: 13px; }
+.wheels b { text-align: right; }
+.hbar { position: relative; height: 8px; border-radius: 4px; background: var(--surface-2); overflow: hidden; }
+.hbar::after { content: ""; position: absolute; top: 0; bottom: 0; left: 50%; width: 1px; background: var(--line); }
+.hbar i { position: absolute; top: 0; bottom: 0; left: 50%; width: 0; background: var(--accent); transition: width .15s linear; }
+.hbar i.rev { left: auto; right: 50%; background: var(--warn); }
+#map { display: block; width: 100%; aspect-ratio: 1; border-radius: var(--radius-sm); background: var(--surface-2); touch-action: pan-y pinch-zoom; cursor: crosshair; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.extra { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.extra:not(:has(.badge:not([hidden]))) { display: none; }
+.badge.warn { background: color-mix(in oklab, var(--warn) 18%, transparent); color: var(--warn); }
+.cam { display: block; width: 100%; border-radius: var(--radius-sm); background: var(--surface-2); image-rendering: auto; }
+.pose { margin-top: 6px; color: var(--dim); font: 12px var(--mono); }
+.link-btn { border: 0; background: none; color: var(--accent-ink); font-size: 12px; padding: 4px; }
+.note { color: var(--dim); font-size: 13px; }
+.token-row { display: flex; gap: 8px; }
+.token-row input { flex: 1; min-width: 0; }
+
+/* 地图：建图栅格的颜色（空地、障碍），深浅色各一套 */
+:root { --map-free: #0f141b; --map-occ: #c9d1d9; }
+:root[data-theme=light] { --map-free: #ffffff; --map-occ: #39424e; }
+.note.warn { color: var(--warn); }
+/* 放大地图：盖住对话和侧栏，顶栏（急停）仍然露在上面 */
+.icon-btn.sm { width: 32px; height: 32px; border-radius: 8px; margin: -6px -6px -6px 0; }
+#mapCard.expanded {
+  position: fixed; z-index: 20; inset: var(--top-h, 64px) 0 0 0; border-radius: 0; border-width: 1px 0 0;
+  overflow-y: auto; overscroll-behavior: contain;
+  padding: 12px max(16px, env(safe-area-inset-right)) max(14px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+}
+#mapCard.expanded > * { max-width: 760px; margin-left: auto; margin-right: auto; }
+#mapCard.expanded #map { touch-action: pinch-zoom; width: min(100%, calc(100dvh - var(--top-h, 64px) - 200px)); min-width: 240px; max-width: 760px; }
+:root.map-big { overflow: hidden; }
+.places { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
+.places .label { margin-right: 2px; }
+.places .chip { min-height: 30px; font-size: 12px; }
+.route { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.route .note { flex: 1 0 100%; font-size: 12px; }
+#routeUndo { margin-left: auto; }
+.btn.sm { min-height: 34px; padding: 0 12px; font-size: 13px; }
+
+/* 摄像头卡片里的“实时画面”小开关 */
+.mini-switch { display: inline-flex; align-items: center; gap: 6px; color: var(--dim); font-size: 12px; cursor: pointer; }
+.switch.sm { width: 34px; height: 20px; }
+.switch.sm span::after { width: 14px; height: 14px; top: 3px; left: 3px; }
+.switch.sm input:checked + span::after { transform: translateX(14px); }
+
+/* 手动驾驶：3×3 方向键，中间是停车 */
+.seg.sm { padding: 2px; gap: 2px; }
+.seg.sm button { min-height: 28px; padding: 2px 10px; font-size: 12px; flex: none; }
+.drive-pad { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; max-width: 260px; margin: 6px auto 8px; }
+.drive-pad button {
+  aspect-ratio: 1.5; border: 1px solid var(--line); border-radius: 12px;
+  background: linear-gradient(180deg, var(--surface), var(--surface-2)); color: var(--fg);
+  display: grid; place-items: center; touch-action: none; user-select: none; -webkit-user-select: none;
+  transition: transform .08s var(--ease), background-color .15s;
+}
+.drive-pad button .i { width: 22px; height: 22px; }
+.drive-pad button.on { background: var(--accent); color: var(--accent-fg); border-color: transparent; transform: translateY(1px); }
+.drive-pad .stop-btn { background: var(--danger-bg); color: var(--danger-fg); border-color: transparent; }
+.drive-pad.locked button[data-dir] { opacity: .45; }
+.i.r45 { transform: rotate(45deg); }
+.i.r90 { transform: rotate(90deg); }
+.i.r135 { transform: rotate(135deg); }
+.i.r180 { transform: rotate(180deg); }
+.i.r-45 { transform: rotate(-45deg); }
+.i.r-90 { transform: rotate(-90deg); }
+.i.r-135 { transform: rotate(-135deg); }

@@ -1,0 +1,55 @@
+# {{name}}：单元测试 + 编译固件{{#sim}} + Velxio 仿真{{/sim}}。
+# 构建步骤统一在 .github/actions/firmware/action.yml，这里只写本项目的参数。
+name: {{name}}
+
+on:
+  # 推到 master 时跑；其他分支通过 PR 触发，避免同一次提交跑两遍
+  push:
+    branches: [master]
+    paths:
+      - "projects/{{name}}/**"
+      - ".github/workflows/{{name}}.yml"
+      - ".github/actions/firmware/**"
+      - "tools/ci/**"
+      - "tools/sim/**"
+{{#libs}}
+      - "libraries/**"
+{{/libs}}
+  pull_request:
+    paths:
+      - "projects/{{name}}/**"
+      - ".github/workflows/{{name}}.yml"
+      - ".github/actions/firmware/**"
+      - "tools/ci/**"
+      - "tools/sim/**"
+{{#libs}}
+      - "libraries/**"
+{{/libs}}
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  firmware:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/firmware
+        with:
+          project: projects/{{name}}
+          envs: {{env_name}}
+{{#wifi}}
+          secrets-example: {{sketch}}/secrets.example.h
+{{/wifi}}
+{{#sim}}
+          sim-env: sim
+          velxio-token: ${{ secrets.VELXIO_CLI_TOKEN }}
+{{/sim}}

@@ -48,6 +48,27 @@ def test_native_envs_only_native_platform_and_native_first(firmware: Path) -> No
     assert nt.native_envs(nt.read_ini(firmware)) == ["native", "native_alt"]
 
 
+def test_platform_with_owner_and_version_is_native(tmp_path: Path) -> None:
+    # 新项目模板写的是 platformio/native @ ^1.2.1，不能因为写法不同就漏测
+    fw = tmp_path / "fw"
+    fw.mkdir()
+    (fw / "platformio.ini").write_text(
+        "[env:nano]\nplatform = platformio/atmelavr @ 5.3.0\n"
+        "[env:native]\nplatform = platformio/native @ ^1.2.1\n"
+        "[env:mock]\nplatform = native@1.2.1\n",
+        encoding="utf-8",
+    )
+    assert nt.native_envs(nt.read_ini(fw)) == ["native", "mock"]
+
+
+def test_nothing_selected_is_an_error(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    fw = tmp_path / "fw"
+    (fw / "test" / "test_a").mkdir(parents=True)
+    (fw / "platformio.ini").write_text("[env:board]\nplatform = espressif32\n", encoding="utf-8")
+    monkeypatch.setattr(nt, "fetch_unity", lambda: pytest.fail("没有要跑的测试时不该下载 Unity"))
+    assert nt.main([str(fw), "--all-envs"]) == 1
+
+
 def test_flags_keep_includes_defines_std_and_warnings(firmware: Path) -> None:
     includes, other = nt.native_flags(firmware)
     assert includes == [str(firmware / "src"), str(firmware / "include"), str(firmware.parent / "lib" / "src")]

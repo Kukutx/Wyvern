@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="dark light">
+<meta name="theme-color" content="#0d1117">
+<link rel="icon" href="<!--@favicon-->">
+<link rel="manifest" href="manifest.webmanifest">
+<title>Wyvern AI</title>
+<script><!--@boot--></script>
+<style><!--@css--></style>
+</head>
+<body>
+<!--@icons-->
+<div id="app">
+  <header class="top">
+    <div class="brand">
+      <svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8"/><path d="M7 10l4 13 5-9 5 9 4-13"/></svg>
+      <div>
+        <h1 data-t="brand">Wyvern AI</h1>
+        <small id="model"></small>
+      </div>
+    </div>
+    <span id="link" class="pill" data-state="busy" role="status" data-t="linkConnecting">连接中…</span>
+    <button id="stop" class="btn danger estop" type="button" aria-keyshortcuts="Escape"><svg class="i"><use href="#i-stop"/></svg><span data-t="estop">急停</span><kbd>Esc</kbd></button>
+    <button id="setBtn" class="icon-btn" type="button" data-t-tip="settings"><svg class="i"><use href="#i-sliders"/></svg></button>
+  </header>
+
+  <div id="banner" class="banner" role="alert" hidden>
+    <span id="bannerText"></span>
+    <button id="bannerBtn" class="btn ghost" type="button"></button>
+  </div>
+
+  <main class="main">
+    <section class="chat card" data-t-aria="chat">
+      <div id="log" class="log" role="log" aria-live="polite" aria-relevant="additions" tabindex="0">
+        <div id="empty" class="empty">
+          <svg class="logo big" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8"/><path d="M7 10l4 13 5-9 5 9 4-13"/></svg>
+          <h2 data-t="emptyTitle"></h2>
+          <p data-t="emptyText"></p>
+        </div>
+      </div>
+      <div class="chips" id="chips" role="group" data-t-aria="examples">
+        <button type="button" class="chip" data-t="chip1"></button>
+        <button type="button" class="chip" data-t="chip2"></button>
+        <button type="button" class="chip" data-t="chip3"></button>
+        <button type="button" class="chip" data-t="chip4"></button>
+        <button type="button" class="chip" data-t="chip5"></button>
+      </div>
+      <form id="composer" class="composer">
+        <label for="text" class="sr-only" data-t="inputLabel"></label>
+        <textarea id="text" rows="1" maxlength="500" enterkeyhint="send" autocomplete="off" data-t-ph="placeholder"></textarea>
+        <button id="mic" class="icon-btn" type="button" aria-pressed="false" data-t-tip="mic"><svg class="i"><use href="#i-mic"/></svg></button>
+        <button id="send" class="btn primary" type="submit" data-t-aria="send"><svg class="i"><use href="#i-send"/></svg><span data-t="send">发送</span></button>
+      </form>
+    </section>
+
+    <aside class="side">
+      <div class="card panel" data-t-aria="carStatus">
+        <div class="panel-head"><span class="label" data-t="carStatus">小车状态</span><span id="moving" class="badge" hidden data-t="moving">行驶中</span><span id="blocked" class="badge bad" hidden data-t="blocked">前方有障碍</span></div>
+        <div class="big"><b id="dist">--</b><small>cm</small><span class="label" data-t="distance">前方距离</span></div>
+        <canvas id="distTrend" class="trend" aria-hidden="true"></canvas>
+        <div class="wheels">
+          <span class="label">L</span><div class="hbar"><i id="wl"></i></div><b id="wlv">0%</b>
+          <span class="label">R</span><div class="hbar"><i id="wr"></i></div><b id="wrv">0%</b>
+        </div>
+        <div class="extra"><span id="bat" class="badge" hidden></span><span id="mode" class="badge" hidden></span><span id="goal" class="badge" hidden></span><span id="scan" class="badge" hidden data-t="scanning"></span></div>
+      </div>
+      <div class="card panel" id="camCard" hidden>
+        <div class="panel-head"><span class="label" data-t="camera">摄像头</span>
+          <label class="mini-switch"><span data-t="camLive">实时画面</span><span class="switch sm"><input id="optLive" type="checkbox" role="switch"><span></span></span></label>
+          <button id="camBtn" class="link-btn" type="button" data-t="capture">拍一张</button></div>
+        <img id="cam" class="cam" alt="" hidden>
+      </div>
+      <div class="card panel" id="driveCard" hidden>
+        <div class="panel-head"><span class="label" data-t="drive">手动驾驶</span>
+          <div class="seg sm" id="driveSpeed" role="radiogroup" data-t-aria="speed">
+            <button type="button" role="radio" data-v="40" data-t="slow">慢</button>
+            <button type="button" role="radio" data-v="70" data-t="medium">中</button>
+            <button type="button" role="radio" data-v="100" data-t="fast">快</button>
+          </div></div>
+        <div class="drive-pad" id="drivePad">
+          <button type="button" data-dir="ul" data-t-tip="dirUL"><svg class="i r-45"><use href="#i-chevron"/></svg></button>
+          <button type="button" data-dir="up" data-t-tip="dirUp"><svg class="i"><use href="#i-chevron"/></svg></button>
+          <button type="button" data-dir="ur" data-t-tip="dirUR"><svg class="i r45"><use href="#i-chevron"/></svg></button>
+          <button type="button" data-dir="left" data-t-tip="dirLeft"><svg class="i r-90"><use href="#i-chevron"/></svg></button>
+          <button type="button" id="driveStop" class="stop-btn" data-t-tip="driveStop"><svg class="i"><use href="#i-stop"/></svg></button>
+          <button type="button" data-dir="right" data-t-tip="dirRight"><svg class="i r90"><use href="#i-chevron"/></svg></button>
+          <button type="button" data-dir="dl" data-t-tip="dirDL"><svg class="i r-135"><use href="#i-chevron"/></svg></button>
+          <button type="button" data-dir="down" data-t-tip="dirDown"><svg class="i r180"><use href="#i-chevron"/></svg></button>
+          <button type="button" data-dir="dr" data-t-tip="dirDR"><svg class="i r135"><use href="#i-chevron"/></svg></button>
+        </div>
+        <p class="note" id="driveHint" data-t="driveHint"></p>
+        <p class="note warn" id="driveNote" hidden data-t="driveLocked"></p>
+      </div>
+      <div class="card panel" id="mapCard" hidden>
+        <div class="panel-head"><span class="label" id="mapTitle">地图</span><button id="clearTrail" class="link-btn" type="button" data-t="clearTrail">清除轨迹</button>
+          <button id="mapBig" class="icon-btn sm" type="button" aria-pressed="false" data-t-tip="mapBig"><svg class="i"><use href="#i-expand"/></svg></button></div>
+        <canvas id="map" role="application" tabindex="0" data-t-aria="mapAria"></canvas>
+        <div id="pose" class="pose"></div>
+        <p class="note warn" id="mapWarn" hidden data-t="mapUnreliable"></p>
+        <div class="places" id="places" hidden></div>
+        <div class="route">
+          <span id="routeInfo" class="note" aria-live="polite"></span>
+          <button id="routeUndo" class="btn ghost sm" type="button" data-t="routeUndo" disabled>撤销</button>
+          <button id="routeClear" class="btn ghost sm" type="button" data-t="routeClear" disabled>清除</button>
+          <button id="routeGo" class="btn primary sm" type="button" data-t="routeGo" disabled>出发</button>
+        </div>
+      </div>
+      <button id="reset" class="btn ghost" type="button"><svg class="i"><use href="#i-reset"/></svg><span data-t="newChat">新对话</span></button>
+    </aside>
+  </main>
+</div>
+
+<dialog id="settings" class="sheet" aria-labelledby="setTitle">
+  <div class="sheet-head">
+    <h2 id="setTitle" data-t="settings">设置</h2>
+    <button class="icon-btn" type="button" data-close data-t-tip="close"><svg class="i"><use href="#i-x"/></svg></button>
+  </div>
+  <div class="sheet-body">
+    <h3 data-t="secVoice">语音</h3>
+    <label class="field"><span data-t="voiceLang">识别语言</span>
+      <select id="optVoice">
+        <option value="auto" data-t="voiceAuto">跟随界面语言</option>
+        <option value="zh">中文</option>
+        <option value="en">English</option>
+        <option value="it">Italiano</option>
+      </select></label>
+    <label class="field"><span><span data-t="autoSend">说完自动发送</span><small data-t="autoSendHint"></small></span>
+      <span class="switch"><input id="optAutoSend" type="checkbox" role="switch"><span></span></span></label>
+    <p id="micNote" class="note" hidden></p>
+
+    <h3 data-t="secLook">外观</h3>
+    <div class="field col">
+      <span data-t="theme">主题</span>
+      <div class="seg" id="themeSeg" role="radiogroup" data-t-aria="theme">
+        <button type="button" role="radio" data-v="auto" data-t="themeAuto">自动</button>
+        <button type="button" role="radio" data-v="dark" data-t="themeDark">深色</button>
+        <button type="button" role="radio" data-v="light" data-t="themeLight">浅色</button>
+      </div>
+    </div>
+    <div class="field"><span data-t="accent">强调色</span>
+      <div class="swatches" id="accentSeg" role="radiogroup" data-t-aria="accent">
+        <button type="button" role="radio" data-v="teal" aria-label="Teal"></button>
+        <button type="button" role="radio" data-v="blue" aria-label="Blue"></button>
+        <button type="button" role="radio" data-v="violet" aria-label="Violet"></button>
+        <button type="button" role="radio" data-v="amber" aria-label="Amber"></button>
+        <button type="button" role="radio" data-v="pink" aria-label="Pink"></button>
+      </div>
+    </div>
+    <label class="field"><span data-t="language">语言</span>
+      <select id="optLang">
+        <option value="auto" data-t="langAuto">跟随系统</option>
+        <option value="zh">中文</option>
+        <option value="en">English</option>
+        <option value="it">Italiano</option>
+      </select></label>
+    <label class="field"><span data-t="showMap">显示地图</span>
+      <span class="switch"><input id="optMap" type="checkbox" role="switch"><span></span></span></label>
+    <label class="field"><span data-t="showDrive">显示手动驾驶</span>
+      <span class="switch"><input id="optDrive" type="checkbox" role="switch"><span></span></span></label>
+    <label class="field" id="hapticField"><span><span data-t="haptics">触感反馈</span><small data-t="hapticsHint"></small></span>
+      <span class="switch"><input id="optHaptics" type="checkbox" role="switch"><span></span></span></label>
+
+    <h3 data-t="secLink">连接</h3>
+    <form class="field col" id="tokenForm">
+      <label for="optToken" data-t="token">访问口令</label>
+      <div class="token-row">
+        <input id="optToken" type="password" autocomplete="off" autocapitalize="off" spellcheck="false">
+        <button class="btn" type="submit" data-t="save">保存</button>
+      </div>
+      <small data-t="tokenHint"></small>
+    </form>
+
+    <h3 data-t="secAbout">关于</h3>
+    <dl class="about" id="about"></dl>
+    <h3 data-t="secKeys">快捷键</h3>
+    <div class="kbd">
+      <span><kbd>Enter</kbd></span><span data-t="keySend"></span>
+      <span><kbd>Shift</kbd> <kbd>Enter</kbd></span><span data-t="keyNewline"></span>
+      <span><kbd>Esc</kbd></span><span data-t="keyStop"></span>
+      <span><kbd>/</kbd></span><span data-t="keyFocus"></span>
+      <span><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd></span><span data-t="keyDrive"></span>
+      <span><kbd>↑</kbd> <kbd>Enter</kbd></span><span data-t="keyMap"></span>
+    </div>
+    <p><button id="resetBtn" class="btn ghost" type="button"><svg class="i"><use href="#i-reset"/></svg><span data-t="resetAll">恢复默认设置</span></button></p>
+  </div>
+</dialog>
+
+<div id="toasts" aria-live="polite"></div>
+<div id="announce" class="sr-only" aria-live="assertive"></div>
+<script><!--@js--></script>
+</body>
+</html>

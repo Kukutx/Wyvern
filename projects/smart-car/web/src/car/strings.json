@@ -1,0 +1,382 @@
+{
+  "title": {
+    "zh": "Wyvern 小车",
+    "en": "Wyvern Car",
+    "it": "Wyvern Car"
+  },
+  "fullscreen": {
+    "zh": "全屏",
+    "en": "Full screen",
+    "it": "Schermo intero"
+  },
+  "linkConnecting": {
+    "zh": "连接中…",
+    "en": "Connecting…",
+    "it": "Connessione in corso…"
+  },
+  "linkWs": {
+    "zh": "实时连接",
+    "en": "Live",
+    "it": "Live"
+  },
+  "linkHttp": {
+    "zh": "HTTP · {ms} ms",
+    "en": "HTTP · {ms} ms",
+    "it": "HTTP · {ms} ms"
+  },
+  "linkDown": {
+    "zh": "未连接",
+    "en": "Offline",
+    "it": "Non connesso"
+  },
+  "linkAuth": {
+    "zh": "需要口令",
+    "en": "Token required",
+    "it": "Token richiesto"
+  },
+  "bannerDown": {
+    "zh": "连不上小车。确认手机连着小车的 WiFi 热点（默认 Wyvern-Car），并关闭移动数据。",
+    "en": "Can't reach the car. Check that your phone is on the car's Wi-Fi (Wyvern-Car by default) and that mobile data is off.",
+    "it": "Impossibile raggiungere l'auto. Controlla che il telefono sia connesso al Wi-Fi dell'auto (predefinito: Wyvern-Car) e che i dati mobili siano disattivati."
+  },
+  "retry": {
+    "zh": "重试",
+    "en": "Retry",
+    "it": "Riprova"
+  },
+  "bannerAuth": {
+    "zh": "需要正确的访问口令才能控制小车。",
+    "en": "A valid access token is required to control the car.",
+    "it": "Per comandare l'auto serve un token di accesso valido."
+  },
+  "enterToken": {
+    "zh": "输入口令",
+    "en": "Enter token",
+    "it": "Inserisci token"
+  },
+  "telemetry": {
+    "zh": "车辆状态",
+    "en": "Car status",
+    "it": "Stato dell'auto"
+  },
+  "distance": {
+    "zh": "前方距离",
+    "en": "Distance",
+    "it": "Distanza"
+  },
+  "wheels": {
+    "zh": "左轮 / 右轮",
+    "en": "Wheels L / R",
+    "it": "Ruote sx / dx"
+  },
+  "wheelsSr": {
+    "zh": "左轮 {l}%，右轮 {r}%",
+    "en": "Left wheel {l}%, right wheel {r}%",
+    "it": "Ruota sinistra {l}%, ruota destra {r}%"
+  },
+  "battery": {
+    "zh": "电池",
+    "en": "Battery",
+    "it": "Batteria"
+  },
+  "remoteActive": {
+    "zh": "远程指令执行中",
+    "en": "Remote command running",
+    "it": "Comando remoto in corso"
+  },
+  "mode": {
+    "zh": "模式：{m}",
+    "en": "Mode: {m}",
+    "it": "Modalità: {m}"
+  },
+  "blocked": {
+    "zh": "前方有障碍，已禁止前进",
+    "en": "Obstacle ahead, forward blocked",
+    "it": "Ostacolo davanti, avanzamento bloccato"
+  },
+  "stickMain": {
+    "zh": "摇杆：拖动控制方向和速度",
+    "en": "Joystick: drag to drive and steer",
+    "it": "Joystick: trascina per guidare e sterzare"
+  },
+  "stickThrottle": {
+    "zh": "油门：上下拖动",
+    "en": "Throttle: drag up or down",
+    "it": "Acceleratore: trascina su o giù"
+  },
+  "stickSteer": {
+    "zh": "方向：左右拖动",
+    "en": "Steering: drag left or right",
+    "it": "Sterzo: trascina a sinistra o a destra"
+  },
+  "stickLeft": {
+    "zh": "左轮：上下拖动",
+    "en": "Left wheel: drag up or down",
+    "it": "Ruota sinistra: trascina su o giù"
+  },
+  "stickRight": {
+    "zh": "右轮：上下拖动",
+    "en": "Right wheel: drag up or down",
+    "it": "Ruota destra: trascina su o giù"
+  },
+  "speedPresets": {
+    "zh": "速度预设",
+    "en": "Speed presets",
+    "it": "Velocità predefinite"
+  },
+  "avoid": {
+    "zh": "避障",
+    "en": "Obstacle stop",
+    "it": "Anticollisione"
+  },
+  "avoidOn": {
+    "zh": "前方过近时禁止前进",
+    "en": "Blocks forward driving near obstacles",
+    "it": "Blocca l'avanzamento se troppo vicino"
+  },
+  "avoidOff": {
+    "zh": "已关闭，小车不会自动刹停",
+    "en": "Off: the car won't stop by itself",
+    "it": "Disattivato: l'auto non si ferma da sola"
+  },
+  "avoidOffToast": {
+    "zh": "避障已关闭，注意前方",
+    "en": "Obstacle stop is off. Watch ahead.",
+    "it": "Anticollisione disattivato. Fai attenzione."
+  },
+  "stop": {
+    "zh": "停车",
+    "en": "Stop",
+    "it": "Stop"
+  },
+  "kbdHint": {
+    "zh": "方向键 / WASD 行驶 · 空格停车 · + − 调速",
+    "en": "Arrows / WASD to drive · Space to stop · + − speed",
+    "it": "Frecce / WASD per guidare · Spazio per fermare · + − velocità"
+  },
+  "secControl": {
+    "zh": "操控",
+    "en": "Controls",
+    "it": "Comandi"
+  },
+  "layout": {
+    "zh": "操控方式",
+    "en": "Control layout",
+    "it": "Tipo di comandi"
+  },
+  "layoutJoystick": {
+    "zh": "摇杆",
+    "en": "Joystick",
+    "it": "Joystick"
+  },
+  "layoutSplit": {
+    "zh": "双摇杆",
+    "en": "Dual stick",
+    "it": "Doppio stick"
+  },
+  "layoutTank": {
+    "zh": "坦克",
+    "en": "Tank",
+    "it": "Tank"
+  },
+  "layoutButtons": {
+    "zh": "按键",
+    "en": "Buttons",
+    "it": "Pulsanti"
+  },
+  "hint_joystick": {
+    "zh": "单指拖动：上下控制前后，左右控制转向。",
+    "en": "Drag with one finger: up and down to drive, left and right to steer.",
+    "it": "Trascina con un dito: su e giù per avanzare, a sinistra e a destra per sterzare."
+  },
+  "hint_split": {
+    "zh": "一只手控制油门，另一只手控制方向，横屏更顺手。",
+    "en": "One thumb for throttle, the other for steering. Works best in landscape.",
+    "it": "Un pollice per l'acceleratore, l'altro per lo sterzo. Meglio in orizzontale."
+  },
+  "hint_tank": {
+    "zh": "左右两条分别控制左轮和右轮，像开坦克。",
+    "en": "Each slider drives one wheel, like a tank.",
+    "it": "Ogni cursore comanda una ruota, come un carro armato."
+  },
+  "hint_buttons": {
+    "zh": "按住方向键行驶，松手停车，适合新手和小朋友。",
+    "en": "Hold an arrow to drive, let go to stop. Easiest for beginners and kids.",
+    "it": "Tieni premuta una freccia per guidare, rilascia per fermarti. Il modo più semplice per principianti e bambini."
+  },
+  "floating": {
+    "zh": "浮动摇杆",
+    "en": "Floating joystick",
+    "it": "Joystick mobile"
+  },
+  "floatingHint": {
+    "zh": "在手指按下的位置出现摇杆",
+    "en": "Appears wherever you touch",
+    "it": "Compare dove tocchi"
+  },
+  "lefty": {
+    "zh": "左手模式",
+    "en": "Left-handed",
+    "it": "Per mancini"
+  },
+  "leftyHint": {
+    "zh": "油门和方向左右互换",
+    "en": "Swap throttle and steering sides",
+    "it": "Scambia i lati di acceleratore e sterzo"
+  },
+  "steer": {
+    "zh": "转向灵敏度",
+    "en": "Steering sensitivity",
+    "it": "Sensibilità dello sterzo"
+  },
+  "expo": {
+    "zh": "精细控制",
+    "en": "Fine control",
+    "it": "Controllo di precisione"
+  },
+  "expoHint": {
+    "zh": "数值越大，小幅推动时越细腻；推到底仍是全速。",
+    "en": "Higher values give finer control near the center; full deflection is still full speed.",
+    "it": "Valori più alti danno più precisione vicino al centro; a fondo corsa resta la velocità massima."
+  },
+  "secLink": {
+    "zh": "连接",
+    "en": "Connection",
+    "it": "Connessione"
+  },
+  "tokenHint": {
+    "zh": "只有小车设置了口令、并且通过家庭网络访问时才需要；直连小车热点不用填。",
+    "en": "Only needed when the car has a token set and you connect through your home network. Not needed on the car's own Wi-Fi.",
+    "it": "Serve solo se l'auto ha un token impostato e ti colleghi dalla rete di casa. Non serve sul Wi-Fi dell'auto."
+  },
+  "tokenSaved": {
+    "zh": "口令已保存",
+    "en": "Token saved",
+    "it": "Token salvato"
+  },
+  "secKeys": {
+    "zh": "键盘与手柄",
+    "en": "Keyboard and gamepad",
+    "it": "Tastiera e gamepad"
+  },
+  "keyDrive": {
+    "zh": "行驶",
+    "en": "Drive",
+    "it": "Guida"
+  },
+  "keyStop": {
+    "zh": "停车（Esc 也可以）",
+    "en": "Stop (Esc works too)",
+    "it": "Stop (anche con Esc)"
+  },
+  "keySpeed": {
+    "zh": "速度 ±10%",
+    "en": "Speed ±10%",
+    "it": "Velocità ±10%"
+  },
+  "keyPreset": {
+    "zh": "慢 / 中 / 快",
+    "en": "Slow / medium / fast",
+    "it": "Lenta / media / veloce"
+  },
+  "keyPad": {
+    "zh": "手柄：左摇杆或十字键行驶，B 停车，LB / RB 调速",
+    "en": "Gamepad: left stick or D-pad to drive, B to stop, LB / RB to change speed",
+    "it": "Gamepad: stick sinistro o croce direzionale per guidare, B per fermarsi, LB / RB per cambiare velocità"
+  },
+  "padConnected": {
+    "zh": "手柄已连接",
+    "en": "Gamepad connected",
+    "it": "Gamepad connesso"
+  },
+  "padLost": {
+    "zh": "手柄已断开",
+    "en": "Gamepad disconnected",
+    "it": "Gamepad disconnesso"
+  },
+  "aboutLink": {
+    "zh": "连接",
+    "en": "Connection",
+    "it": "Connessione"
+  },
+  "aboutIp": {
+    "zh": "家庭网络 IP",
+    "en": "Home network IP",
+    "it": "IP rete di casa"
+  },
+  "aboutPage": {
+    "zh": "页面版本",
+    "en": "Page version",
+    "it": "Versione pagina"
+  },
+  "linkForbidden": {
+    "zh": "只能查看",
+    "en": "View only",
+    "it": "Sola lettura"
+  },
+  "bannerForbidden": {
+    "zh": "小车没有设置口令，通过家庭网络只能查看、不能遥控。请直连小车热点，或在 secrets.h 里设置 API_TOKEN。",
+    "en": "The car has no token set, so over your home network you can watch but not drive. Connect to the car's Wi-Fi, or set API_TOKEN in secrets.h.",
+    "it": "L'auto non ha un token impostato: dalla rete di casa puoi solo osservare, non guidare. Collegati al Wi-Fi dell'auto oppure imposta API_TOKEN in secrets.h."
+  },
+  "aboutFw": {
+    "zh": "固件版本",
+    "en": "Firmware",
+    "it": "Firmware"
+  },
+  "aboutFeatures": {
+    "zh": "已装模块",
+    "en": "Modules",
+    "it": "Moduli"
+  },
+  "feat_ultrasonic": {
+    "zh": "超声波",
+    "en": "ultrasonic",
+    "it": "ultrasuoni"
+  },
+  "feat_encoders": {
+    "zh": "测速码盘",
+    "en": "wheel encoders",
+    "it": "encoder ruote"
+  },
+  "feat_battery": {
+    "zh": "电池检测",
+    "en": "battery monitor",
+    "it": "monitor batteria"
+  },
+  "feat_servo": {
+    "zh": "舵机扫描",
+    "en": "servo scan",
+    "it": "scansione servo"
+  },
+  "feat_line": {
+    "zh": "循迹",
+    "en": "line sensors",
+    "it": "sensori di linea"
+  },
+  "feat_ws": {
+    "zh": "WebSocket",
+    "en": "WebSocket",
+    "it": "WebSocket"
+  },
+  "lineFollow": {
+    "zh": "循迹",
+    "en": "Follow line",
+    "it": "Segui linea"
+  },
+  "lineDone": {
+    "zh": "循迹结束",
+    "en": "Line following finished",
+    "it": "Inseguimento linea terminato"
+  },
+  "lineLost": {
+    "zh": "找不到黑线，已停车",
+    "en": "Lost the line, stopped",
+    "it": "Linea persa, auto ferma"
+  },
+  "lineFail": {
+    "zh": "没能开始循迹",
+    "en": "Couldn't start line following",
+    "it": "Impossibile avviare l'inseguimento linea"
+  }
+}

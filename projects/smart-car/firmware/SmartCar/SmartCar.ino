@@ -255,13 +255,17 @@ String infoJson() {
 }
 
 // ---------- HTTP ----------
+// 页面以 gzip 形式存在闪存里（web_page.h 由 web/build.py 生成），浏览器收到后自己解压，
+// 传输量约为原文的三分之一。no-cache：浏览器每次都重新取，刷固件后不会看到旧页面。
 // 网页不许被别的网站用 iframe 嵌入（防点击劫持：嵌入后的点击是同源请求，X-Wyvern 头挡不住），
 // 也不带 Referer（地址里可能有 ?token=）
 void handleRoot() {
   http.sendHeader("X-Frame-Options", "DENY");
   http.sendHeader("Content-Security-Policy", "frame-ancestors 'none'");
   http.sendHeader("Referrer-Policy", "no-referrer");
-  http.send_P(200, "text/html; charset=utf-8", INDEX_HTML);
+  http.sendHeader("Content-Encoding", "gzip");
+  http.sendHeader("Cache-Control", "no-cache");
+  http.send_P(200, "text/html; charset=utf-8", (const char*)INDEX_HTML_GZ, INDEX_HTML_GZ_LEN);
 }
 
 // 会让车动的请求必须带 CLIENT_HEADER（防局域网内跨站触发）。

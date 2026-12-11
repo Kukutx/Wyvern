@@ -25,6 +25,9 @@ ignore = [
 
 [lint.per-file-ignores]
 "**/tests/**" = ["S101", "S108"]  # 测试里用 assert、临时路径
+# 这两份测试是 unittest.TestCase 写法（pytest 照样能跑），断言保持 self.assert*，不逐条改成 assert
+"tools/tests/test_wyvern.py" = ["PT009", "PT027"]
+"tools/tests/test_site.py" = ["PT009", "PT027"]
 
 [lint.isort]
 known-first-party = ["wyvern_ai"]

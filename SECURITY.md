@@ -6,7 +6,7 @@
 
 ### 报告漏洞
 
-请不要在公开 Issue 里描述漏洞细节。在仓库的 **Security → Report a vulnerability** 私下提交；如果该入口不可用，开一个只写“需要私下报告安全问题”的 Issue，我们会联系你。
+请不要在公开 Issue 里描述漏洞细节。通过仓库的 [Security → Report a vulnerability](https://github.com/Kukutx/Wyvern/security/advisories/new) 私下提交；如果该入口不可用，开一个只写“需要私下报告安全问题”的 Issue，我们会联系你。
 
 报告里请尽量写清：受影响的项目和文件、复现步骤、影响（例如“同一局域网的设备可以不带口令控制小车”），以及你建议的修复方式。
 
@@ -28,7 +28,7 @@
 
 ### Reporting a vulnerability
 
-Please do not post vulnerability details in a public issue. Use **Security → Report a vulnerability** in this repository to report it privately. If that option is unavailable, open an issue that only says you need to report a security problem privately, and we will get in touch.
+Please do not post vulnerability details in a public issue. Use [Security → Report a vulnerability](https://github.com/Kukutx/Wyvern/security/advisories/new) in this repository to report it privately. If that option is unavailable, open an issue that only says you need to report a security problem privately, and we will get in touch.
 
 Please include the affected project and files, steps to reproduce, the impact (for example, "a device on the same LAN can drive the car without a token"), and a suggested fix if you have one.
 
@@ -50,7 +50,7 @@ Only the latest code on `master` is maintained. Please check that the issue stil
 
 ### Segnalare una vulnerabilità
 
-Non pubblicare i dettagli di una vulnerabilità in una issue pubblica. Usa **Security → Report a vulnerability** in questo repository per segnalarla in privato. Se l'opzione non è disponibile, apri una issue scrivendo soltanto che devi segnalare un problema di sicurezza in privato: ti contatteremo noi.
+Non pubblicare i dettagli di una vulnerabilità in una issue pubblica. Usa [Security → Report a vulnerability](https://github.com/Kukutx/Wyvern/security/advisories/new) in questo repository per segnalarla in privato. Se l'opzione non è disponibile, apri una issue scrivendo soltanto che devi segnalare un problema di sicurezza in privato: ti contatteremo noi.
 
 Indica il progetto e i file coinvolti, i passaggi per riprodurre il problema, l'impatto (ad esempio "un dispositivo sulla stessa rete locale può guidare la macchinina senza token") e, se ne hai una, la correzione che proponi.
 

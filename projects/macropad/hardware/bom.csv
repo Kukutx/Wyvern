@@ -1,0 +1,7 @@
+ref,name,qty,spec,optional,note,link
+U1,Raspberry Pi Pico,1,RP2040，Micro-USB,no,主控，同时就是 USB 键盘；Pico W 也能用,
+SW1-SW6,机械键盘轴,6,三脚或五脚 MX 兼容轴（任意颜色）,no,也可以用 12mm 轻触开关代替,
+,键帽,6,MX 十字轴,no,可以写上功能，或用透明键帽塞纸条,
+,底板,1,3D 打印、亚克力或洞洞板,no,轴的开孔 14×14mm，间距 19.05mm,
+,杜邦线或导线,1,一端接轴、一端焊到 Pico,no,每个键两根：信号和 GND,
+,USB 数据线,1,Micro-USB，能传数据的线,no,只能充电的线电脑识别不到键盘,

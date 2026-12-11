@@ -1,0 +1,38 @@
+# 短按“复制”发 Ctrl+c，长按发 Ctrl+x；短按“播放”发媒体键。
+# 仿真里没有 USB 键盘，固件处于测试模式，动作打印到串口。
+# 可用步骤：wait-serial、write-serial、delay、expect-pin、set-control，见 docs/velxio.md。
+name: macropad 按键
+version: 1
+steps:
+  - wait-serial: "READY"
+  - set-control:              # 短按复制
+      part-id: copy
+      control: pressed
+      value: 1
+  - delay: 100ms
+  - set-control:
+      part-id: copy
+      control: pressed
+      value: 0
+  - wait-serial: "短按：Ctrl+c"
+  - set-control:              # 长按复制 = 剪切
+      part-id: copy
+      control: pressed
+      value: 1
+  - wait-serial: "长按：Ctrl+x"
+  - set-control:
+      part-id: copy
+      control: pressed
+      value: 0
+  - set-control:              # 短按播放
+      part-id: play
+      control: pressed
+      value: 1
+  - delay: 100ms
+  - set-control:
+      part-id: play
+      control: pressed
+      value: 0
+  - wait-serial: "短按：媒体 0x00CD"
+  - write-serial: "status\n"
+  - wait-serial: "\"test\":true"

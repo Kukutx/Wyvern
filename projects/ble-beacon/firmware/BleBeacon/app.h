@@ -1,0 +1,80 @@
+#pragma once
+// 纯逻辑：不依赖 Arduino.h，可以在电脑上做单元测试（pio test -e native）。
+// 和硬件打交道的代码放在 .ino 里，能抽出来的判断、计算、解析都放到这类头文件。
+
+#include <stddef.h>
+#include <stdint.h>
+
+namespace app {
+
+enum class Cmd : uint8_t { None, Help, Status, Send, Sleep, Unknown };
+
+inline char lower(char c) { return (c >= 'A' && c <= 'Z') ? static_cast<char>(c - 'A' + 'a') : c; }
+
+inline bool isSpace(char c) { return c == ' ' || c == '\t' || c == '\r' || c == '\n'; }
+
+// 比较 s[0..n) 和 word（大小写不敏感，word 为小写）
+inline bool equalsWord(const char* s, size_t n, const char* word) {
+  size_t i = 0;
+  for (; i < n && word[i] != '\0'; ++i) {
+    if (lower(s[i]) != word[i]) return false;
+  }
+  return i == n && word[i] == '\0';
+}
+
+// 把一行串口输入解析成命令：大小写不敏感，多余空白忽略。空行返回 None。
+inline Cmd parseCommand(const char* line) {
+  const char* words[3] = {nullptr, nullptr, nullptr};
+  size_t lens[3] = {0, 0, 0};
+  size_t count = 0;
+  const char* p = line;
+  while (*p != '\0') {
+    while (isSpace(*p)) ++p;
+    if (*p == '\0') break;
+    if (count == 3) return Cmd::Unknown;  // 参数太多
+    words[count] = p;
+    while (*p != '\0' && !isSpace(*p)) ++p;
+    lens[count] = static_cast<size_t>(p - words[count]);
+    ++count;
+  }
+  if (count == 0) return Cmd::None;
+  if (count == 1 && (equalsWord(words[0], lens[0], "help") || equalsWord(words[0], lens[0], "?"))) return Cmd::Help;
+  if (count == 1 && equalsWord(words[0], lens[0], "status")) return Cmd::Status;
+  if (count == 1 && equalsWord(words[0], lens[0], "send")) return Cmd::Send;
+  if (count == 1 && equalsWord(words[0], lens[0], "sleep")) return Cmd::Sleep;
+  return Cmd::Unknown;
+}
+
+// 行缓冲：逐字节喂入，遇到 \n 或 \r 时返回 true，此时 line() 是完整的一行。
+// 超过 N-1 个字符的行整行丢弃，避免把半截命令当成完整命令执行。
+template <size_t N>
+class LineBuffer {
+  static_assert(N >= 2, "LineBuffer 至少要能放下一个字符和结尾的 \\0");
+
+ public:
+  bool feed(char c) {
+    if (c == '\n' || c == '\r') {
+      if (len_ == 0 && !overflow_) return false;  // 空行，或 \r\n 的第二个字符：保留上一行内容
+      const bool complete = !overflow_;
+      buf_[len_] = '\0';
+      len_ = 0;
+      overflow_ = false;
+      return complete;
+    }
+    if (len_ < N - 1) {
+      buf_[len_++] = c;
+    } else {
+      overflow_ = true;
+    }
+    return false;
+  }
+
+  const char* line() const { return buf_; }
+
+ private:
+  char buf_[N] = {};
+  size_t len_ = 0;
+  bool overflow_ = false;
+};
+
+}  // namespace app

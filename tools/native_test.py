@@ -116,9 +116,14 @@ def _expand(ini: configparser.ConfigParser, value: str, depth: int = 0) -> str:
     return re.sub(r"\$\{env(?::([\w-]+))?\.(\w+)\}", repl, value)
 
 
+def _is_native(platform: str) -> bool:
+    """platform 的几种写法都算：native、platformio/native、platformio/native @ ^1.2.1（新项目模板用这种）。"""
+    return platform.split("@", 1)[0].strip().rsplit("/", 1)[-1] == "native"
+
+
 def native_envs(ini: configparser.ConfigParser) -> list[str]:
     """platform = native 的环境名，[env:native] 排第一。"""
-    names = [s[4:] for s in ini.sections() if s.startswith("env:") and _option(ini, s, "platform").strip() == "native"]
+    names = [s[4:] for s in ini.sections() if s.startswith("env:") and _is_native(_option(ini, s, "platform"))]
     return sorted(names, key=lambda n: (n != "native", names.index(n)))
 
 
@@ -219,11 +224,20 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     ini = read_ini(firmware)
     envs = native_envs(ini) if args.all_envs else ["native"]
+    plan = []
+    for env in envs:
+        patterns = test_filter(ini, env)
+        plan += [(env, t) for t in tests if not patterns or any(fnmatch.fnmatch(t.name, p) for p in patterns)]
+    if not plan:
+        # 一组都没跑却报“通过”，CI 会把漏测当成全绿
+        print(f"{firmware}/platformio.ini 里没有选中任何测试：检查 platform = native 的环境和 test_filter")
+        return 1
     unity = fetch_unity()
     results = []
     for env in envs:
-        patterns = test_filter(ini, env)
-        chosen = [t for t in tests if not patterns or any(fnmatch.fnmatch(t.name, p) for p in patterns)]
+        chosen = [t for e, t in plan if e == env]
+        if not chosen:
+            continue
         includes, other = native_flags(firmware, env)
         results += [build_and_run(t, unity, includes, other, args, env) for t in chosen]
     failed = results.count(False)

@@ -1,0 +1,2 @@
+# Velxio 网页版要安装的 Arduino 库（Library Manager 里的名字），一行一个。
+LiquidCrystal I2C
