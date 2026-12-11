@@ -15,7 +15,7 @@ claude = ["anthropic>=1.0"]
 vision = ["pillow>=10"]   # 本地颜色识别读 ESP32-CAM 的 JPEG；模拟器的 PNG 不需要
 mcp = ["mcp>=2.3,<3"]     # wyvern-ai mcp：作为 MCP 服务器给 Claude Desktop 等客户端用
 local = ["openai>=1.40"]
-all = ["anthropic>=1.0", "openai>=1.40", "pillow>=10"]
+all = ["anthropic>=1.0", "openai>=1.40", "pillow>=10", "mcp>=2.3,<3"]   # 全部可选功能；CI 和 pip-audit 都装这一组
 dev = ["pytest>=8", "pytest-cov>=6", "hypothesis>=6.100", "ruff==0.17.7", "mypy>=2.4"]
 
 [project.scripts]
