@@ -402,6 +402,18 @@ class SimPackTest(unittest.TestCase):
         )
         self.assertIn("LiquidCrystal I2C\n", self.pack("lcd")["libraries.txt"])
 
+    def test_cli_accepts_project_name_or_path(self):
+        run(self.root, "new", "node", "--board", "esp32")
+        out = Path(self._tmp.name) / "node.zip"
+        code, text = run(self.root, "sim-pack", "node", "-o", str(out))
+        self.assertEqual(code, 0, text)
+        self.assertTrue(out.exists())
+        code, text = run(self.root, "bom", str(self.root / "projects" / "node"))
+        self.assertEqual(code, 0, text)
+        self.assertIn("USB", text)
+        code, text = run(self.root, "bom", "no-such-project")
+        self.assertNotEqual(code, 0)
+
     def test_defines_parsing(self):
         flags = ["-D A=1 -DB", "-D C=\"x y\"", "-Wall", "-I foo"]
         self.assertEqual(wyvern.parse_defines(flags), [("A", "1"), ("B", "1"), ("C", "x y")])

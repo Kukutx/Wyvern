@@ -82,7 +82,8 @@ scenario = "scenario.yaml"
 `scenario.yaml` 的步骤按顺序执行，时间都是仿真时间，结果可重复：
 
 ```yaml
-name: env-node 启动并上报读数
+# projects/env-node/sim/scenario.yaml
+name: env-node 读数
 version: 1
 steps:
   - wait-serial: "READY"           # 等串口出现这段文字
@@ -93,9 +94,14 @@ steps:
   - delay: 6s                      # 等一个采样周期
   - write-serial: "status\n"       # 往串口发命令
   - wait-serial: "\"t\":31.5"
-  - expect-pin:                    # 检查引脚电平
-      part-id: esp
-      pin: "2"
+```
+
+检查输出引脚用 `expect-pin`，例如确认水泵继电器（接 Uno 的 D7）已经打开：
+
+```yaml
+  - expect-pin:
+      part-id: uno
+      pin: "7"
       expected: 1
 ```
 

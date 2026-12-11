@@ -17,6 +17,7 @@ La documentazione dei singoli progetti è in cinese. Questo README e la [version
 <!-- projects:start -->
 | Progetto | Scheda | Descrizione |
 | --- | --- | --- |
+| [env-node](projects/env-node/) | ESP32 + BME280 / DHT22 | Nodo ambientale: temperatura, umidità e pressione, grafici delle ultime 24 ore nel browser, integrazione con Prometheus e Home Assistant, hotspot di riserva |
 <!-- projects:end -->
 
 ## Per iniziare

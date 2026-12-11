@@ -27,7 +27,7 @@
 // ---------- 网络 ----------
 #define NET_HOSTNAME       "{{name}}"  // 路由器里显示的设备名
 #define SIM_WIFI_SSID      "Velxio-GUEST"  // Velxio 内置的开放网络
-#define WIFI_RETRY_MIN_MS  2000           // 掉线后第一次重连的等待时间
+#define WIFI_RETRY_MIN_MS  10000          // 两次连接尝试的最短间隔；一次连接要几秒，太短会打断它
 #define WIFI_RETRY_MAX_MS  60000          // 重连等待时间翻倍增长的上限
 {{/wifi}}
 

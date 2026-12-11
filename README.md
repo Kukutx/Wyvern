@@ -15,6 +15,7 @@ Wyvern 是一个硬件与嵌入式开发的项目仓库。Arduino、ESP32、STM3
 <!-- projects:start -->
 | 项目 | 平台 | 说明 |
 | --- | --- | --- |
+| [env-node](projects/env-node/) | ESP32 + BME280 / DHT22 | 环境数据节点：温湿度和气压、24 小时曲线网页、Prometheus 与 Home Assistant 接入，没有路由器时自动开热点 |
 <!-- projects:end -->
 
 ## 五分钟上手

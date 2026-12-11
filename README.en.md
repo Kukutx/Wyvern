@@ -17,6 +17,7 @@ Project documentation is written in Chinese. This README and the [Chinese one](R
 <!-- projects:start -->
 | Project | Board | Description |
 | --- | --- | --- |
+| [env-node](projects/env-node/) | ESP32 + BME280 / DHT22 | Environment node: temperature, humidity and pressure, 24-hour charts in the browser, Prometheus and Home Assistant integration, fallback hotspot |
 <!-- projects:end -->
 
 ## Getting started

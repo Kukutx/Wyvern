@@ -1,0 +1,12 @@
+# Velxio 仿真工程：同一份固件在模拟的 ESP32 上运行，传感器换成 DHT22（Velxio 没有 BME280）。
+# 先编译仿真固件：cd ../firmware && pio run -e sim
+# 检查工程（免费，不需要网络）：velxio-cli lint .
+# 运行（需要 Velxio 付费计划的 CI 令牌）：velxio-cli run .
+# 在网页版里打开：python tools/wyvern.py sim-pack env-node，再导入生成的 zip。
+# 说明见仓库根目录 docs/velxio.md。
+[velxio]
+version = 1
+board = "esp32"
+firmware = "../firmware/.pio/build/sim/firmware.bin"
+diagram = "diagram.json"
+scenario = "scenario.yaml"

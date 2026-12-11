@@ -438,10 +438,18 @@ def sync_bom(project: Path, fix: bool) -> list[str]:
     return ["README.md 的物料表和 hardware/bom.csv 不一致，运行 python tools/wyvern.py check --fix"]
 
 
+def resolve_project(arg: str, root: Path) -> Path:
+    """接受路径（projects/env-node）或项目名（env-node）。"""
+    path = Path(arg)
+    if not path.is_absolute():
+        path = Path.cwd() / path
+    if not path.exists() and (root / "projects" / arg).is_dir():
+        path = root / "projects" / arg
+    return path.resolve()
+
+
 def cmd_bom(args, root: Path = ROOT) -> int:
-    project = Path(args.project)
-    if not project.is_absolute():
-        project = (Path.cwd() / project).resolve()
+    project = resolve_project(args.project, root)
     csv_path = project / "hardware" / "bom.csv"
     if not csv_path.exists():
         raise WyvernError(f"找不到 {csv_path}")
@@ -609,9 +617,7 @@ def sim_pack(project: Path, out: Path | None = None) -> Path:
 
 
 def cmd_sim_pack(args, root: Path = ROOT) -> int:
-    project = Path(args.project)
-    if not project.is_absolute():
-        project = (Path.cwd() / project).resolve()
+    project = resolve_project(args.project, root)
     out = Path(args.output).resolve() if args.output else None
     path = sim_pack(project, out)
     print(f"已生成 {path}")
@@ -935,11 +941,11 @@ def build_parser() -> argparse.ArgumentParser:
     chk.set_defaults(func=cmd_check)
 
     bom = sub.add_parser("bom", help="把 hardware/bom.csv 渲染成 Markdown 表")
-    bom.add_argument("project", help="项目目录，如 projects/env-node")
+    bom.add_argument("project", help="项目名或目录，如 env-node 或 projects/env-node")
     bom.set_defaults(func=cmd_bom)
 
     pack = sub.add_parser("sim-pack", help="把项目打包成 Velxio 网页版可导入的 zip")
-    pack.add_argument("project", help="项目目录，如 projects/env-node")
+    pack.add_argument("project", help="项目名或目录，如 env-node 或 projects/env-node")
     pack.add_argument("-o", "--output", help="输出路径，默认 sim/build/<项目名>-velxio.zip")
     pack.set_defaults(func=cmd_sim_pack)
     return p
