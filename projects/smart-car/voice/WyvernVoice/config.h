@@ -20,8 +20,13 @@
 #define API_TOKEN ""               // 与小车 secrets.h 的 API_TOKEN 相同
 #endif
 
-#define CAR_AP_SSID     "Wyvern-Car"   // 与小车固件 config.h 的 AP_SSID / AP_PASSWORD 保持一致
+// 与小车固件的 AP_SSID / AP_PASSWORD 保持一致；小车改了热点密码，这里也要在 secrets.h 里改成一样
+#ifndef CAR_AP_SSID
+#define CAR_AP_SSID     "Wyvern-Car"
+#endif
+#ifndef CAR_AP_PASSWORD
 #define CAR_AP_PASSWORD "wyvern123"
+#endif
 #define CAR_AP_URL      "http://192.168.4.1"
 #define CAR_MDNS_URL    "http://wyvern-car.local"
 #define CLIENT_HEADER   "X-Wyvern"     // 与小车固件 config.h 一致

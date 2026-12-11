@@ -1,5 +1,6 @@
 #pragma once
 // 所有可调参数集中在这里。改引脚、热点名、速度上限时只改这个文件。
+// 常见的配置错误（引脚冲突、用了只能输入的引脚、阈值颠倒等）由 config_check.h 在编译时拦下。
 
 // ---------- 运行模式 ----------
 // 0 = 真板：ESP32 自己开 WiFi 热点，手机直连
@@ -20,12 +21,24 @@
 #define HOME_WIFI_PASS ""
 #endif
 #ifndef API_TOKEN
-#define API_TOKEN ""                 // 留空 = /api/* 不校验；设置后需带 ?token= 或 X-Token 头
+// 家庭网络控制口令：12~64 个字母、数字、- 或 _（编译期检查）。请求带 X-Token 头或 ?token=。
+// 留空 = 家庭网络上只能读状态，不能控制（热点上的手机不受影响）。见 docs/security.md
+#define API_TOKEN ""
 #endif
 
 // ---------- WiFi ----------
+#ifndef AP_SSID
 #define AP_SSID      "Wyvern-Car"
-#define AP_PASSWORD  "wyvern123"     // 至少 8 位；改成你自己的
+#endif
+#ifndef AP_PASSWORD
+#define AP_PASSWORD  "wyvern123"     // 默认密码是公开的，请在 secrets.h 里改成你自己的（8~63 位）
+#endif
+
+// 编译期检查：写错了直接编译不过，而不是烧进去才发现连不上或口令没生效（CI 里有反例测试）
+#include "net_guard.h"
+static_assert(auth::tokenFormatOk(API_TOKEN), "API_TOKEN 须留空，或为 12~64 个字母、数字、- 或 _");
+static_assert(sizeof(AP_PASSWORD) >= 9 && sizeof(AP_PASSWORD) <= 64, "AP_PASSWORD 须为 8~63 个字符（WPA2 要求）");
+#define AP_DEFAULT_PASSWORD "wyvern123"  // 开机时检测到仍是默认密码会在串口提醒
 #define AP_CHANNEL   6
 #define SIM_STA_SSID "Velxio-GUEST"  // Velxio 仿真里固定的 SSID
 #define SIM_STA_PASS ""
@@ -51,8 +64,7 @@
 #define INVERT_RIGHT 0
 
 // ---------- PWM ----------
-#define PWM_FREQ_HZ   20000   // 20 kHz，超出人耳范围，电机不啸叫
-#define PWM_BITS      8       // 占空比 0..255
+#define PWM_FREQ_HZ   20000   // 20 kHz，超出人耳范围，电机不啸叫；占空比固定 8 位（0..255）
 // 速度上限（0..255）。2 节 18650（约 7.4V）驱动 3~6V 的 TT 减速电机时，
 // 建议不超过 200，相当于平均电压约 5.8V。
 #define MAX_DUTY      200
@@ -73,6 +85,16 @@
 #define SERIAL_HOLD_MS 5000
 // 串口每隔多久打印一次状态（0 = 不打印）
 #define SERIAL_STATUS_MS 500
+// 控制周期看门狗：车在动、而控制周期超过这么久没跑（网络库卡住等），独立任务直接刹车。
+// 仿真器的时序不稳定，放宽到 2 秒。见 motor_guard.h
+#if CAR_SIM_MODE
+#define CTRL_STALL_MS 2000
+#else
+#define CTRL_STALL_MS 300
+#endif
+// 家庭网络上连续输错口令这么多次后，锁定 AUTH_LOCK_MS 毫秒（热点上的客户端不受影响）
+#define AUTH_MAX_FAILS 8
+#define AUTH_LOCK_MS   30000
 
 // ---------- HC-SR04 超声波避障（可选） ----------
 #ifndef ENABLE_ULTRASONIC
@@ -81,6 +103,7 @@
 #define PIN_TRIG     18
 #define PIN_ECHO     19       // 5V 版 HC-SR04 的 Echo 需经分压后再接 ESP32，见 README
 #define OBSTACLE_CM  20       // 前方小于此距离时禁止前进（仍可后退和原地转向）
+#define SONAR_MAX_CM 400      // 量程上限，超出视为没测到；/api/info 会报给 AI 网关
 #define SONAR_PERIOD_MS 60    // 测距间隔，太短会收到上一次的回波
 
 // ---------- 可选硬件（默认关闭，接好对应模块后改成 1） ----------

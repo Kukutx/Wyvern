@@ -92,6 +92,23 @@ def test_page_csp_matches_inline_scripts(gateway):
     assert headers["Cache-Control"] == "no-store"
 
 
+def test_security_headers_on_every_response_without_duplicates(gateway):
+    """通用安全头（#3）在 end_headers 里补上；页面自己有完整 CSP 时只发那一条。"""
+    _, port = gateway()
+    for path, host in (("/", None), ("/api/info", None), ("/nope", None), ("/", "evil.example")):
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+        conn.request("GET", path, headers={"Host": host or f"127.0.0.1:{port}"})
+        resp = conn.getresponse()
+        resp.read()
+        names = [k.lower() for k, _ in resp.getheaders()]
+        conn.close()
+        for name in ("x-frame-options", "content-security-policy", "x-content-type-options",
+                     "referrer-policy", "cache-control"):
+            assert names.count(name) == 1, (path, host, name, names)
+        if path == "/" and host is None:
+            assert "default-src 'none'" in resp.getheader("Content-Security-Policy")
+
+
 def test_host_header_blocks_dns_rebinding(gateway):
     _, port = gateway()
     for path in ("/", "/api/status"):

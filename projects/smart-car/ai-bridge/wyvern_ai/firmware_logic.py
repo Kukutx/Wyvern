@@ -1,7 +1,8 @@
 """固件纯逻辑的 Python 版本，供模拟器使用。
 
-唯一真源是固件头文件（firmware/SmartCar/drive.h、line.h）；这里逐行对应移植，
-tests/test_firmware_parity.py 会编译固件头文件，对全部输入组合比对两边结果，改一边忘了改另一边会被测出来。
+唯一真源是固件所用的共享库头文件（仓库根目录 libraries/Wyvern/src/wyvern_diff_drive.h、line_follow.h）；
+这里逐行对应移植，tests/test_firmware_parity.py 会编译这些头文件，对全部输入组合比对两边结果，
+改一边忘了改另一边会被测出来。
 """
 
 from __future__ import annotations

@@ -69,7 +69,7 @@
 
 ## 网关模拟器和固件的一致性
 
-网关自带的模拟器（`--car sim`）覆盖全部模块，摇杆混控、避障拦截、循迹决策直接用固件逻辑的 Python 移植。`tests/test_firmware_parity.py` 会用 g++ 编译固件的 `drive.h`、`line.h`，对上千组输入比对两边结果，并比对 `config.h` 里的常量，固件改了而网关没跟上时测试会失败。
+网关自带的模拟器（`--car sim`）覆盖全部模块，摇杆混控、避障拦截、循迹决策直接用固件逻辑的 Python 移植。`tests/test_firmware_parity.py` 会用 g++ 编译固件所用共享库 [libraries/Wyvern](../../../libraries/Wyvern/) 的 `wyvern_diff_drive.h`、`wyvern_line_follow.h`，对上千组输入比对两边结果，并比对 `config.h` 里的常量，固件改了而网关没跟上时测试会失败。
 
 ## 看图
 

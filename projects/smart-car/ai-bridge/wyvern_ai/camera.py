@@ -8,12 +8,14 @@ from __future__ import annotations
 import math
 import struct
 import urllib.error
-import urllib.request
 import zlib
 from dataclasses import dataclass
 from typing import Protocol
 
-from .car import CarError
+from .car import NETWORK_ERRORS, CarError, check_base_url, error_detail, http_get
+from .guard import redact
+
+MAX_IMAGE_BYTES = 2 * 1024 * 1024   # ESP32-CAM 最大分辨率 UXGA 的 JPEG 也不到 500KB
 
 
 @dataclass
@@ -30,20 +32,19 @@ class HttpCamera:
     """ESP32-CAM（projects/smart-car/camera）：GET {url}/capture 返回一张 JPEG。口令只放在 X-Token 头里。"""
 
     def __init__(self, base_url: str, token: str = "", timeout: float = 5.0):
-        self.base_url = base_url.rstrip("/")
+        self.base_url = check_base_url(base_url, "摄像头")
         self.token = token
         self.timeout = timeout
 
     def capture(self) -> Image:
-        req = urllib.request.Request(f"{self.base_url}/capture", headers={"X-Token": self.token} if self.token else {})
+        headers = {"X-Token": self.token} if self.token else {}
         try:
-            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
-                data = resp.read()
-                media = resp.headers.get_content_type() or "image/jpeg"
+            data, media = http_get(f"{self.base_url}/capture", headers, self.timeout, MAX_IMAGE_BYTES)
         except urllib.error.HTTPError as e:
-            raise CarError(f"摄像头返回 HTTP {e.code}" + ("（口令不对？）" if e.code == 401 else "")) from e
-        except (urllib.error.URLError, TimeoutError, OSError) as e:
-            raise CarError(f"连不上摄像头 {self.base_url}：{e}") from e
+            hint = "，口令不对？" if e.code == 401 else ""
+            raise CarError(f"摄像头返回 HTTP {e.code}{error_detail(e, (self.token,))}{hint}") from e
+        except NETWORK_ERRORS as e:
+            raise CarError(f"连不上摄像头 {self.base_url}：{redact(str(e), (self.token,))}") from e
         if media not in ("image/jpeg", "image/png") or not data:
             raise CarError(f"摄像头返回的不是图片（{media}）")
         return Image(media, data)

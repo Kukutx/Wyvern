@@ -1,0 +1,16 @@
+# C / C++ / Arduino（.ino）统一格式。编辑器保存时自动格式化，或运行 clang-format -i <文件>。
+BasedOnStyle: Google
+ColumnLimit: 120
+IndentWidth: 2
+AccessModifierOffset: -1
+AllowShortFunctionsOnASingleLine: All
+AllowShortIfStatementsOnASingleLine: WithoutElse
+AllowShortLoopsOnASingleLine: true
+DerivePointerAlignment: false
+PointerAlignment: Left
+# Arduino 头文件的包含顺序有讲究（Arduino.h 要在最前），不自动排序
+SortIncludes: Never
+IncludeBlocks: Preserve
+---
+Language: Json
+DisableFormat: true

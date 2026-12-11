@@ -1,0 +1,49 @@
+# 更新记录
+
+版本号规则见 README 的“版本”一节。
+
+## 0.2.0（2026-12-11）
+
+新增
+- `wyvern_button.h`：`ButtonLogic` 单击 / 双击 / 长按 / 连发，`Button` 读引脚。
+- `wyvern_quadrature.h`：`QuadratureDecoder` 查表正交解码，`RotaryEncoder` 中断或轮询计数。
+- `wyvern_stepper.h`：`StepPlanner` 梯形加减速规划，`Stepper` 支持 step/dir 驱动板和四线单极电机。
+- `wyvern_thermistor.h`：NTC 阻值和温度换算（B 值、Steinhart–Hart）。
+- `wyvern_log.h`：`Logger` 分级日志、`RateLimiter` 限频。Arduino 下格式串可以写 `F("...")`，AVR、ESP8266 上留在闪存里；示例改用后在 Uno 上每个省 66~150 字节 RAM。
+- `wyvern_cli.h`：`CommandLine` 串口命令表、`parseLongArg` / `parseFloatArg`。
+- `wyvern_scheduler.h`：`Scheduler` 多个周期任务。
+- `wyvern_keypad.h`：`KeyMatrixLogic` 矩阵键盘消抖和按键事件，`Keypad` 逐行扫描（非扫描行保持高阻），`getKey()` 按键位表取字符。
+- `wyvern_config.h`：`ConfigTable` 可调参数表，整数、小数、开关、文本四种字段，写入前检查格式和范围，失败不改原值；`command()` 直接当串口 `get` / `set` 命令的处理函数，`toJson()` 整表导出。
+- `wyvern_settings.h`：`crc32`、设置记录编解码，`Settings` 掉电保存（ESP32 用 NVS；AVR、ESP8266、STM32、RP2040 用 EEPROM 库）。
+- `wyvern_json.h`：`JsonWriter` / `JsonBuffer` 在定长缓冲区里拼 JSON（接受 Arduino `String`），`formatFixed` 不用 printf 格式化小数。
+- `wyvern_queue.h`：`IsrQueue` 中断和主循环之间传数据的定长队列（单生产者单消费者，不关中断，多核芯片上也安全）。
+- `wyvern_state.h`：`StateMachine` 状态机的进入时间、上一个状态和“刚进入”信号。
+- `wyvern_events.h`：`EventBus` 事件总线，定长订阅表；可在中断里排队、主循环里分发，订阅者里可以嵌套发布、退订自己。
+- `RunningStats`（wyvern_filter.h）：读数的个数、平均、最小、最大、标准差，不保存样本；`JsonTelemetry` 示例用它输出每秒的平均和波动。
+- `wyvern_analog.h`：各平台 `analogRead()` 的默认满量程和参考电压（`kAnalogMax`、`kAnalogRefMilliVolts`），`readMilliVolts()` 取平均并换算毫伏，ESP32 上用核心带校准的 `analogReadMilliVolts()`。示例不再各自按平台定义 ADC 满量程。
+- `wyvern_watchdog.h`：`Watchdog` 跨平台硬件看门狗（AVR、ESP32 核心 2.x / 3.x、ESP8266、STM32、RP2040、Arduino mbed、Uno R4），`causedLastReset()` 查上次是否看门狗复位。
+- `wyvern_i2c.h`：`i2cRecoverBus()` 按 I2C 规范恢复被从机拉住 SDA 的总线（主控在读的中途复位后常见），`i2cScan()` 扫描设备地址。
+- `Settings` 支持 Arduino Uno R4（Renesas 核心的 EEPROM 库）；示例在 CI 里加上 Uno R4 Minima 交叉编译。
+- `PwmOut`、`ServoOut` 支持 Arduino mbed 核心（Pico、Nano RP2040 Connect、Nano 33 BLE、Portenta）：每个引脚单独设频率。
+- `HcSr04::end()`：解除中断、释放中断槽位；`HcSr04::setTemperature()` 按气温校正声速（0°C 时不校正会多读约 3.5%）。
+- `LineReader::line()` 增加可写版本，可直接交给 `CommandLine::dispatch` 就地拆分。
+- 示例 `KnobDimmer`、`StepperCommands`、`NtcThermometer`、`PersistentConfig`、`JsonTelemetry`、`DoorMonitor`、`I2cScanner`、`KeypadCode`。
+- `API.md`：从头文件注释生成的接口文档。
+- 本机单测加 `-Wdouble-promotion`：ESP32、Cortex-M4F 的 FPU 只有单精度，float 被隐式提升成 double 会走软件浮点。
+- CI 的单测在 6 种模拟平台上都开 ASan/UBSan、用 clang 再编一遍，并加一轮 `-m32`（32 位 long，和 ESP32、ARM、RP2040 一致）；`tools/native_test.py` 新增 `--all-envs`、`--flag`，并把 `platformio.ini` 里的 `-W` 警告选项一起带上，`-Wdouble-promotion` 从此在 `-Werror` 下生效。
+- 模糊测试 `fuzz/fuzz_text.cpp`（解析、命令行、按行读、设置记录、JSON 输出）、`fuzz/fuzz_motion.cpp`（步进规划、PID、滤波、混控、闭环、解码、按键），CI 自动发现。
+
+修复
+- `mapRange`：32 位 long 的板子上大区间（如 0..4095 → 0..1000000）中间结果溢出；现在任何 32 位输入都不会溢出。
+- `parseInts`：`strtol` 会跳过 `\v`、`\f` 等空白，分隔符是空格时连续两个空格也被接受；现在只把空格、制表符当填充，空字段一律失败。
+- `parseLongArg` / `parseFloatArg`：开头是换行等空白时会被接受；`parseFloatArg` 接受十六进制和溢出成 inf 的值。现在按文法先检查，各平台结果一致。
+- `DriveGoal`：超时判断改用无符号经过时间，超过 2^31 ms 的超时不再立刻判超时。闭环纠偏先限幅再乘，脉冲差很大时不会溢出（结果不变）。
+- `QuadratureDecoder::errors()` 计满后停在 65535，不回绕。
+- `ticksForDistance` / `ticksForSpin`：输入极大、无穷时 float 转 long 越界（未定义行为），现在取 32 位上限；NaN 返回 0。
+- `StepPlanner`：`setMaxSpeed` 限制在 0.001~1000000 步/秒，避免步距放不进 32 位；加速度极小时 `stop()` 的刹车距离取上限。
+- PlatformIO：`library.json` 设 `libLDFMode: chain+`。默认的 `chain` 模式不判断 `#if`，会把 `wyvern_settings.h` 里只给 ESP32 用的 `<Preferences.h>` 也当成依赖；Uno R4 Minima 上因此编译了核心自带、只适用于 R4 WiFi 的 Preferences 和 WiFiS3，报 `D24` 未定义。
+
+## 0.1.0（2026-12-11）
+
+首个版本：数值工具、定时、滤波、PID、按行读串口、两轮差速混控、码盘闭环、里程计、循迹、电池，
+以及 PwmOut、HBridgeMotor、HcSr04、PulseCounter、ServoOut 硬件封装。smart-car 固件改用本库。

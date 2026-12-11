@@ -84,7 +84,7 @@ L298N 更常见，但自身压降约 2V，电机会慢一些。接法：ENA→GP
 3. 点底部状态栏的 → 上传；或命令行 `pio run -e esp32dev -t upload`。
 4. `pio device monitor` 打开串口，看到 `热点 Wyvern-Car 已开启` 即成功。
 
-用 Arduino IDE 也可以：直接打开 `firmware/SmartCar/SmartCar.ino`，开发板选 “ESP32 Dev Module”，在库管理器里安装 Markus Sattler 的 **WebSockets** 库，然后上传。
+用 Arduino IDE 也可以：先在仓库根目录运行一次 `python tools/link_arduino_libs.py`，把仓库的共享库 `libraries/Wyvern` 链接到 Arduino 的库目录；再打开 `firmware/SmartCar/SmartCar.ino`，开发板选 “ESP32 Dev Module”，在库管理器里安装 Markus Sattler 的 **WebSockets** 库，然后上传。PlatformIO 会自动引用共享库，不需要这一步。
 
 上传时如果一直卡在 `Connecting...`，按住板子上的 BOOT 键直到开始写入。
 
@@ -114,6 +114,8 @@ pio run -e esp32dev-ota -t upload          # 找不到 wyvern-car.local 时加 -
 Arduino IDE 里“工具 → 端口”会多出一个网络端口 `wyvern-car`，选它上传，按提示输入口令。
 
 升级一开始小车就停车并关掉电机驱动，写完自动重启；中途断开或失败时恢复原状，继续运行旧固件。
+为了安全，小车只在停稳 3 秒后才接受升级（车在跑时上传会提示找不到设备）；口令连续输错 5 次会暂停无线升级 1 分钟，再错时间翻倍。
+新固件要稳定运行 30 秒才算确认，这之前崩溃或重启，下次上电会自动回到旧固件。
 口令只用于挑战应答式校验，不会明文发出去，但固件本身是不加密传输的，只在自己信任的网络里用。
 `OTA_PASSWORD` 留空就不开启，`config.h` 里把 `ENABLE_OTA` 设为 0 可以连代码一起去掉。车载摄像头的无线升级见 [camera/](camera/README.md#无线升级)。
 
@@ -188,15 +190,16 @@ smart-car/
     ├── SmartCar/            # 固件源码，也是 Arduino IDE 草图目录
     │   ├── SmartCar.ino     # 主程序：WiFi、HTTP、WebSocket、/api/*、控制循环
     │   ├── config.h         # 所有可调参数
+    │   ├── config_check.h   # 编译期检查 config.h（引脚冲突、只能输入的引脚、阈值颠倒）
     │   ├── secrets.example.h  # 家里 WiFi、API 口令模板（复制为 secrets.h）
-    │   ├── drive.h          # 摇杆混控、避障拦截、斜坡（纯逻辑，可单测）
-    │   ├── closed_loop.h    # 码盘闭环：直行、原地转（纯逻辑）
-    │   ├── odometry.h       # 里程计（纯逻辑）
-    │   ├── line.h           # 循迹转向决策（纯逻辑）
-    │   ├── battery.h        # 电压换算与分级（纯逻辑）
-    │   ├── encoders.h / pan_servo.h / motor.h / sonar.h   # 硬件驱动
+    │   ├── protocol.h       # 指令和参数的严格解析
+    │   ├── net_guard.h      # 访问控制：热点放行、家庭网络要口令、输错锁定
+    │   ├── motor_guard.h    # 控制周期看门狗
     │   └── web_page.h       # 手机遥控页面（由 web/build.py 生成，不要手改）
-    └── test/                # 纯逻辑的单元测试：pio test -e native
+    └── test/                # 本机单元测试：pio test -e native
+
+电机、测距、码盘、舵机这些驱动，以及摇杆混控、闭环走距离、里程计、电池分级、循迹决策，
+都来自仓库的共享库 [libraries/Wyvern](../../libraries/Wyvern/)，测试也在那里。
 ```
 
 ## 路线图

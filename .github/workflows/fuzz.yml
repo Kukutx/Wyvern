@@ -1,0 +1,78 @@
+name: fuzz
+
+# 固件纯逻辑代码（解析器、鉴权）的模糊测试：libFuzzer + ASan/UBSan。
+# 自动发现：每个带 [env:native] 的固件目录下的 fuzz/fuzz_*.cpp。见 tools/native_fuzz.py。
+# PR 和 master 上每个目标跑 60 秒；每周一定时长跑 10 分钟，语料在两次运行之间缓存、持续积累。
+on:
+  push:
+    branches: [master]
+    paths:
+      - "projects/**"
+      - "libraries/**"
+      - "tools/native_fuzz.py"
+      - "tools/native_test.py"
+      - ".github/workflows/fuzz.yml"
+  pull_request:
+    paths:
+      - "projects/**"
+      - "libraries/**"
+      - "tools/native_fuzz.py"
+      - "tools/native_test.py"
+      - ".github/workflows/fuzz.yml"
+  schedule:
+    - cron: "37 4 * * 1"
+  workflow_dispatch:
+    inputs:
+      seconds:
+        description: 每个目标运行的秒数
+        default: "300"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  libfuzzer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: 准备带 libFuzzer 的 clang
+        run: |
+          printf '#include <stddef.h>\n#include <stdint.h>\nextern "C" int LLVMFuzzerTestOneInput(const uint8_t*, size_t) { return 0; }\n' > /tmp/probe.cpp
+          if ! clang++ -fsanitize=fuzzer,address,undefined /tmp/probe.cpp -o /tmp/probe 2>/dev/null; then
+            ver=$(clang++ --version | sed -n 's/.*clang version \([0-9]*\).*/\1/p')
+            sudo apt-get update -q
+            sudo apt-get install -y -q "libclang-rt-${ver}-dev"
+          fi
+          clang++ --version | head -1
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/wyvern/fuzz-corpus
+          key: fuzz-corpus-${{ github.run_id }}
+          restore-keys: fuzz-corpus-
+      - name: 运行
+        env:
+          EVENT: ${{ github.event_name }}
+          SECONDS_INPUT: ${{ github.event.inputs.seconds }}
+        run: |
+          case "$EVENT" in
+            schedule) secs=600 ;;
+            workflow_dispatch) secs="${SECONDS_INPUT:-300}" ;;
+            *) secs=60 ;;
+          esac
+          case "$secs" in ''|*[!0-9]*) echo "秒数必须是整数：$secs"; exit 1 ;; esac
+          python3 tools/native_fuzz.py --time "$secs" --out fuzz-artifacts
+      - name: 上传崩溃样本
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: fuzz-artifacts
+          path: fuzz-artifacts/
+          if-no-files-found: ignore
+          retention-days: 14

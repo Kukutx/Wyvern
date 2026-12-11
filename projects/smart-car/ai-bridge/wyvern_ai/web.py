@@ -54,6 +54,17 @@ from .sim import SimCar
 MAX_BODY = 16 * 1024
 MAX_TEXT = 500
 
+# 每个响应都带上：不许被别的网站用 iframe 嵌入（防点击劫持：嵌入后点按钮发出的请求是同源的，
+# Origin 校验挡不住）、不猜内容类型、不带 Referer、不缓存状态和对话。
+# 页面本身另有一条完整的 CSP（content_security_policy），浏览器两条都执行，取交集。
+SECURITY_HEADERS = (
+    ("X-Frame-Options", "DENY"),
+    ("Content-Security-Policy", "frame-ancestors 'none'"),
+    ("X-Content-Type-Options", "nosniff"),
+    ("Referrer-Policy", "no-referrer"),
+    ("Cache-Control", "no-store"),
+)
+
 FALLBACK_PAGE = (
     "<!DOCTYPE html><meta charset=utf-8><title>Wyvern AI</title>"
     "<p>页面文件 wyvern_ai/static/gateway.html 不存在。请运行 python projects/smart-car/web/build.py 生成。</p>"
@@ -168,13 +179,29 @@ def make_handler(rt: Runtime, token: str = "", extra_hosts: frozenset[str] = fro
             pass
 
         # ---------- 响应 ----------
+        # 安全头在 end_headers 里统一补上；某个响应自己已经给了同名头（页面的完整 CSP）就不再重复
+        _sent_headers: set[str] | None = None
+
+        def send_response(self, code: int, message: str | None = None) -> None:
+            self._sent_headers = set()
+            super().send_response(code, message)
+
+        def send_header(self, keyword: str, value: str) -> None:
+            if self._sent_headers is not None:
+                self._sent_headers.add(keyword.lower())
+            super().send_header(keyword, value)
+
+        def end_headers(self) -> None:
+            sent = self._sent_headers or set()
+            for name, value in SECURITY_HEADERS:
+                if name.lower() not in sent:
+                    super().send_header(name, value)
+            super().end_headers()
+
         def _send(self, code: int, body: bytes, ctype: str, extra: dict | None = None) -> None:
             self.send_response(code)
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(body)))
-            self.send_header("Cache-Control", "no-store")
-            self.send_header("X-Content-Type-Options", "nosniff")
-            self.send_header("Referrer-Policy", "no-referrer")
             for k, v in (extra or {}).items():
                 self.send_header(k, v)
             self.end_headers()
@@ -447,7 +474,7 @@ def make_handler(rt: Runtime, token: str = "", extra_hosts: frozenset[str] = fro
             pilot.task = "chat"
             try:
                 try:
-                    reply = rt.provider.chat(text)
+                    reply = rt.ai.chat(text)
                 except Exception as e:  # noqa: BLE001 — 模型、网络、SDK 的任何异常都要先停车
                     print(f"[web] 模型调用失败：{type(e).__name__}: {e}", file=sys.stderr)
                     try:
