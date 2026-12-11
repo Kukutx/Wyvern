@@ -50,6 +50,7 @@ Arduino IDE 靠这一行找到本库，所以即使只用其中一部分，也�
 | `wyvern_events.h` | `EventBus`：事件总线，定长订阅表；主循环里 `publish()` 立即分发，中断里 `post()` 排队、`dispatch()` 再分发 | 否 |
 | `wyvern_analog.h` | 读数换算毫伏；Arduino 下给出各平台 `analogRead()` 的默认满量程 `kAnalogMax`、参考电压，`readMilliVolts()` 多次采样取平均（ESP32 用核心带校准的读法） | 逻辑部分否 |
 | `wyvern_button.h` | `ButtonLogic` 单击 / 双击 / 长按 / 连发；`Button` 读引脚 | 逻辑部分否 |
+| `wyvern_keypad.h` | `KeyMatrixLogic` 矩阵键盘整帧消抖、按下 / 松开事件排队；`Keypad` 逐行扫描 3×4、4×4 薄膜键盘（非扫描行保持高阻，多键同按不短路），`getKey()` 取字符 | 逻辑部分否 |
 | `wyvern_quadrature.h` | `QuadratureDecoder` 查表正交解码（抖动不计数）；`RotaryEncoder` 旋钮 / 电机编码器，中断或轮询 | 逻辑部分否 |
 | `wyvern_stepper.h` | `StepPlanner` 梯形加减速、正好停在目标；`Stepper` 接 step/dir 驱动板或四线单极电机 | 逻辑部分否 |
 | `wyvern_settings.h` | 设置记录编解码（魔数、版本号、CRC32）；`Settings` 掉电保存到 NVS（ESP32）或 EEPROM，内容没变不写 | 逻辑部分否 |
@@ -78,6 +79,7 @@ Arduino IDE 靠这一行找到本库，所以即使只用其中一部分，也�
 - `StepperCommands`：串口命令控制步进电机（28BYJ-48 + ULN2003，或 A4988 / DRV8825）
 - `NtcThermometer`：热敏电阻测温，迟滞控制风扇，传感器断线告警限频
 - `PersistentConfig`：参数表 + 串口 `get` / `set` 命令修改设置，掉电保存
+- `KeypadCode`：矩阵键盘密码锁，错 3 次锁定、输入超时清除
 - `JsonTelemetry`：每秒从串口输出一行 JSON，电脑端直接解析
 - `DoorMonitor`：门磁报警，中断把跳变放进队列，主循环消抖、用状态机计时
 - `I2cScanner`：开机恢复 I2C 总线，每 5 秒列出总线上的设备地址

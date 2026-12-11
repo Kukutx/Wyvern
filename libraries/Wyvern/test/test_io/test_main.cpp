@@ -1,4 +1,4 @@
-// 纯逻辑：按键、正交解码、步进规划、热敏电阻、日志、命令行、可调参数表、定时任务
+// 纯逻辑：按键、矩阵键盘、正交解码、步进规划、热敏电阻、日志、命令行、可调参数表、定时任务
 #include <math.h>
 #include <string.h>
 #include <unity.h>
@@ -7,6 +7,7 @@
 #include <wyvern_button.h>
 #include <wyvern_cli.h>
 #include <wyvern_config.h>
+#include <wyvern_keypad.h>
 #include <wyvern_log.h>
 #include <wyvern_quadrature.h>
 #include <wyvern_scheduler.h>
@@ -545,14 +546,19 @@ void test_config_format_json_and_command() {
   char buf[24];
   const char* expect[] = {"300", "-100", "-2000000000", "2.25", "0", "1234567"};
   for (uint8_t i = 0; i < tunedTable.count(); i++) {
-    TEST_ASSERT_TRUE(ConfigTable::format(tunedTable.at(i), buf, sizeof(buf)) > 0);
+    TEST_ASSERT_TRUE(ConfigTable::format(tunedTable.at(i), buf, sizeof(buf)));
     TEST_ASSERT_EQUAL_STRING(expect[i], buf);
     TEST_ASSERT_EQUAL(ConfigStatus::Ok, ConfigTable::set(tunedTable.at(i), buf));  // 格式化结果能原样读回
   }
-  TEST_ASSERT_EQUAL(0, ConfigTable::format(tunedTable.at(0), buf, 3));  // "300" 放不下
-  TEST_ASSERT_EQUAL(0, ConfigTable::format(tunedTable.at(4), buf, 1));
-  TEST_ASSERT_EQUAL(0, ConfigTable::format(tunedTable.at(5), buf, 7));
-  TEST_ASSERT_EQUAL(0, ConfigTable::format(tunedTable.at(0), nullptr, 8));
+  TEST_ASSERT_FALSE(ConfigTable::format(tunedTable.at(0), buf, 3));  // "300" 放不下
+  TEST_ASSERT_FALSE(ConfigTable::format(tunedTable.at(4), buf, 1));
+  TEST_ASSERT_FALSE(ConfigTable::format(tunedTable.at(5), buf, 7));
+  TEST_ASSERT_FALSE(ConfigTable::format(tunedTable.at(0), nullptr, 8));
+  TEST_ASSERT_FALSE(ConfigTable::format(tunedTable.at(3), buf, 0));
+  strcpy(tuned.name, "");
+  TEST_ASSERT_TRUE(ConfigTable::format(tunedTable.at(5), buf, 1));  // 空文本也算成功
+  TEST_ASSERT_EQUAL_STRING("", buf);
+  strcpy(tuned.name, "1234567");
 
   JsonBuffer<160> j;
   j.beginObject();
@@ -600,6 +606,83 @@ void test_config_format_json_and_command() {
   TEST_ASSERT_EQUAL_STRING("", out.text.c_str());
 }
 
+// ---------- 矩阵键盘 ----------
+void test_keymatrix_debounce_and_events() {
+  KeyMatrixLogic<4, 3> m(10);
+  uint16_t f[4] = {0, 0, 0, 0};
+  TEST_ASSERT_FALSE(m.update(f, 0));
+  f[1] = 0x2;  // (1,1) 按下
+  TEST_ASSERT_FALSE(m.update(f, 100));
+  TEST_ASSERT_FALSE(m.update(f, 105));
+  f[1] = 0;  // 抖动：重新计时
+  TEST_ASSERT_FALSE(m.update(f, 106));
+  f[1] = 0x2;
+  TEST_ASSERT_FALSE(m.update(f, 107));
+  TEST_ASSERT_FALSE(m.update(f, 116));
+  TEST_ASSERT_FALSE(m.isPressed(1, 1));
+  TEST_ASSERT_EQUAL(0, m.pending());
+  TEST_ASSERT_TRUE(m.update(f, 117));  // 稳定 10 ms
+  TEST_ASSERT_TRUE(m.isPressed(1, 1));
+  TEST_ASSERT_EQUAL(1, m.pressedCount());
+  TEST_ASSERT_FALSE(m.update(f, 500));  // 一直按着不再出事件
+  KeyEvent e;
+  TEST_ASSERT_TRUE(m.nextEvent(e));
+  TEST_ASSERT_EQUAL(1, e.row);
+  TEST_ASSERT_EQUAL(1, e.col);
+  TEST_ASSERT_TRUE(e.down);
+  TEST_ASSERT_FALSE(m.nextEvent(e));
+
+  // 同一帧里几个键一起变：按行、列顺序出事件；超出列数的位忽略
+  f[1] = 0;
+  f[3] = static_cast<uint16_t>(0x5 | 0xFFF8);
+  TEST_ASSERT_FALSE(m.update(f, 600));
+  TEST_ASSERT_TRUE(m.update(f, 610));
+  TEST_ASSERT_EQUAL(3, m.pending());
+  const KeyEvent expect[] = {{1, 1, false}, {3, 0, true}, {3, 2, true}};
+  for (const KeyEvent& x : expect) {
+    TEST_ASSERT_TRUE(m.nextEvent(e));
+    TEST_ASSERT_EQUAL(x.row, e.row);
+    TEST_ASSERT_EQUAL(x.col, e.col);
+    TEST_ASSERT_EQUAL(x.down, e.down);
+  }
+  TEST_ASSERT_EQUAL(2, m.pressedCount());
+  TEST_ASSERT_TRUE(m.isPressed(3, 2));
+  TEST_ASSERT_FALSE(m.isPressed(3, 1));
+  TEST_ASSERT_FALSE(m.isPressed(9, 0));
+  TEST_ASSERT_FALSE(m.isPressed(0, 9));
+
+  // millis() 回绕
+  m.clear();
+  TEST_ASSERT_EQUAL(0, m.pressedCount());
+  f[3] = 0;
+  f[0] = 0x1;
+  TEST_ASSERT_FALSE(m.update(f, 0xFFFFFFFAu));
+  TEST_ASSERT_FALSE(m.update(f, 0x00000003u));  // 经过 9 ms
+  TEST_ASSERT_TRUE(m.update(f, 0x00000004u));
+  TEST_ASSERT_TRUE(m.isPressed(0, 0));
+  TEST_ASSERT_EQUAL(4, m.rows());
+  TEST_ASSERT_EQUAL(3, m.cols());
+}
+
+void test_keymatrix_queue_overflow_and_zero_debounce() {
+  KeyMatrixLogic<4, 4> m(0);  // 不消抖：下一次 update 就确认
+  uint16_t all[4] = {0xF, 0xF, 0xF, 0xF}, none[4] = {0, 0, 0, 0};
+  m.update(all, 1);
+  TEST_ASSERT_TRUE(m.update(all, 1));
+  TEST_ASSERT_EQUAL(16, m.pressedCount());
+  TEST_ASSERT_EQUAL(16, m.pending());
+  m.update(none, 2);
+  TEST_ASSERT_TRUE(m.update(none, 2));  // 16 个松开事件放不下
+  TEST_ASSERT_EQUAL(0, m.pressedCount());
+  TEST_ASSERT_EQUAL(16, m.pending());
+  TEST_ASSERT_EQUAL(16, m.takeDropped());
+  TEST_ASSERT_EQUAL(0, m.takeDropped());
+  m.setDebounce(5);
+  m.update(all, 10);
+  TEST_ASSERT_FALSE(m.update(all, 14));
+  TEST_ASSERT_TRUE(m.update(all, 15));
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_button_click_without_double_click);
@@ -624,5 +707,7 @@ int main() {
   RUN_TEST(test_settings_codec);
   RUN_TEST(test_config_set_and_validate);
   RUN_TEST(test_config_format_json_and_command);
+  RUN_TEST(test_keymatrix_debounce_and_events);
+  RUN_TEST(test_keymatrix_queue_overflow_and_zero_debounce);
   return UNITY_END();
 }

@@ -28,6 +28,7 @@
 //   纯逻辑 + 硬件封装（逻辑部分可在电脑上测试，Arduino 下多出右边的类）
 //     wyvern_analog.h      读数换算毫伏                               → 各平台 ADC 满量程、参考电压，readMilliVolts
 //     wyvern_button.h      ButtonLogic 单击 / 双击 / 长按 / 连发      → Button
+//     wyvern_keypad.h      KeyMatrixLogic 矩阵键盘消抖、按键事件      → Keypad 逐行扫描
 //     wyvern_quadrature.h  QuadratureDecoder 正交解码                 → RotaryEncoder（中断或轮询）
 //     wyvern_stepper.h     StepPlanner 梯形加减速步进规划             → Stepper（step/dir、四线）
 //     wyvern_settings.h    设置记录编解码（版本号、CRC32）            → Settings 掉电保存（EEPROM / NVS）
@@ -55,6 +56,7 @@
 #include "wyvern_events.h"
 #include "wyvern_filter.h"
 #include "wyvern_json.h"
+#include "wyvern_keypad.h"
 #include "wyvern_line_follow.h"
 #include "wyvern_log.h"
 #include "wyvern_numeric.h"

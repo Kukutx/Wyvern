@@ -278,7 +278,7 @@ inline void analogWrite(uint8_t pin, int value) {
 // ---------- 编译示例用的最小 Serial / ADC ----------
 #define A0 14
 #if defined(MOCK_ARCH_STM32)
-enum { PA0 = 0, PA1, PA2, PA3, PA4, PA5, PA6, PA7, PA8, PB0 = 16, PB6 = 22, PB7, PB12 = 28, PB13, PB14, PB15 };
+enum { PA0 = 0, PA1, PA2, PA3, PA4, PA5, PA6, PA7, PA8, PB0 = 16, PB6 = 22, PB7, PB8, PB12 = 28, PB13, PB14, PB15 };
 #endif
 
 // Arduino 的 String（只有本库测试用到的部分）。真实的 String 有一个给 if (str) 用的转换运算符，

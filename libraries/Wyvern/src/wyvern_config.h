@@ -197,29 +197,28 @@ class ConfigTable {
     return ConfigStatus::BadValue;
   }
 
-  // 当前值写成文字（set() 能原样读回）；cap 不够时返回 0
-  static size_t format(const ConfigField& f, char* out, size_t cap) {
-    if (!out || cap == 0) return 0;
+  // 当前值写成文字（set() 能原样读回），以 0 结尾；cap 不够时返回 false。
+  // 不返回长度：文本字段可以是空串，长度 0 和“放不下”分不开
+  static bool format(const ConfigField& f, char* out, size_t cap) {
+    if (!out || cap == 0) return false;
     switch (f.type) {
       case ConfigType::Int:
-        return detail::configFormatLong(out, cap, f.readInt(f.value));
+        return detail::configFormatLong(out, cap, f.readInt(f.value)) > 0;
       case ConfigType::Float:
-        return formatFixed(out, cap, static_cast<double>(*static_cast<const float*>(f.value)), f.decimals);
-      case ConfigType::Bool: {
-        const char* s = *static_cast<const bool*>(f.value) ? "1" : "0";
-        if (cap < 2) return 0;
-        out[0] = s[0];
+        return formatFixed(out, cap, static_cast<double>(*static_cast<const float*>(f.value)), f.decimals) > 0;
+      case ConfigType::Bool:
+        if (cap < 2) return false;
+        out[0] = *static_cast<const bool*>(f.value) ? '1' : '0';
         out[1] = '\0';
-        return 1;
-      }
+        return true;
       case ConfigType::Text: {
         size_t len = strlen(static_cast<const char*>(f.value));
-        if (len + 1 > cap) return 0;
+        if (len + 1 > cap) return false;
         memcpy(out, f.value, len + 1);
-        return len;
+        return true;
       }
     }
-    return 0;
+    return false;
   }
 
   // 在 JSON 当前对象里逐个写 "名字":值（布尔写 true/false）

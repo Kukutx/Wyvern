@@ -1,6 +1,7 @@
-// wyvern_text.h、wyvern_cli.h、wyvern_settings.h（记录解码）、wyvern_json.h 的模糊测试（libFuzzer）：
+// wyvern_text.h、wyvern_cli.h、wyvern_config.h、wyvern_settings.h（记录解码）、wyvern_json.h 的模糊测试（libFuzzer）：
 // 任意字节都不能越界或触发未定义行为；解析的接受 / 拒绝结果和值要与一份按文法逐字符写的参考实现一致；
-// JSON 输出要能被一个严格的 JSON 解析器读回，缓冲区小时输出是完整结果的前缀。
+// JSON 输出要能被一个严格的 JSON 解析器读回，缓冲区小时输出是完整结果的前缀；
+// 参数表写入成功时值在范围内、格式化后能原样读回，失败时一个字节都不改。
 //
 // 运行：python tools/native_fuzz.py libraries/Wyvern -k text --time 60
 
@@ -15,6 +16,7 @@
 #include <vector>
 
 #include "wyvern_cli.h"
+#include "wyvern_config.h"
 #include "wyvern_json.h"
 #include "wyvern_settings.h"
 #include "wyvern_text.h"
@@ -133,7 +135,8 @@ void fuzzArgs(const std::string& s) {
       CHECK(static_cast<float>(ref) == got);
     } else if (syntax) {
       double ref = strtod(s.c_str(), nullptr);
-      CHECK(!(ref >= r[0] && ref <= r[1]) || !isfinite(static_cast<float>(ref)));
+      CHECK(!(ref >= static_cast<double>(r[0]) && ref <= static_cast<double>(r[1])) ||
+            !isfinite(static_cast<float>(ref)));
     }
   }
 }
@@ -486,6 +489,82 @@ void fuzzJson(const uint8_t* data, size_t size) {
   }
 }
 
+struct Tuned {
+  int8_t small;
+  uint16_t period;
+  long big;
+  unsigned long count;
+  float gain;
+  bool flag;
+  char name[8];
+};
+
+struct NullOut {
+  size_t chars = 0;
+  void print(const char* t) { chars += strlen(t); }
+};
+
+void fuzzConfig(const std::string& s) {
+  Tuned v = {-3, 500, 7, 9, 1.5f, true, "abc"};
+  const wyvern::ConfigField fields[] = {
+      wyvern::intField("small", v.small, -1000, 1000),  // 范围比 int8_t 宽：靠类型检查拦住
+      wyvern::intField("period", v.period, 20, 10000),
+      wyvern::intField("big", v.big, LONG_MIN, LONG_MAX),
+      wyvern::intField("count", v.count, -5, 4000000000L > LONG_MAX ? LONG_MAX : 4000000000L),
+      wyvern::floatField("gain", v.gain, -2.5f, 10.0f, 3),
+      wyvern::boolField("flag", v.flag),
+      wyvern::textField("name", v.name),
+  };
+  wyvern::ConfigTable table(fields, sizeof(fields) / sizeof(fields[0]));
+  for (uint8_t i = 0; i < table.count(); i++) {
+    const wyvern::ConfigField& f = table.at(i);
+    Tuned before = v;
+    wyvern::ConfigStatus st = wyvern::ConfigTable::set(f, s.c_str());
+    if (st != wyvern::ConfigStatus::Ok) {
+      CHECK(memcmp(&before, &v, sizeof(v)) == 0);
+      continue;
+    }
+    char buf[24];
+    CHECK(wyvern::ConfigTable::format(f, buf, sizeof(buf)));
+    switch (f.type) {
+      case wyvern::ConfigType::Int: {
+        long got = f.readInt(f.value);
+        CHECK(got >= f.range.i.lo && got <= f.range.i.hi);
+        long parsed;
+        CHECK(wyvern::parseLongArg(s.c_str(), LONG_MIN, LONG_MAX, &parsed) && parsed == got);
+        CHECK(wyvern::ConfigTable::set(f, buf) == wyvern::ConfigStatus::Ok && f.readInt(f.value) == got);
+        break;
+      }
+      case wyvern::ConfigType::Float:
+        CHECK(isfinite(v.gain) && v.gain >= -2.5f && v.gain <= 10.0f);
+        CHECK(wyvern::ConfigTable::set(f, buf) == wyvern::ConfigStatus::Ok);  // 三位小数的写法也在范围内
+        break;
+      case wyvern::ConfigType::Bool:
+        CHECK(strcmp(buf, v.flag ? "1" : "0") == 0);
+        break;
+      case wyvern::ConfigType::Text:
+        CHECK(s.size() < sizeof(v.name) && strcmp(v.name, s.c_str()) == 0 && strcmp(buf, s.c_str()) == 0);
+        break;
+    }
+  }
+  // 当作一行串口命令：按空格拆开交给 command()
+  std::vector<char> line(s.begin(), s.end());
+  line.push_back('\0');
+  char* argv[6];
+  int argc = 0;
+  for (char* p = strtok(line.data(), " "); p && argc < 6; p = strtok(nullptr, " ")) argv[argc++] = p;
+  NullOut out;
+  bool ok = table.command(argc, argv, out);
+  CHECK(!ok || (argc >= 1 && argc <= 3));
+  wyvern::JsonBuffer<256> j;
+  j.beginObject();
+  table.toJson(j);
+  j.end();
+  CHECK(j.ok());
+  JsonChecker c;
+  CHECK(c.document(j.c_str()));
+}
+
 }  // namespace
 
 extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
@@ -498,6 +577,7 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
   fuzzParseInts(s, sep, maxCount);
   fuzzArgs(s);
   fuzzDispatch(s);
+  fuzzConfig(s);
   fuzzLineReader<2>(data + 1, size - 1);
   fuzzLineReader<16>(data + 1, size - 1);
   fuzzSettings(data + 1, size - 1);

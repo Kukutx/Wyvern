@@ -779,6 +779,80 @@ void test_i2c_scan() {
   TEST_ASSERT_EQUAL(2, i2cScan(bus));
 }
 
+// 4×3 键盘：按下的键把所在列接到所在行；只有输出低电平的行能把列拉低
+namespace fake_keypad {
+const uint8_t kRows[] = {30, 31, 32, 33};
+const uint8_t kCols[] = {34, 35, 36};
+bool down[4][3];
+
+int read(uint8_t pin) {
+  const mock::State& s = mock::state();
+  for (uint8_t c = 0; c < 3; c++) {
+    if (pin != kCols[c]) continue;
+    for (uint8_t r = 0; r < 4; r++) {
+      if (down[r][c] && s.mode[kRows[r]] == OUTPUT && s.level[kRows[r]] == LOW) return LOW;
+    }
+    return s.mode[pin] == INPUT_PULLUP ? HIGH : LOW;  // 没开上拉时悬空，按读到低处理
+  }
+  return s.level[pin];
+}
+
+void install() {
+  memset(down, 0, sizeof(down));
+  mock::state().readHook = read;
+}
+}  // namespace fake_keypad
+
+void test_keypad_scan_and_keys() {
+  using namespace fake_keypad;
+  install();
+  Keypad<4, 3> kp(kRows, kCols, "123456789*0#", 10);
+  kp.begin();
+  for (uint8_t r : kRows) TEST_ASSERT_EQUAL(INPUT, mock::state().mode[r]);
+  for (uint8_t c : kCols) TEST_ASSERT_EQUAL(INPUT_PULLUP, mock::state().mode[c]);
+  TEST_ASSERT_FALSE(kp.update(millis()));
+  TEST_ASSERT_EQUAL(0, kp.getKey());
+
+  down[2][1] = true;  // '8'
+  TEST_ASSERT_FALSE(kp.update(millis()));
+  mock::advanceMs(10);
+  TEST_ASSERT_TRUE(kp.update(millis()));
+  for (uint8_t r : kRows) TEST_ASSERT_EQUAL(INPUT, mock::state().mode[r]);  // 扫完每行都回到高阻
+  TEST_ASSERT_TRUE(kp.isPressed('8'));
+  TEST_ASSERT_FALSE(kp.isPressed('5'));
+  TEST_ASSERT_EQUAL('8', kp.getKey());
+  TEST_ASSERT_EQUAL(0, kp.getKey());
+
+  // 同一列两个键一起按：两行轮流输出，互不干扰
+  down[2][1] = false;
+  down[0][0] = true;
+  down[3][0] = true;
+  kp.update(millis());
+  mock::advanceMs(10);
+  TEST_ASSERT_TRUE(kp.update(millis()));
+  TEST_ASSERT_EQUAL('1', kp.getKey());  // '8' 的松开事件被跳过
+  TEST_ASSERT_EQUAL('*', kp.getKey());
+  TEST_ASSERT_EQUAL(2, kp.logic().pressedCount());
+  TEST_ASSERT_EQUAL('#', kp.keyAt(3, 2));
+  TEST_ASSERT_EQUAL(0, kp.keyAt(4, 0));
+
+  // 不给 keymap：用事件取行列号
+  Keypad<4, 3> raw(kRows, kCols);
+  raw.begin();
+  raw.update(millis());
+  mock::advanceMs(10);
+  TEST_ASSERT_TRUE(raw.update(millis()));
+  KeyEvent e;
+  TEST_ASSERT_TRUE(raw.nextEvent(e));
+  TEST_ASSERT_EQUAL(0, e.row);
+  TEST_ASSERT_EQUAL(0, e.col);
+  TEST_ASSERT_TRUE(e.down);
+  TEST_ASSERT_EQUAL(0, raw.getKey());  // 剩下的 '*' 事件没有字符
+  TEST_ASSERT_FALSE(raw.isPressed('1'));
+  const Keypad<4, 3>& constRaw = raw;
+  TEST_ASSERT_EQUAL(2, constRaw.logic().pressedCount());
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_pwm_begin_and_write);
@@ -821,6 +895,7 @@ int main() {
   RUN_TEST(test_analog_defaults_and_millivolts);
   RUN_TEST(test_i2c_recover_bus);
   RUN_TEST(test_i2c_scan);
+  RUN_TEST(test_keypad_scan_and_keys);
   RUN_TEST(test_watchdog_begin_feed_and_platform_timeouts);
   RUN_TEST(test_watchdog_end_and_reset_reason);
 #if defined(MOCK_ESP32_CORE)

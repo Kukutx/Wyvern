@@ -49,7 +49,9 @@ jobs:
           python -m pytest -q tools/tests/test_native_test.py
           ruff check tools/native_test.py tools/tests/test_native_test.py
       - name: 32 位编译支持（g++ -m32）
-        run: sudo apt-get install -y -q --no-install-recommends g++-multilib
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends g++-multilib
       - name: 发现并运行
         run: |
           status=0

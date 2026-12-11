@@ -32,6 +32,7 @@
 
 - [wyvern_analog.h](#wyvern_analogh)：读数换算毫伏 → 各平台 ADC 满量程、参考电压，readMilliVolts
 - [wyvern_button.h](#wyvern_buttonh)：ButtonLogic 单击 / 双击 / 长按 / 连发 → Button
+- [wyvern_keypad.h](#wyvern_keypadh)：KeyMatrixLogic 矩阵键盘消抖、按键事件 → Keypad 逐行扫描
 - [wyvern_quadrature.h](#wyvern_quadratureh)：QuadratureDecoder 正交解码 → RotaryEncoder（中断或轮询）
 - [wyvern_stepper.h](#wyvern_stepperh)：StepPlanner 梯形加减速步进规划 → Stepper（step/dir、四线）
 - [wyvern_settings.h](#wyvern_settingsh)：设置记录编解码（版本号、CRC32） → Settings 掉电保存（EEPROM / NVS）
@@ -482,7 +483,7 @@ config.toJson(json);                  // 在当前 JSON 对象里写 "period":25
 - `const ConfigField* find(const char* name) const`
 - `ConfigStatus set(const char* name, const char* text) const`：按名字设置；解析失败、越界、文字太长时不改动，返回原因
 - `static ConfigStatus set(const ConfigField& f, const char* text)`
-- `static size_t format(const ConfigField& f, char* out, size_t cap)`：当前值写成文字（set() 能原样读回）；cap 不够时返回 0
+- `static bool format(const ConfigField& f, char* out, size_t cap)`：当前值写成文字（set() 能原样读回），以 0 结尾；cap 不够时返回 false。不返回长度：文本字段可以是空串，长度 0 和“放不下”分不开
 - `void toJson(JsonWriter& j) const`：在 JSON 当前对象里逐个写 "名字":值（布尔写 true/false）
 - `template <class Out> void print(Out& out) const`：每个参数打印一行 “名字 = 值”；Out 只要有 print(const char*)
 - `template <class Out> bool command(int argc, char** argv, Out& out) const`：串口命令：“set <名字> <值>” 修改并打印新值，“get” 打印全部，“get <名字>” 打印一个。argv[0] 是命令名本身（set / get 以外的名字也行，按参数个数区分）。处理了返回 true，用法不对返回 false
@@ -759,6 +760,56 @@ void loop() {
 - `explicit Button(uint8_t pin, bool activeLow = true, bool pullup = true, uint16_t debounceMs = 20, uint16_t doubleClickMs = 0, uint16_t longPressMs = 800, uint16_t repeatMs = 0)`：activeLow：按下时为低电平（按键接 GND，最常见）；pullup：用芯片内部上拉，外面不用接电阻
 - `void begin()`
 - `Event update(uint32_t now)`
+
+## wyvern_keypad.h
+
+矩阵键盘：4×4、3×4 薄膜键盘或自己焊的按键矩阵。逐行扫描、消抖，按下和松开都排进事件队列，不会漏键。
+
+```cpp
+const uint8_t kRows[] = {9, 8, 7, 6};
+const uint8_t kCols[] = {5, 4, 3};
+wyvern::Keypad<4, 3> keypad(kRows, kCols, "123456789*0#");  // 键位按行排列
+
+void setup() { keypad.begin(); }
+void loop() {
+  keypad.update(millis());
+  while (char k = keypad.getKey()) Serial.println(k);  // 只取按下
+}
+```
+
+- 扫描时只有当前一行输出低电平，其余行是高阻输入，列用内部上拉；同一列同时按两个键也不会让两个输出脚短路。- 消抖按整帧做：整个矩阵连续 debounceMs 没有变化才确认，适合手按的键盘；内存只要每行 4 个字节。- 没有二极管的矩阵同时按下“成矩形”的三个键时，第四个角会被误读为按下（鬼键），这是电路决定的；需要组合键就给每个键串二极管。- KeyMatrixLogic 只做消抖和事件，不碰引脚，可在电脑上测试，也能接 74HC165、I2C 扩展芯片读来的矩阵。
+
+### `struct KeyEvent`
+
+- `uint8_t row`
+- `uint8_t col`
+- `bool down`：true 按下，false 松开
+
+### `template <uint8_t Rows, uint8_t Cols> class KeyMatrixLogic`
+
+- `explicit KeyMatrixLogic(uint16_t debounceMs = 10)`
+- `void setDebounce(uint16_t ms)`
+- `bool update(const uint16_t* rows, uint32_t now)`：喂入一整帧扫描结果：rows[r] 的第 c 位为 1 表示 (r, c) 按下（超出列数的位忽略）。这次确认了新的按键变化时返回 true，事件已经排进队列
+- `bool isPressed(uint8_t row, uint8_t col) const`：消抖后的状态
+- `uint8_t pressedCount() const`
+- `bool nextEvent(KeyEvent& e)`：按发生顺序取事件；没有时返回 false
+- `uint8_t pending() const`
+- `uint8_t takeDropped()`：队列满时丢掉的事件数（读后清零）
+- `void clear()`：忘掉所有状态和事件（比如从睡眠醒来后）
+- `static constexpr uint8_t rows()`
+- `static constexpr uint8_t cols()`
+
+### `template <uint8_t Rows, uint8_t Cols> class Keypad`（需要 Arduino）
+
+- `Keypad(const uint8_t (&rowPins)[Rows], const uint8_t (&colPins)[Cols], const char* keymap = nullptr, uint16_t debounceMs = 10)`：keymap：Rows×Cols 个字符，按行排列；不需要字符时传 nullptr，用 nextEvent() 取行列号
+- `void begin()`
+- `bool update(uint32_t now)`：扫描一遍矩阵（每次 loop 调用）；确认了新的按键变化时返回 true
+- `char getKey()`：下一个按下的键对应的字符（松开事件跳过）；没有时返回 0。构造时没给 keymap 也返回 0
+- `bool nextEvent(KeyEvent& e)`
+- `char keyAt(uint8_t row, uint8_t col) const`
+- `bool isPressed(char key) const`：这个字符对应的键现在是否按着（需要 keymap）
+- `KeyMatrixLogic<Rows, Cols>& logic()`
+- `const KeyMatrixLogic<Rows, Cols>& logic() const`
 
 ## wyvern_quadrature.h
 

@@ -12,6 +12,7 @@
 - `wyvern_log.h`：`Logger` 分级日志、`RateLimiter` 限频。
 - `wyvern_cli.h`：`CommandLine` 串口命令表、`parseLongArg` / `parseFloatArg`。
 - `wyvern_scheduler.h`：`Scheduler` 多个周期任务。
+- `wyvern_keypad.h`：`KeyMatrixLogic` 矩阵键盘消抖和按键事件，`Keypad` 逐行扫描（非扫描行保持高阻），`getKey()` 按键位表取字符。
 - `wyvern_config.h`：`ConfigTable` 可调参数表，整数、小数、开关、文本四种字段，写入前检查格式和范围，失败不改原值；`command()` 直接当串口 `get` / `set` 命令的处理函数，`toJson()` 整表导出。
 - `wyvern_settings.h`：`crc32`、设置记录编解码，`Settings` 掉电保存（ESP32 用 NVS；AVR、ESP8266、STM32、RP2040 用 EEPROM 库）。
 - `wyvern_json.h`：`JsonWriter` / `JsonBuffer` 在定长缓冲区里拼 JSON（接受 Arduino `String`），`formatFixed` 不用 printf 格式化小数。
@@ -26,7 +27,7 @@
 - `PwmOut`、`ServoOut` 支持 Arduino mbed 核心（Pico、Nano RP2040 Connect、Nano 33 BLE、Portenta）：每个引脚单独设频率。
 - `HcSr04::end()`：解除中断、释放中断槽位；`HcSr04::setTemperature()` 按气温校正声速（0°C 时不校正会多读约 3.5%）。
 - `LineReader::line()` 增加可写版本，可直接交给 `CommandLine::dispatch` 就地拆分。
-- 示例 `KnobDimmer`、`StepperCommands`、`NtcThermometer`、`PersistentConfig`、`JsonTelemetry`、`DoorMonitor`、`I2cScanner`。
+- 示例 `KnobDimmer`、`StepperCommands`、`NtcThermometer`、`PersistentConfig`、`JsonTelemetry`、`DoorMonitor`、`I2cScanner`、`KeypadCode`。
 - `API.md`：从头文件注释生成的接口文档。
 - 本机单测加 `-Wdouble-promotion`：ESP32、Cortex-M4F 的 FPU 只有单精度，float 被隐式提升成 double 会走软件浮点。
 - CI 的单测在 6 种模拟平台上都开 ASan/UBSan、用 clang 再编一遍，并加一轮 `-m32`（32 位 long，和 ESP32、ARM、RP2040 一致）；`tools/native_test.py` 新增 `--all-envs`、`--flag`，并把 `platformio.ini` 里的 `-W` 警告选项一起带上，`-Wdouble-promotion` 从此在 `-Werror` 下生效。
