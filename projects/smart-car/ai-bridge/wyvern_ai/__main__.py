@@ -170,7 +170,7 @@ def main(argv: list[str] | None = None) -> None:
     settings = Settings(
         car=args.car, token=args.token, provider=args.provider, model=args.model,
         base_url=args.base_url, effort=args.effort, calibration=defaults.calibration,
-        api_key=defaults.api_key, camera=args.camera,
+        api_key=defaults.api_key, camera=args.camera, camera_token=defaults.camera_token,
     )
     needs_model = args.cmd in ("chat", "web", "say")
     rt = build(settings, with_provider=needs_model, on_event=_print_event if args.cmd != "web" else None)

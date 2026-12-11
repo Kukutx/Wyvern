@@ -41,6 +41,29 @@ jobs:
       - name: 编译仿真固件
         run: pio run -e esp32dev-sim
 
+  camera:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: projects/smart-car/camera
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.platformio
+          key: pio-cam-${{ runner.os }}-${{ hashFiles('projects/smart-car/camera/platformio.ini') }}
+      - run: pip install platformio
+      - name: 编译摄像头固件（ESP32-CAM）
+        run: pio run -e esp32cam
+      - name: 编译摄像头固件（带 secrets.h）
+        run: |
+          cp WyvernCam/secrets.example.h WyvernCam/secrets.h
+          pio run -e esp32cam
+          rm WyvernCam/secrets.h
+
   ai-bridge:
     runs-on: ubuntu-latest
     defaults:
@@ -58,4 +81,6 @@ jobs:
       - name: 单元测试
         run: pytest -q
       - name: 命令行可用（模拟器）
-        run: wyvern-ai status --car sim
+        run: |
+          wyvern-ai status --car sim
+          wyvern-ai look --car sim --out /tmp/look.png
