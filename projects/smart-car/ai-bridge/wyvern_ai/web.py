@@ -1,195 +1,361 @@
-"""AI 网关的网页界面：打字或说话下指令，带急停按钮。只用标准库。
+"""AI 网关的网页界面和接口：打字或说话下指令，实时显示执行步骤，带急停。只用标准库。
 
-默认只监听 127.0.0.1：语音输入依赖浏览器的安全上下文，localhost 满足，局域网 IP 的 http 页面不满足。
-用 --host 0.0.0.0 可以让手机访问（只能打字）。
+页面是 wyvern_ai/static/gateway.html，由 projects/smart-car/web/build.py 从 web/src/gateway/ 生成。
+
+接口：
+    GET  /             页面
+    GET  /api/info     模型、小车、模拟器墙体等静态信息
+    GET  /api/status   小车状态 + 本轮已执行的步骤（busy=true 时页面据此实时显示进度）
+    POST /api/chat     {"text": "..."} → {"reply", "steps", "actions"}
+    POST /api/stop     急停（不需要口令，任何能访问到网关的人都可以停车）
+    POST /api/reset    清空对话记忆
+
+安全：
+- 默认只监听 127.0.0.1。语音输入依赖浏览器的安全上下文，localhost 满足，局域网 IP 的 http 页面不满足。
+- 监听非回环地址（如 --host 0.0.0.0 让手机访问）时必须带口令：环境变量 WYVERN_WEB_TOKEN，
+  没设置就自动生成，并在终端打印带口令的链接。页面从链接的 #token= 读入，之后放在 X-Token 请求头里。
+- 校验 Host 头（防 DNS 重绑定）；POST 必须是 application/json 且 Origin 与 Host 一致（防跨站请求），
+  跨站网页的 JSON 请求会先发预检，这里不应答 OPTIONS，浏览器就不会把请求发出来。
 """
 
 from __future__ import annotations
 
+import base64
+import hashlib
+import hmac
+import ipaddress
 import json
+import os
+import re
+import secrets
+import socket
+import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from importlib import resources
+from urllib.parse import urlsplit
 
-from .car import CarError
+from . import __version__
+from .car import CarError, SimCar
 from .runtime import Runtime, describe_event
 
-PAGE = r"""<!DOCTYPE html>
-<html lang="zh-CN">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Wyvern AI 网关</title>
-<style>
-  :root { --bg:#111418; --panel:#1b2027; --fg:#e8eaed; --dim:#8a919a; --accent:#3fb6a8; --warn:#e5534b; }
-  * { box-sizing:border-box; }
-  body { margin:0; background:var(--bg); color:var(--fg); font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;
-    display:flex; flex-direction:column; height:100vh; }
-  header { display:flex; justify-content:space-between; align-items:center; padding:12px 16px; gap:12px; }
-  header small { color:var(--dim); }
-  #log { flex:1; overflow-y:auto; padding:8px 16px; display:flex; flex-direction:column; gap:8px; }
-  .msg { max-width:80%; padding:8px 12px; border-radius:10px; line-height:1.5; white-space:pre-wrap; }
-  .me { align-self:flex-end; background:#24434a; }
-  .ai { align-self:flex-start; background:var(--panel); }
-  .act { align-self:flex-start; color:var(--dim); font-size:13px; padding:0 4px; }
-  footer { padding:12px 16px 20px; display:flex; gap:8px; flex-wrap:wrap; }
-  #text { flex:1; min-width:200px; padding:12px; border-radius:10px; border:1px solid #2a313a; background:var(--panel); color:var(--fg); font-size:16px; }
-  button, select { padding:12px 14px; border-radius:10px; border:1px solid #2a313a; background:var(--panel); color:var(--fg); font-size:15px; }
-  #stop { background:var(--warn); border:0; color:#fff; font-weight:600; }
-  #mic.on { border-color:var(--accent); color:var(--accent); }
-  #status { font-size:13px; color:var(--dim); }
-</style>
-</head>
-<body>
-<header>
-  <div><b>Wyvern AI 网关</b> <small id="info"></small></div>
-  <div id="status">--</div>
-</header>
-<div id="log"></div>
-<footer>
-  <input id="text" placeholder="例如：前进 50 厘米然后右转 90 度" autocomplete="off">
-  <select id="lang" title="语音识别语言"><option value="zh-CN">中文</option><option value="en-US">English</option><option value="it-IT">Italiano</option></select>
-  <button id="mic" title="按一下开始说话">🎤</button>
-  <button id="send">发送</button>
-  <button id="reset" title="清空对话记忆">新对话</button>
-  <button id="stop">急停</button>
-</footer>
-<script>
-(() => {
-  const $ = id => document.getElementById(id);
-  const log = $('log');
-  let busy = false;
+MAX_BODY = 16 * 1024
+MAX_TEXT = 500
 
-  function add(cls, text) {
-    const d = document.createElement('div');
-    d.className = 'msg ' + cls; d.textContent = text;
-    log.appendChild(d); log.scrollTop = log.scrollHeight;
-  }
-
-  async function send() {
-    const text = $('text').value.trim();
-    if (!text || busy) return;
-    $('text').value = ''; add('me', text);
-    busy = true; $('send').textContent = '执行中…';
-    try {
-      const r = await fetch('api/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text }) });
-      const data = await r.json();
-      (data.actions || []).forEach(a => add('act', '· ' + a));
-      add('ai', data.reply || data.error || '（无回复）');
-    } catch (e) { add('ai', '网关连接失败：' + e); }
-    busy = false; $('send').textContent = '发送';
-  }
-
-  $('send').onclick = send;
-  $('text').addEventListener('keydown', e => { if (e.key === 'Enter') send(); });
-  $('stop').onclick = () => fetch('api/stop', { method: 'POST' }).then(() => add('act', '· 已急停'));
-  $('reset').onclick = () => fetch('api/reset', { method: 'POST' }).then(() => { log.innerHTML = ''; });
-
-  // 语音输入：Chrome / Edge 的 Web Speech API，需要 localhost 或 https
-  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (!SR || !window.isSecureContext) { $('mic').disabled = true; $('mic').title = '当前浏览器或地址不支持语音输入'; }
-  $('mic').onclick = () => {
-    const rec = new SR(); rec.lang = $('lang').value; rec.interimResults = false;
-    $('mic').classList.add('on');
-    rec.onresult = e => { $('text').value = e.results[0][0].transcript; send(); };
-    rec.onend = () => $('mic').classList.remove('on');
-    rec.start();
-  };
-
-  async function poll() {
-    try {
-      const s = await (await fetch('api/status')).json();
-      $('info').textContent = s.provider + ' · ' + s.model + ' · ' + s.car;
-      if (s.error) { $('status').textContent = s.error; }
-      else {
-        const c = s.status; const d = c.distance_cm == null ? '--' : c.distance_cm + ' cm';
-        $('status').textContent = '前方 ' + d + (c.blocked ? ' · 被拦截' : '') + (c.moving ? ' · 行驶中' : '') +
-          (s.pose ? ' · 位置 (' + s.pose.x + ', ' + s.pose.y + ') 朝向 ' + s.pose.heading + '°' : '');
-      }
-    } catch (e) { $('status').textContent = '网关未响应'; }
-    setTimeout(poll, 500);
-  }
-  poll();
-})();
-</script>
-</body>
-</html>
-"""
+FALLBACK_PAGE = (
+    "<!DOCTYPE html><meta charset=utf-8><title>Wyvern AI</title>"
+    "<p>页面文件 wyvern_ai/static/gateway.html 不存在。请运行 python projects/smart-car/web/build.py 生成。</p>"
+)
 
 
-def make_handler(rt: Runtime):
+def load_page() -> str:
+    try:
+        return resources.files(__package__).joinpath("static/gateway.html").read_text(encoding="utf-8")
+    except (FileNotFoundError, ModuleNotFoundError, OSError):
+        return FALLBACK_PAGE
+
+
+def content_security_policy(page: str) -> str:
+    """只允许页面自带的内联脚本和样式（按内容哈希），其他来源一律禁止。"""
+
+    def hashes(tag: str) -> str:
+        found = re.findall(rf"<{tag}>(.*?)</{tag}>", page, flags=re.S)
+        if not found:
+            return "'none'"
+        return " ".join(
+            "'sha256-" + base64.b64encode(hashlib.sha256(s.encode("utf-8")).digest()).decode() + "'" for s in found
+        )
+
+    return (
+        "default-src 'none'; "
+        f"script-src {hashes('script')}; style-src {hashes('style')}; "
+        "img-src data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+    )
+
+
+def is_loopback(host: str) -> bool:
+    if host in ("localhost", ""):
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
+def host_allowed(hostname: str, extra: frozenset[str]) -> bool:
+    """Host 头里的主机名必须是 IP、localhost、.local（mDNS）或显式允许的名字。
+
+    DNS 重绑定攻击时浏览器发的是攻击者的域名，这里会拒绝。
+    """
+    if not hostname:
+        return False
+    hostname = hostname.lower().rstrip(".")
+    if hostname == "localhost" or hostname.endswith((".localhost", ".local")) or hostname in extra:
+        return True
+    try:
+        ipaddress.ip_address(hostname)
+        return True
+    except ValueError:
+        return False
+
+
+def step_dict(e) -> dict:
+    """工具调用 → 页面用的结构化步骤（页面按界面语言自己写文案）。"""
+    return {"name": e.name, "args": e.args, "result": e.result}
+
+
+def make_handler(rt: Runtime, token: str = "", extra_hosts: frozenset[str] = frozenset()):
     chat_lock = threading.Lock()
+    page = load_page()
+    page_bytes = page.encode("utf-8")
+    csp = content_security_policy(page)
 
     class Handler(BaseHTTPRequestHandler):
+        server_version = "wyvern-ai"
+        sys_version = ""
+
         def log_message(self, fmt, *args):  # 安静一点，只在出错时打印
             pass
 
-        def _json(self, code: int, data: dict) -> None:
-            body = json.dumps(data, ensure_ascii=False).encode("utf-8")
+        # ---------- 响应 ----------
+        def _send(self, code: int, body: bytes, ctype: str, extra: dict | None = None) -> None:
             self.send_response(code)
-            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Referrer-Policy", "no-referrer")
+            for k, v in (extra or {}).items():
+                self.send_header(k, v)
             self.end_headers()
-            self.wfile.write(body)
+            if self.command != "HEAD":
+                self.wfile.write(body)
+
+        def _json(self, code: int, data: dict) -> None:
+            self._send(code, json.dumps(data, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
+
+        def _error(self, code: int, err: str, msg: str) -> None:
+            self._json(code, {"ok": False, "code": err, "error": msg})
+
+        # ---------- 校验 ----------
+        def _path(self) -> str:
+            return urlsplit(self.path).path
+
+        def _host_ok(self) -> bool:
+            host = self.headers.get("Host", "")
+            try:
+                hostname = urlsplit("//" + host).hostname or ""
+            except ValueError:
+                return False
+            return host_allowed(hostname, extra_hosts)
+
+        def _origin_ok(self) -> bool:
+            origin = self.headers.get("Origin")
+            if origin is None:
+                return True   # 非浏览器客户端（curl、脚本）不带 Origin
+            try:
+                o = urlsplit(origin)
+            except ValueError:
+                return False
+            return bool(o.netloc) and o.netloc.lower() == self.headers.get("Host", "").lower()
+
+        def _token_ok(self) -> bool:
+            if not token:
+                return True
+            return hmac.compare_digest(self.headers.get("X-Token", "").encode(), token.encode())
+
+        def _guard(self, *, need_token: bool = True) -> bool:
+            if not self._host_ok():
+                self._error(403, "bad_host", "Host 不在允许范围内")
+                return False
+            if need_token and not self._token_ok():
+                self._error(401, "unauthorized", "需要访问口令（X-Token）")
+                return False
+            return True
+
+        def _read_json(self) -> dict | None:
+            """读取 JSON 请求体；出错时已经回了错误响应，返回 None。"""
+            ctype = self.headers.get("Content-Type", "").split(";")[0].strip().lower()
+            if ctype != "application/json":
+                self._error(415, "bad_type", "请求体必须是 application/json")
+                return None
+            raw_len = self.headers.get("Content-Length")
+            try:
+                length = int(raw_len) if raw_len is not None else -1
+            except ValueError:
+                length = -1
+            if length < 0:
+                self._error(400, "bad_length", "缺少或非法的 Content-Length")
+                return None
+            if length > MAX_BODY:
+                self._error(413, "too_large", f"请求体超过 {MAX_BODY} 字节")
+                return None
+            try:
+                data = json.loads(self.rfile.read(length) or b"{}")
+            except (json.JSONDecodeError, UnicodeDecodeError):
+                self._error(400, "bad_json", "请求体不是合法 JSON")
+                return None
+            if not isinstance(data, dict):
+                self._error(400, "bad_json", "请求体必须是 JSON 对象")
+                return None
+            return data
+
+        # ---------- GET ----------
+        def do_HEAD(self):
+            self.do_GET()
 
         def do_GET(self):
-            if self.path in ("/", "/index.html"):
-                body = PAGE.encode("utf-8")
-                self.send_response(200)
-                self.send_header("Content-Type", "text/html; charset=utf-8")
-                self.send_header("Content-Length", str(len(body)))
-                self.end_headers()
-                self.wfile.write(body)
-            elif self.path == "/api/status":
-                s = rt.settings
-                info = {"provider": s.provider, "model": getattr(rt.provider, "model", ""), "car": s.car}
-                try:
-                    info["status"] = rt.car.status().to_dict()
-                except CarError as e:
-                    info["error"] = str(e)
-                if rt.is_sim:
-                    info["pose"] = rt.car.pose()
-                self._json(200, info)
+            path = self._path()
+            if path in ("/", "/index.html"):
+                if not self._guard(need_token=False):
+                    return
+                self._send(200, page_bytes, "text/html; charset=utf-8", {"Content-Security-Policy": csp})
+                return
+            if not self._guard():
+                return
+            if path == "/api/status":
+                self._json(200, self._status())
+            elif path == "/api/info":
+                self._json(200, self._info())
             else:
-                self._json(404, {"error": "not found"})
+                self._error(404, "not_found", "not found")
 
+        def _status(self) -> dict:
+            s = rt.settings
+            busy = chat_lock.locked()
+            info: dict = {
+                "provider": s.provider,
+                "model": getattr(rt.provider, "model", ""),
+                "car": s.car,
+                "busy": busy,
+                # 只在执行中返回本轮步骤；空闲时页面用 /api/chat 的最终结果
+                "steps": [step_dict(e) for e in list(rt.toolbox.events)] if busy else [],
+            }
+            try:
+                info["status"] = rt.car.status().to_dict()
+            except CarError as e:
+                info["error"] = str(e)
+            if rt.is_sim:
+                info["pose"] = rt.car.pose()
+            return info
+
+        def _info(self) -> dict:
+            s = rt.settings
+            out: dict = {
+                "provider": s.provider,
+                "model": getattr(rt.provider, "model", ""),
+                "car": s.car,
+                "sim": rt.is_sim,
+                "version": __version__,
+                "token_required": bool(token),
+                "max_text": MAX_TEXT,
+            }
+            if isinstance(rt.car, SimCar):
+                out["walls"] = [list(w) for w in rt.car.walls]
+                out["obstacle_cm"] = rt.car.obstacle_cm
+            return out
+
+        # ---------- POST ----------
         def do_POST(self):
-            if self.path == "/api/stop":
+            path = self._path()
+            if path == "/api/stop":
+                # 停车永远放行：不要口令、不要求 JSON。只检查 Host，挡住 DNS 重绑定。
+                if not self._guard(need_token=False):
+                    return
                 try:
                     st = rt.motion.emergency_stop()
                     self._json(200, {"ok": True, "status": st.to_dict()})
                 except CarError as e:
-                    self._json(502, {"ok": False, "error": str(e)})
-            elif self.path == "/api/reset":
-                rt.provider.reset()
-                self._json(200, {"ok": True})
-            elif self.path == "/api/chat":
-                length = int(self.headers.get("Content-Length", 0))
-                try:
-                    text = json.loads(self.rfile.read(length) or b"{}").get("text", "").strip()
-                except json.JSONDecodeError:
-                    text = ""
-                if not text:
-                    self._json(400, {"error": "空指令"})
+                    self._error(502, "car", str(e))
+                return
+            if not self._guard():
+                return
+            if not self._origin_ok():
+                self._error(403, "bad_origin", "跨站请求被拒绝")
+                return
+            if path == "/api/reset":
+                if self._read_json() is None:
                     return
                 if not chat_lock.acquire(blocking=False):
-                    self._json(409, {"error": "上一条指令还在执行"})
+                    self._error(409, "busy", "上一条指令还在执行")
                     return
                 try:
-                    reply = rt.provider.chat(text)
-                    actions = [describe_event(e) for e in rt.toolbox.events]
-                    self._json(200, {"reply": reply, "actions": actions})
+                    rt.provider.reset()
                 finally:
                     chat_lock.release()
+                self._json(200, {"ok": True})
+            elif path == "/api/chat":
+                self._chat()
             else:
-                self._json(404, {"error": "not found"})
+                self._error(404, "not_found", "not found")
+
+        def _chat(self) -> None:
+            data = self._read_json()
+            if data is None:
+                return
+            text = data.get("text", "")
+            text = text.strip() if isinstance(text, str) else ""
+            if not text:
+                self._error(400, "empty", "空指令")
+                return
+            if len(text) > MAX_TEXT:
+                self._error(400, "too_long", f"指令超过 {MAX_TEXT} 字")
+                return
+            if not chat_lock.acquire(blocking=False):
+                self._error(409, "busy", "上一条指令还在执行")
+                return
+            try:
+                try:
+                    reply = rt.provider.chat(text)
+                except Exception as e:  # noqa: BLE001 — 模型、网络、SDK 的任何异常都要先停车
+                    print(f"[web] 模型调用失败：{type(e).__name__}: {e}", file=sys.stderr)
+                    try:
+                        rt.motion.emergency_stop()
+                    except CarError:
+                        pass
+                    self._error(500, "model", f"模型调用失败（{type(e).__name__}），小车已停下")
+                    return
+                events = list(rt.toolbox.events)
+                self._json(200, {
+                    "reply": reply,
+                    "steps": [step_dict(e) for e in events],
+                    "actions": [describe_event(e) for e in events],
+                })
+            finally:
+                chat_lock.release()
+
+        def do_OPTIONS(self):
+            # 不支持跨站预检：浏览器收到非 2xx 就不会发出真正的请求
+            self._error(405, "no_cors", "不支持跨站请求")
 
     return Handler
 
 
-def serve(rt: Runtime, host: str = "127.0.0.1", port: int = 8765) -> None:
-    server = ThreadingHTTPServer((host, port), make_handler(rt))
-    shown = "localhost" if host in ("127.0.0.1", "0.0.0.0") else host
-    print(f"AI 网关已启动：http://{shown}:{port}  （Ctrl+C 退出）")
+def _lan_ip() -> str | None:
+    """本机局域网 IP（UDP connect 不会真的发包）。"""
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("192.0.2.1", 9))
+            return s.getsockname()[0]
+    except OSError:
+        return None
+
+
+def serve(rt: Runtime, host: str = "127.0.0.1", port: int = 8765, token: str | None = None) -> None:
+    token = token if token is not None else os.environ.get("WYVERN_WEB_TOKEN", "")
+    if not token and not is_loopback(host):
+        token = secrets.token_urlsafe(18)
+    extra = frozenset(h.strip().lower() for h in os.environ.get("WYVERN_WEB_HOSTS", "").split(",") if h.strip())
+    if host not in ("0.0.0.0", "::", "") and not is_loopback(host):
+        extra |= {host.lower()}
+    server = ThreadingHTTPServer((host, port), make_handler(rt, token, extra))
+    frag = f"#token={token}" if token else ""
+    print(f"AI 网关已启动：http://localhost:{port}/{frag}  （Ctrl+C 退出）")
+    if not is_loopback(host):
+        lan = host if host not in ("0.0.0.0", "::", "") else _lan_ip()
+        if lan:
+            print(f"手机或其他电脑：http://{lan}:{port}/{frag}")
+        print("链接里带访问口令，只发给自己的设备。")
     try:
         server.serve_forever()
     except KeyboardInterrupt:

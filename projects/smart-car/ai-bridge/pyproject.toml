@@ -22,5 +22,9 @@ wyvern-ai = "wyvern_ai.__main__:main"
 [tool.setuptools.packages.find]
 include = ["wyvern_ai*"]
 
+[tool.setuptools.package-data]
+# 网页由 projects/smart-car/web/build.py 生成
+wyvern_ai = ["static/*.html"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]

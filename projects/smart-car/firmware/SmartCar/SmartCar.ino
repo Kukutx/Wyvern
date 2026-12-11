@@ -82,7 +82,13 @@ String statusJson() {
 }
 
 // ---------- HTTP ----------
-void handleRoot() { http.send_P(200, "text/html; charset=utf-8", INDEX_HTML); }
+// 页面以 gzip 形式存在闪存里（web_page.h 由 web/build.py 生成），浏览器收到后自己解压，
+// 传输量约为原文的三分之一。no-cache：浏览器每次都重新取，刷固件后不会看到旧页面。
+void handleRoot() {
+  http.sendHeader("Content-Encoding", "gzip");
+  http.sendHeader("Cache-Control", "no-cache");
+  http.send_P(200, "text/html; charset=utf-8", (const char*)INDEX_HTML_GZ, INDEX_HTML_GZ_LEN);
+}
 
 void handleDrive() {
   if (!parseCommand(http.arg("c").c_str(), FAILSAFE_MS)) {

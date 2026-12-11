@@ -1,0 +1,159 @@
+/* 小车遥控页。竖屏：上状态、中控件、下速度和停车；横屏：控件在两侧，状态和按钮在中间。 */
+html, body { overflow: hidden; overscroll-behavior: none; }
+body { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+
+#app {
+  height: 100vh; height: 100dvh;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto auto auto minmax(0, 1fr) auto;
+  grid-template-areas: "top" "banner" "tele" "pad" "ctl";
+  gap: 10px;
+  padding: max(8px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
+}
+
+/* 顶栏 */
+.top { grid-area: top; display: flex; align-items: center; gap: 6px; min-width: 0; }
+.brand { display: flex; align-items: center; gap: 10px; margin-right: auto; min-width: 0; }
+.brand h1 { margin: 0; font-size: 16px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.logo { width: 28px; height: 28px; flex: none; }
+.logo rect { fill: var(--accent); }
+.logo path { fill: none; stroke: var(--accent-fg); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+
+/* 断线、需要口令等提示条 */
+.banner {
+  grid-area: banner; display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 14px;
+  border-radius: var(--radius-sm); background: color-mix(in oklab, var(--danger) 16%, var(--surface));
+  border: 1px solid color-mix(in oklab, var(--danger) 45%, transparent); font-size: 14px;
+}
+.banner span { flex: 1; }
+.banner .btn { min-height: 36px; padding: 0 12px; flex: none; }
+
+/* 遥测 */
+.tele { grid-area: tele; display: flex; gap: 10px; position: relative; }
+.tile { flex: 1; min-width: 0; padding: 10px 12px; transition: border-color .2s, background-color .2s; }
+.big { display: flex; align-items: baseline; gap: 4px; margin: 2px 0 6px; }
+.big b { font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.1; }
+.big small { color: var(--dim); font-size: 13px; }
+.gauge { position: relative; height: 6px; border-radius: 3px; background: var(--surface-2); overflow: hidden; }
+.gauge i { position: absolute; inset: 0 auto 0 0; width: 0; border-radius: 3px; background: var(--ok); transition: width .2s linear, background-color .2s; }
+.gauge s { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--danger); opacity: .7; }
+.tile[data-zone=warn] .gauge i { background: var(--warn); }
+.tile[data-zone=bad] .gauge i { background: var(--danger); }
+.tile[data-zone=none] .gauge i { width: 0 !important; }
+.tile.alert { border-color: var(--danger); background: color-mix(in oklab, var(--danger) 14%, var(--surface)); }
+.tile.alert b { color: var(--danger); }
+.tile[data-zone=warn] b { color: var(--warn); }
+
+.wheels { display: flex; align-items: center; gap: 10px; height: 46px; margin-top: 4px; }
+.wbar { position: relative; width: 10px; height: 100%; border-radius: 5px; background: var(--surface-2); overflow: hidden; }
+.wbar::after { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 1px; background: var(--line); }
+.wbar i { position: absolute; left: 0; right: 0; bottom: 50%; height: 0; background: var(--accent); transition: height .12s linear; }
+.wbar i.rev { top: 50%; bottom: auto; background: var(--warn); }
+.wvals { flex: 1; display: flex; justify-content: space-around; font-variant-numeric: tabular-nums; font-size: 18px; }
+#batTile[data-zone=warn] b { color: var(--warn); }
+#batTile[data-zone=bad] b { color: var(--danger); }
+.tag {
+  position: absolute; left: 50%; bottom: -14px; transform: translateX(-50%); z-index: 2;
+  padding: 2px 10px; border-radius: 999px; background: var(--accent); color: var(--accent-fg); font-size: 12px; font-weight: 600;
+}
+
+/* 控件区：每个摇杆自己是一个尺寸容器，按可用空间缩放 */
+.pad { grid-area: pad; display: flex; align-items: stretch; justify-content: center; gap: 14px; min-height: 0; }
+.stick { position: relative; flex: 1; min-width: 0; min-height: 0; display: grid; place-items: center; container-type: size; touch-action: none; }
+.stick .base {
+  position: relative; display: grid; place-items: center;
+  background: radial-gradient(circle at 50% 50%, var(--surface) 0 34%, var(--surface-2) 72%);
+  border: 2px solid var(--line); box-shadow: inset 0 2px 16px rgba(0, 0, 0, .18);
+  transition: border-color .2s, box-shadow .2s;
+}
+.stick.round .base { width: min(92cqw, 92cqh, 360px); aspect-ratio: 1; border-radius: 50%; }
+.stick.round .base::before, .stick.round .base::after { content: ""; position: absolute; background: var(--line); }
+.stick.round .base::before { width: 1px; top: 12%; bottom: 12%; }
+.stick.round .base::after { height: 1px; left: 12%; right: 12%; }
+.stick.vtrack .base { width: min(104px, 80cqw); height: min(92cqh, 380px); border-radius: 999px; }
+.stick.htrack .base { height: min(104px, 80cqh); width: min(92cqw, 380px); border-radius: 999px; }
+.stick.vtrack .base::before { content: ""; position: absolute; left: 20%; right: 20%; top: 50%; height: 1px; background: var(--line); }
+.stick.htrack .base::before { content: ""; position: absolute; top: 20%; bottom: 20%; left: 50%; width: 1px; background: var(--line); }
+.knob {
+  position: relative; z-index: 1; display: block; border-radius: 50%; pointer-events: none;
+  background: radial-gradient(circle at 35% 30%, color-mix(in oklab, var(--accent) 55%, #fff), var(--accent) 60%);
+  box-shadow: 0 6px 16px rgba(0, 0, 0, .35), 0 0 0 6px var(--accent-soft);
+  transition: transform .18s var(--ease);
+}
+.stick.round .knob { width: 36%; aspect-ratio: 1; }
+.stick.vtrack .knob, .stick.htrack .knob { width: min(88px, 68cqw, 68cqh); aspect-ratio: 1; }
+.stick.active .knob { transition: none; }
+.stick.active .base { border-color: var(--accent); box-shadow: inset 0 2px 16px rgba(0, 0, 0, .18), 0 0 0 4px var(--accent-soft); }
+.stick .cap { position: absolute; top: 4px; left: 50%; transform: translateX(-50%); color: var(--dim); font-weight: 700; font-size: 12px; pointer-events: none; }
+/* 浮动摇杆：底座跟随按下的位置 */
+.stick.floating .base { position: absolute; left: var(--fx, 50%); top: var(--fy, 50%); transform: translate(-50%, -50%); }
+.stick.floating:not(.active) .base { opacity: .55; }
+.stick.vtrack { flex: 0 1 34%; }
+
+/* 方向键 */
+.dpad {
+  align-self: center; display: grid; grid-template: repeat(3, minmax(0, 1fr)) / repeat(3, minmax(0, 1fr)); gap: 10px;
+  width: min(100%, 330px, 46vh); aspect-ratio: 1; touch-action: none;
+}
+.dpad button {
+  display: grid; place-items: center; min-width: 0; min-height: 0; padding: 0;
+  border: 1px solid var(--line); border-radius: 22px;
+  background: linear-gradient(180deg, var(--surface), var(--surface-2)); color: var(--fg); touch-action: none;
+  box-shadow: 0 2px 0 var(--line), 0 6px 14px rgba(0, 0, 0, .12);
+  transition: background-color .1s, transform .1s, box-shadow .1s;
+}
+.dpad button svg { width: 40%; height: 40%; }
+.dpad button[data-dir=up] { grid-area: 1 / 2; }
+.dpad button[data-dir=left] { grid-area: 2 / 1; }
+.dpad button[data-dir=left] svg { transform: rotate(-90deg); }
+.dpad button[data-dir=right] { grid-area: 2 / 3; }
+.dpad button[data-dir=right] svg { transform: rotate(90deg); }
+.dpad button[data-dir=down] { grid-area: 3 / 2; }
+.dpad button[data-dir=down] svg { transform: rotate(180deg); }
+.dpad button.on { background: var(--accent); color: var(--accent-fg); border-color: transparent; transform: translateY(2px); box-shadow: 0 0 0 4px var(--accent-soft); }
+
+/* 底部：速度、避障、停车 */
+.ctl { grid-area: ctl; display: grid; gap: 10px; }
+.speed-head { display: flex; align-items: center; gap: 10px; }
+.speed-head .seg { flex: 1; max-width: 260px; margin-left: auto; }
+.speed-head .seg button { min-height: 32px; }
+#speedVal { min-width: 3.2em; text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
+.actions { display: flex; align-items: center; gap: 12px; }
+.avoid { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; cursor: pointer; }
+.avoid small { display: block; color: var(--dim); font-size: 12px; line-height: 1.3; }
+.avoid.off small { color: var(--warn); }
+.stop { flex: 0 0 40%; min-height: 56px; font-size: 17px; border-radius: var(--radius); box-shadow: 0 6px 18px color-mix(in oklab, var(--danger) 35%, transparent); }
+.stop svg { width: 22px; height: 22px; }
+.kbdhint { display: none; margin: 0; color: var(--dim); font-size: 12px; text-align: center; }
+@media (hover: hover) and (pointer: fine) { .kbdhint { display: block; } }
+.token-row { display: flex; gap: 8px; }
+.token-row input { flex: 1; min-width: 0; }
+
+/* 横屏（手机横握）：控件分在两侧，状态和按钮在中间 */
+@media (orientation: landscape) and (max-height: 600px) {
+  #app {
+    grid-template-columns: minmax(0, 1fr) minmax(250px, 36%);
+    grid-template-rows: auto auto auto minmax(0, 1fr);
+    grid-template-areas: "top top" "banner banner" "pad tele" "pad ctl";
+    gap: 8px 14px;
+  }
+  .ctl { align-self: end; }
+  .tele { align-self: start; }
+  .big b { font-size: 22px; }
+  .stop { min-height: 50px; }
+  .kbdhint { display: none !important; }
+  #app[data-layout=split], #app[data-layout=tank] {
+    grid-template-columns: minmax(0, 1fr) minmax(240px, 34%) minmax(0, 1fr);
+    grid-template-areas: "top top top" "banner banner banner" "s1 tele s2" "s1 ctl s2";
+  }
+  #app[data-layout=split] .pad, #app[data-layout=tank] .pad { display: contents; }
+  .slot1 { grid-area: s1; }
+  .slot2 { grid-area: s2; }
+}
+/* 竖屏的双手模式：左边窄的油门条，右边宽的方向条 */
+@media not ((orientation: landscape) and (max-height: 600px)) {
+  #app[data-layout=split] .stick.htrack { flex: 1 1 60%; }
+  .slot1 { order: 1; }
+  .slot2 { order: 2; }
+}
