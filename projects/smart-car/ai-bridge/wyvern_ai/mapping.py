@@ -27,6 +27,20 @@ OCC_T = 0.6
 FREE_T = -0.6
 BEAM_DEG = 10.0       # HC-SR04 的有效波束约 15°，取窄一点，宁可少记空地
 
+# 扫描和地图比对（位置校正）。只在把握大的时候校正：读数够多、比对得分高、比不校正明显好
+MATCH_DEG = 10        # 朝向最多校正 ±10°
+MATCH_CM = 20.0       # 位置最多校正 ±20cm
+MATCH_SIGMA_CM = 7.5  # 读数终点离地图上的障碍多远还算“对上了”
+MATCH_JOIN_CM = 40.0  # 比对时把相距这么近的障碍点连成面
+MATCH_KNOWN_CM = 30.0 # 读数终点这么远以内地图上有障碍，才拿来比对；测到新东西的读数不算
+MATCH_MIN_HITS = 8    # 参与比对的读数至少这么多
+MATCH_MIN_OCC = 12    # 地图上至少有这么多障碍格，才有东西可比
+MATCH_MIN_SCORE = 0.6
+MATCH_MIN_GAIN = 0.15
+MATCH_PRIOR = 0.08    # 得分相近时偏向小的校正
+
+Ray = tuple[float, float, float, float | None]   # (x, y, 绝对朝向°, 距离或 None)
+
 Point = tuple[float, float]
 
 
@@ -122,6 +136,101 @@ class OccupancyGrid:
             self.integrate_ray(x, y, h + angle, dist, max_range)
             n += 1
         return n
+
+    def likelihood(self, sigma_cm: float = MATCH_SIGMA_CM) -> list[float] | None:
+        """每格离最近障碍的“贴合度”：障碍上为 1，按高斯随距离衰减，3σ 以外为 0。障碍太少时返回 None。"""
+        n = self.n
+        occ = [k for k, v in enumerate(self.lo) if v > OCC_T]
+        if len(occ) < MATCH_MIN_OCC:
+            return None
+        # 超声波一圈读数在墙上只留下稀疏的点（10° 一个，2 米外相隔 35cm）。相距不远的障碍点之间按连续的面补上，
+        # 否则新读数落在两个旧点之间会被当成“没对上”，比对就会被拉向旧点
+        gap = max(1, round(MATCH_JOIN_CM / self.res))
+        occ_set = set(occ)
+        joined = set(occ)
+        for k in occ:
+            i, j = k % n, k // n
+            for di in range(gap + 1):
+                for dj in range(-gap, gap + 1):
+                    if (di == 0 and dj <= 0) or di * di + dj * dj > gap * gap:
+                        continue
+                    ii, jj = i + di, j + dj
+                    if 0 <= ii < n and 0 <= jj < n and jj * n + ii in occ_set:
+                        joined.update(jj2 * n + ii2 for ii2, jj2 in _bresenham(i, j, ii, jj))
+        occ = list(joined)
+        r = max(1, math.ceil(3 * sigma_cm / self.res))
+        disk = [(di, dj, math.exp(-((di * di + dj * dj) * self.res * self.res) / (2 * sigma_cm * sigma_cm)))
+                for di in range(-r, r + 1) for dj in range(-r, r + 1) if di * di + dj * dj <= r * r]
+        field = [0.0] * (n * n)
+        for k in occ:
+            i, j = k % n, k // n
+            for di, dj, w in disk:
+                ii, jj = i + di, j + dj
+                if 0 <= ii < n and 0 <= jj < n:
+                    kk = jj * n + ii
+                    if w > field[kk]:
+                        field[kk] = w
+        return field
+
+    def match(self, rays: Iterable[Ray], pivot: Point, max_range: float,
+              max_deg: int = MATCH_DEG, max_cm: float = MATCH_CM) -> dict | None:
+        """把一组新读数和地图比对，找出让它们最贴合已知障碍的校正：绕 pivot（车的位置）顺时针转 dh，再平移 (dx, dy)。
+
+        穷举 ±max_deg（1° 一步）和 ±max_cm（一格一步）。没把握时返回 None，不校正。"""
+        n, res = self.n, self.res
+        r = max(1, round(MATCH_KNOWN_CM / res))
+        near = [(di, dj) for di in range(-r, r + 1) for dj in range(-r, r + 1) if di * di + dj * dj <= r * r]
+
+        def known(x: float, y: float) -> bool:
+            c = self.cell(x, y)
+            if c is None:
+                return False
+            i, j = c
+            return any(0 <= i + di < n and 0 <= j + dj < n and self.lo[(j + dj) * n + i + di] > OCC_T
+                       for di, dj in near)
+
+        ends = [e for e in (ray_end(x, y, h, d) for x, y, h, d in rays if d is not None and d < max_range)
+                if known(*e)]
+        if len(ends) < MATCH_MIN_HITS:
+            return None
+        field = self.likelihood()
+        if field is None:
+            return None
+        px, py = pivot
+        steps = int(max_cm // res)
+
+        def cells(dh: int) -> list[tuple[int, int]]:
+            c, s = math.cos(math.radians(dh)), math.sin(math.radians(dh))
+            out = []
+            for x, y in ends:
+                rx, ry = x - px, y - py
+                out.append((math.floor((px + rx * c + ry * s) / res) + self.half,
+                            math.floor((py + ry * c - rx * s) / res) + self.half))
+            return out
+
+        def score(cs: list[tuple[int, int]], di: int, dj: int) -> float:
+            total = 0.0
+            for i, j in cs:
+                ii, jj = i + di, j + dj
+                if 0 <= ii < n and 0 <= jj < n:
+                    total += field[jj * n + ii]
+            return total / len(cs)
+
+        base = score(cells(0), 0, 0)
+        best, best_raw, best_fix = base, base, (0, 0, 0)
+        for dh in range(-max_deg, max_deg + 1):
+            cs = cells(dh)
+            for di in range(-steps, steps + 1):
+                for dj in range(-steps, steps + 1):
+                    raw = score(cs, di, dj)
+                    adj = raw - MATCH_PRIOR * (abs(dh) / max_deg + math.hypot(di, dj) / max(steps, 1))
+                    if adj > best:
+                        best, best_raw, best_fix = adj, raw, (di, dj, dh)
+        if best_fix == (0, 0, 0) or best_raw < MATCH_MIN_SCORE or best_raw - base < MATCH_MIN_GAIN:
+            return None
+        di, dj, dh = best_fix
+        return {"dx": di * res, "dy": dj * res, "dh": float(dh), "score": round(best_raw, 2),
+                "before": round(base, 2), "hits": len(ends)}
 
     def clear_disk(self, x: float, y: float, r: float) -> None:
         """车身占过的地方肯定是空的。"""

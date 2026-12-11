@@ -72,6 +72,7 @@ class SimCar:
     world: World | None = None
     max_cm_per_s: float = 50.0     # 占空比 MAX_DUTY、直行时的线速度
     max_deg_per_s: float = 200.0   # 占空比 MAX_DUTY、原地转时的角速度
+    turn_slip: float = 0.0         # 转向时轮子打滑的比例：真实转角少这么多，码盘和推算都察觉不到（测位置校正用）
     features: dict = field(default_factory=lambda: {
         "ultrasonic": True, "encoders": True, "battery": True, "servo": True, "line": True, "ws": False})
     limits: dict = field(default_factory=lambda: dict(CarInfo.DEFAULT_LIMITS))
@@ -205,7 +206,7 @@ class SimCar:
             lp, rp = left / MAX_DUTY, right / MAX_DUTY
             v = (lp + rp) / 2 * self.max_cm_per_s
             w = (lp - rp) / 2 * self.max_deg_per_s
-            self.heading = (self.heading + w * dt) % 360
+            self.heading = (self.heading + w * (1 - self.turn_slip) * dt) % 360
             self.x += v * dt * math.sin(math.radians(self.heading))
             self.y += v * dt * math.cos(math.radians(self.heading))
             # 里程计（相对上次复位）
