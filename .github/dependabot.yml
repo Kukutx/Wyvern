@@ -7,8 +7,9 @@
 #   （要在仓库设置里打开 Dependabot security updates）。
 # - 目录用通配符，新项目加了 pyproject.toml / package.json 自动纳入，不用改这里。
 #
-# Dependabot 不支持 PlatformIO（platformio.ini）和 ESP-IDF 组件（idf_component.yml）：
-# 开发板平台全仓库固定同一确切版本，升级时手动改 templates/boards.json 和各项目，并跑一遍 CI。
+# Dependabot 不支持 PlatformIO（platformio.ini）和 ESP-IDF 组件（idf_component.yml）。
+# PlatformIO 的新版本由 pio-updates 工作流每周检查并开 issue 提醒；开发板平台全仓库固定同一确切版本，
+# 升级时手动改 templates/boards.json 和各项目，并跑一遍 CI。
 version: 2
 updates:
   - package-ecosystem: github-actions

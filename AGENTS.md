@@ -27,7 +27,8 @@
 
 - 固件按 C++11 写（AVR 和 ESP32 Arduino 2.x 默认 gnu++11），native 单测和模糊测试用 gnu++17。依赖 Arduino 的头文件把纯逻辑放在 `#ifdef ARDUINO` 之外，才能在电脑上测。
 - 计时一律用 `now - last >= period` 比较；不要存绝对截止时间再用有符号差值判断，`millis()` 49.7 天回绕后会出错。按差值计时的锁要在 `loop()` 里每轮调用 `tick()`。
-- 开发板平台在全仓库固定同一个确切版本，升级时 `templates/boards.json` 和各项目一起改；Dependabot 不管 PlatformIO。
+- 开发板平台在全仓库固定同一个确切版本，升级时 `templates/boards.json` 和各项目一起改。Dependabot 不管 PlatformIO，新版本由 `pio-updates` 工作流（`tools/pio_updates.py`）每周开 issue 提醒。
+- 仓库设置（分支规则集、密钥扫描、Dependabot 开关等）以 `tools/repo_settings.py` 为准：要改设置就改这个脚本，再用 `--apply` 应用，不要只在网页上改。
 - 口令、WiFi 密码只放 `secrets.h`（已被 `.gitignore` 排除），仓库里只有 `secrets.example.h`。测试里的假口令所在行加 `gitleaks:allow`。
 - 唯一真源：smart-car 固件里的常量和纯逻辑与 `ai-bridge/wyvern_ai/firmware_logic.py` 由 `test_firmware_parity.py` 对照，改一边要同步另一边；ai-bridge 的参数校验只在 `wyvern_ai/validate.py`；`firmware/SmartCar/ota.h` 和 `camera/WyvernCam/ota.h` 必须完全相同（CI 用 `cmp` 检查）。
 - 文档、注释、提交信息用中文；根 README 有中、英、意三个版本，改一个要同步另外两个。写法平实，先写结论。

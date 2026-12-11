@@ -63,7 +63,7 @@ flowchart LR
 | 13 | 程序循环或被滥用，短时间耗光模型额度 | 费用损失 | 对模型的请求按令牌桶限速；每轮工具调用上限；请求超时 | 限速内的持续使用照常计费 |
 | 14 | 畸形输入：超长指令、`nan`、带多余字符、超大响应 | 固件未定义行为、网关崩溃 | 固件严格解析并有模糊测试（libFuzzer + ASan/UBSan）；网关对小车响应限大小、校验字段类型，出错按通信失败处理并停车；性质测试覆盖任意输入 | 无已知问题 |
 | 15 | 公开仓库：有人提交含密钥的文件，或密钥被写进代码 | 凭据泄露 | `secrets.h`、`sdkconfig` 不进仓库（.gitignore + pre-commit）；CI 用 gitleaks 扫描 | 本地没装 pre-commit 时只能靠 CI 事后发现 |
-| 16 | 供应链：依赖包或 GitHub Actions 被篡改 | CI 或用户电脑上执行恶意代码 | Actions 固定到提交 SHA；工作流权限只读、不保留凭据；Dependabot 更新（新版本发布满 7 天才升级，躲开发布后很快被撤回的投毒版本）；PR 上做依赖审查，pip-audit 和 CodeQL 扫描；OpenSSF Scorecard 每周评分；gitleaks 下载后校验 SHA256 | Python 依赖用范围约束而不是锁定版本；PlatformIO 平台锁在 espressif32 9.0.0，Dependabot 不管它，升级要手动改版本并看 CI |
+| 16 | 供应链：依赖包或 GitHub Actions 被篡改 | CI 或用户电脑上执行恶意代码 | Actions 固定到提交 SHA；工作流权限只读、不保留凭据；Dependabot 更新（新版本发布满 7 天才升级，躲开发布后很快被撤回的投毒版本）；PR 上做依赖审查，pip-audit 和 CodeQL 扫描；OpenSSF Scorecard 每周评分；gitleaks 下载后校验 SHA256 | Python 依赖用范围约束而不是锁定版本；PlatformIO 平台锁在 espressif32 9.0.0，Dependabot 不管它：pio-updates 工作流每周查新版本并开 issue 提醒，升级要手动改版本并看 CI |
 | 17 | 同一网络的人猜 OTA 口令，刷入自己的固件 | 完全控制车或摄像头（包括家里画面） | 默认关闭，设了 `OTA_PASSWORD`（至少 8 位）才开；挑战应答不传口令（核心 3.3.1 起 PBKDF2-HMAC-SHA256 1 万轮）；连续错 5 次关端口，1 分钟起每次翻倍，最长 1 小时 | 固件没有签名：口令泄露就能刷任意固件 |
 | 18 | 能嗅探 WiFi 的人录下一次 OTA 握手 | 离线猜出口令 | PBKDF2 让每次猜测变慢；文档要求 16 位以上随机口令 | 弱口令仍可能被猜中 |
 | 19 | 反复发送错误口令，让每次 PBKDF2 计算卡住主循环 | 车在行驶中失去响应 | 车在动或有未过期的指令时 OTA 端口是关的，停稳 3 秒后才打开；错多了关端口；即便卡住，控制周期看门狗也会刹车 | 车停着时仍可以让小车网页短暂无响应 |
