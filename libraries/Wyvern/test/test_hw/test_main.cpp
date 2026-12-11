@@ -309,6 +309,40 @@ void test_servo() {
 #endif
 }
 
+// ---------- Relay ----------
+namespace fake_relay {
+int levelWhenOutput = -1;
+void onMode(uint8_t pin, uint8_t mode) {
+  if (pin == 12 && mode == OUTPUT) levelWhenOutput = mock::state().level[12];
+}
+}  // namespace fake_relay
+
+void test_relay_active_low_and_high() {
+  mock::state().level[12] = LOW;
+  mock::state().modeHook = fake_relay::onMode;
+  Relay low(12, true);  // 低电平触发
+  low.begin();
+  mock::state().modeHook = nullptr;
+  TEST_ASSERT_EQUAL(OUTPUT, mock::state().mode[12]);
+  TEST_ASSERT_EQUAL(HIGH, mock::state().level[12]);  // 关 = 高电平
+#if !defined(MOCK_ESP32_CORE)
+  TEST_ASSERT_EQUAL(HIGH, fake_relay::levelWhenOutput);  // 切成输出的瞬间已经是“关”
+#endif
+  TEST_ASSERT_FALSE(low.isOn());
+  low.set(true);
+  TEST_ASSERT_EQUAL(LOW, mock::state().level[12]);
+  TEST_ASSERT_TRUE(low.isOn());
+
+  Relay high(13);
+  high.begin();
+  TEST_ASSERT_EQUAL(LOW, mock::state().level[13]);
+  high.set(true);
+  TEST_ASSERT_EQUAL(HIGH, mock::state().level[13]);
+  high.set(false);
+  TEST_ASSERT_EQUAL(LOW, mock::state().level[13]);
+  TEST_ASSERT_EQUAL(13, high.pin());
+}
+
 // ---------- Button ----------
 void test_button_active_low_with_pullup() {
   Button b(4, true, true, 10);
@@ -901,6 +935,7 @@ int main() {
   RUN_TEST(test_pulse_counter_with_debounce);
   RUN_TEST(test_pulse_counter_rising_only_and_slots);
   RUN_TEST(test_servo);
+  RUN_TEST(test_relay_active_low_and_high);
   RUN_TEST(test_button_active_low_with_pullup);
   RUN_TEST(test_button_active_high_without_pullup);
   RUN_TEST(test_rotary_encoder_interrupts);

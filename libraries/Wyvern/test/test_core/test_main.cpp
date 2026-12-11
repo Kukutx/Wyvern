@@ -1,4 +1,5 @@
 // 纯逻辑：numeric / timing / filter / pid / text / battery / queue / state / events / analog
+#include <math.h>
 #include <unity.h>
 
 #include <wyvern_analog.h>
@@ -8,6 +9,7 @@
 #include <wyvern_numeric.h>
 #include <wyvern_pid.h>
 #include <wyvern_queue.h>
+#include <wyvern_relay.h>
 #include <wyvern_state.h>
 #include <wyvern_text.h>
 #include <wyvern_timing.h>
@@ -535,11 +537,123 @@ void test_running_stats() {
   TEST_ASSERT_FLOAT_WITHIN(0.01f, 0.5f, big.stddev());
 }
 
+// ---------- interpolate ----------
+void test_interpolate() {
+  static const CurvePoint curve[] = {{0.0f, 0.0f}, {10.0f, 100.0f}, {20.0f, 150.0f}, {20.0f, 300.0f}, {30.0f, 300.0f}};
+  TEST_ASSERT_EQUAL_FLOAT(0.0f, interpolate(curve, -5.0f));  // 左端以外取端点
+  TEST_ASSERT_EQUAL_FLOAT(50.0f, interpolate(curve, 5.0f));
+  TEST_ASSERT_EQUAL_FLOAT(125.0f, interpolate(curve, 15.0f));
+  TEST_ASSERT_EQUAL_FLOAT(150.0f, interpolate(curve, 20.0f));  // 正好在台阶上：取前一点
+  TEST_ASSERT_EQUAL_FLOAT(300.0f, interpolate(curve, 20.5f));
+  TEST_ASSERT_EQUAL_FLOAT(300.0f, interpolate(curve, 99.0f));  // 右端以外
+  TEST_ASSERT_TRUE(isnan(interpolate(curve, NAN)));
+  TEST_ASSERT_EQUAL_FLOAT(0.0f, interpolate(curve, 0, 3.0f));        // 空表
+  TEST_ASSERT_EQUAL_FLOAT(100.0f, interpolate(curve + 1, 1, 3.0f));  // 只有一点：都取它
+  // y 随 x 下降的曲线，比如夏普红外测距：电压越高距离越近
+  static const CurvePoint ir[] = {{0.4f, 80.0f}, {1.0f, 25.0f}, {2.0f, 12.0f}, {3.0f, 7.0f}};
+  TEST_ASSERT_FLOAT_WITHIN(0.001f, 18.5f, interpolate(ir, 1.5f));
+  TEST_ASSERT_FLOAT_WITHIN(0.001f, 52.5f, interpolate(ir, 0.7f));
+}
+
+// ---------- SwitchGuard ----------
+void test_switch_guard_min_on_off() {
+  SwitchGuard g(1000, 5000);
+  TEST_ASSERT_TRUE(g.update(true, 100));   // 刚启动可以立刻开
+  TEST_ASSERT_TRUE(g.update(false, 500));  // 不满最短开启：继续开
+  TEST_ASSERT_EQUAL_UINT32(600, g.waitMs(500));
+  TEST_ASSERT_FALSE(g.update(false, 1100));  // 满 1 秒才关
+  TEST_ASSERT_FALSE(g.update(true, 6000));   // 才关了 4.9 秒
+  TEST_ASSERT_EQUAL_UINT32(100, g.waitMs(6000));
+  TEST_ASSERT_TRUE(g.update(true, 6100));
+  TEST_ASSERT_EQUAL_UINT32(400, g.stateMs(6500));
+  TEST_ASSERT_TRUE(g.update(true, 600000));  // 没有上限：一直开
+  TEST_ASSERT_EQUAL_UINT32(0, g.waitMs(600000));
+  TEST_ASSERT_EQUAL_UINT32(0, g.trips());
+  TEST_ASSERT_FALSE(g.tripped());
+}
+
+void test_switch_guard_max_on_and_rest() {
+  SwitchGuard g(0, 1000, 8000, 60000);
+  TEST_ASSERT_TRUE(g.update(true, 0));
+  TEST_ASSERT_TRUE(g.update(true, 7999));
+  TEST_ASSERT_FALSE(g.update(true, 8000));  // 开满 8 秒：不管还想不想开都关
+  TEST_ASSERT_TRUE(g.tripped());
+  TEST_ASSERT_EQUAL_UINT32(1, g.trips());
+  TEST_ASSERT_FALSE(g.update(true, 8000 + 59999));  // 休息 1 分钟（比最短关闭长）
+  TEST_ASSERT_EQUAL_UINT32(1, g.waitMs(8000 + 59999));
+  TEST_ASSERT_TRUE(g.update(true, 8000 + 60000));
+  TEST_ASSERT_FALSE(g.tripped());             // 再次打开时清除
+  TEST_ASSERT_FALSE(g.update(false, 70000));  // 正常关闭不算触发
+  TEST_ASSERT_EQUAL_UINT32(1, g.trips());
+  TEST_ASSERT_FALSE(g.update(true, 70999));  // 正常关闭后只等最短关闭
+  TEST_ASSERT_TRUE(g.update(true, 71000));
+
+  SwitchGuard shortRest(0, 5000, 1000, 100);  // 休息时间比最短关闭短：按最短关闭
+  shortRest.update(true, 0);
+  shortRest.update(true, 1000);
+  TEST_ASSERT_FALSE(shortRest.update(true, 4999));
+  TEST_ASSERT_TRUE(shortRest.update(true, 6000));
+
+  SwitchGuard both(10000, 0, 3000);  // 最长开启比最短开启优先
+  both.update(true, 0);
+  TEST_ASSERT_FALSE(both.update(false, 3000));
+}
+
+void test_switch_guard_force_off_reset_and_wrap() {
+  SwitchGuard g(5000, 2000);
+  g.update(true, 0);
+  g.forceOff(100);  // 不受最短开启限制
+  TEST_ASSERT_FALSE(g.isOn());
+  TEST_ASSERT_FALSE(g.tripped());
+  g.forceOff(1000);                         // 已经关着：不重新计时
+  TEST_ASSERT_FALSE(g.update(true, 2099));  // 之后照常遵守最短关闭
+  TEST_ASSERT_TRUE(g.update(true, 2100));
+  g.reset();
+  TEST_ASSERT_FALSE(g.isOn());
+  TEST_ASSERT_TRUE(g.update(true, 5));  // 回到刚启动：可以立刻开
+
+  SwitchGuard boot(0, 3000);  // 上电后也要先等的负载：setup() 里先 holdOff
+  boot.holdOff(10);
+  TEST_ASSERT_FALSE(boot.update(true, 3009));
+  TEST_ASSERT_TRUE(boot.update(true, 3010));
+  boot.holdOff(4000);  // 开着时：立刻关并重新计
+  TEST_ASSERT_FALSE(boot.isOn());
+  boot.holdOff(6000);  // 关着时：从 6000 重新计（比如缺水期间每轮调用）
+  TEST_ASSERT_FALSE(boot.update(true, 8999));
+  TEST_ASSERT_TRUE(boot.update(true, 9000));
+
+  SwitchGuard resting(0, 1000, 500, 60000);  // 正在休息、剩余更长：holdOff 不缩短休息
+  resting.update(true, 0);
+  resting.update(true, 500);
+  TEST_ASSERT_TRUE(resting.tripped());
+  resting.holdOff(1000);
+  TEST_ASSERT_TRUE(resting.tripped());
+  TEST_ASSERT_FALSE(resting.update(true, 60499));
+  TEST_ASSERT_TRUE(resting.update(true, 60500));
+
+  // millis() 回绕：跨过 0 的时间差照样算对
+  SwitchGuard w(1000, 1000);
+  const uint32_t t = 0xFFFFFF00u;
+  TEST_ASSERT_TRUE(w.update(true, t));
+  TEST_ASSERT_TRUE(w.update(false, t + 500u));
+  TEST_ASSERT_FALSE(w.update(false, t + 1000u));
+  // 满足最短关闭后锁存：之后时间差再回绕到很小，也不会当成“刚关”
+  TEST_ASSERT_FALSE(w.update(false, t + 2000u));
+  TEST_ASSERT_TRUE(w.update(true, t + 1001u));
+
+  SwitchGuard tune(0, 0);  // 运行中改参数
+  tune.setLimits(0, 0, 500);
+  tune.update(true, 0);
+  TEST_ASSERT_FALSE(tune.update(true, 500));
+  TEST_ASSERT_TRUE(tune.update(true, 501));  // 休息时间为 0：马上可以再开
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_clamp_sign_abs);
   RUN_TEST(test_deadzone_rescales);
   RUN_TEST(test_ramp_and_map);
+  RUN_TEST(test_interpolate);
   RUN_TEST(test_every_fixed_cadence);
   RUN_TEST(test_every_survives_millis_wrap);
   RUN_TEST(test_lease);
@@ -548,6 +662,9 @@ int main() {
   RUN_TEST(test_ema);
   RUN_TEST(test_median);
   RUN_TEST(test_hysteresis);
+  RUN_TEST(test_switch_guard_min_on_off);
+  RUN_TEST(test_switch_guard_max_on_and_rest);
+  RUN_TEST(test_switch_guard_force_off_reset_and_wrap);
   RUN_TEST(test_pid_basic_and_limits);
   RUN_TEST(test_pid_integral_antiwindup);
   RUN_TEST(test_pid_derivative_on_measurement);

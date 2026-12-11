@@ -29,7 +29,7 @@ Arduino IDE 靠这一行找到本库，所以即使只用其中一部分，也�
 
 | 头文件 | 内容 | 依赖 Arduino |
 | --- | --- | --- |
-| `wyvern_numeric.h` | `clamp`、`applyDeadzone`、`rampToward`、`mapRange`（结果限幅、不会除以 0） | 否 |
+| `wyvern_numeric.h` | `clamp`、`applyDeadzone`、`rampToward`、`mapRange`（结果限幅、不会除以 0）、`interpolate` 折线查表（传感器曲线、电池放电曲线） | 否 |
 | `wyvern_timing.h` | `Every` 周期任务、`Lease` 指令有效期、`Debouncer` 消抖、`Blinker` 闪灯图案 | 否 |
 | `wyvern_filter.h` | `Ema` 滑动平均、`MedianFilter` 中值滤波、`Hysteresis` 迟滞比较、`RunningStats` 平均 / 最值 / 标准差（不存样本） | 否 |
 | `wyvern_pid.h` | `Pid`：微分作用在测量值上，积分限幅防饱和 | 否 |
@@ -54,6 +54,7 @@ Arduino IDE 靠这一行找到本库，所以即使只用其中一部分，也�
 | `wyvern_quadrature.h` | `QuadratureDecoder` 查表正交解码（抖动不计数）；`RotaryEncoder` 旋钮 / 电机编码器，中断或轮询 | 逻辑部分否 |
 | `wyvern_stepper.h` | `StepPlanner` 梯形加减速、正好停在目标；`Stepper` 接 step/dir 驱动板或四线单极电机 | 逻辑部分否 |
 | `wyvern_settings.h` | 设置记录编解码（魔数、版本号、CRC32）；`Settings` 掉电保存到 NVS（ESP32）或 EEPROM，内容没变不写 | 逻辑部分否 |
+| `wyvern_relay.h` | `SwitchGuard` 开关量负载保护：最短开 / 关时间、最长连续开启（传感器失灵时的兜底）、急停；`Relay` 继电器输出，高 / 低电平触发都行，初始化时不误吸合 | 逻辑部分否 |
 | `wyvern_pwm.h` | `PwmOut`：各平台统一的 PWM，可设频率和分辨率 | 是 |
 | `wyvern_hbridge.h` | `HBridgeMotor`：TB6612 / L298N（PWM + 方向）和 DRV8833 / L9110S（双 PWM） | 是 |
 | `wyvern_hcsr04.h` | `HcSr04`：中断方式非阻塞测距，引脚不支持中断时退回 `pulseIn` | 是 |
@@ -79,7 +80,7 @@ Arduino IDE 靠这一行找到本库，所以即使只用其中一部分，也�
 - `NonBlockingBlink`：不用 `delay()` 的闪灯和按键消抖
 - `SerialCommands`：串口文本指令
 - `UltrasonicRanger`：非阻塞超声波 + 中值滤波
-- `HysteresisSwitch`：模拟量阈值开关（浇花、温控）
+- `HysteresisSwitch`：模拟量阈值开关（浇花、温控），带水泵保护（最短开关时间、最长连续开启）
 - `DiffDriveRobot`：两轮差速小车骨架，带断联停车和避障
 - `KnobDimmer`：旋钮调光，单击 / 双击 / 长按，多任务调度和日志
 - `StepperCommands`：串口命令控制步进电机（28BYJ-48 + ULN2003，或 A4988 / DRV8825）

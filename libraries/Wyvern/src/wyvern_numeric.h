@@ -1,8 +1,9 @@
 #pragma once
-// 整数与浮点的小工具：限幅、死区、斜坡、区间映射。
+// 整数与浮点的小工具：限幅、死区、斜坡、区间映射、查表插值。
 // 不依赖 Arduino，可在电脑上单测；只用 C++11，AVR 也能编译。
 // 注意：AVR 的 Arduino.h 把 abs/min/max/constrain/round 定义成宏，这里的函数都避开这些名字。
 
+#include <stddef.h>
 #include <stdint.h>
 
 namespace wyvern {
@@ -62,6 +63,35 @@ inline float mapRangef(float v, float inLo, float inHi, float outLo, float outHi
   float lo = outLo < outHi ? outLo : outHi;
   float hi = outLo < outHi ? outHi : outLo;
   return clamp(r, lo, hi);
+}
+
+// 折线上的一点（interpolate 查表用）
+struct CurvePoint {
+  float x;
+  float y;
+};
+
+// 按折线查表：points 按 x 从小到大排列，x 落在两点之间时线性插值，超出两端取端点的 y；x 是 NaN 时返回 NaN。
+// 用于把非线性的读数换算成物理量：夏普红外测距、电池放电曲线、厂家给的热敏电阻分度表等。
+// x 相同的相邻两点表示台阶，x 正好落在台阶上时取前一点的 y。
+inline float interpolate(const CurvePoint* points, size_t count, float x) {
+  if (x != x) return x;  // NaN
+  if (count == 0) return 0.0f;
+  if (x <= points[0].x) return points[0].y;
+  for (size_t i = 1; i < count; ++i) {
+    const CurvePoint& b = points[i];
+    if (x <= b.x) {
+      const CurvePoint& a = points[i - 1];  // 走到这里说明 x > a.x，所以 b.x > a.x，不会除以 0
+      float t = (x - a.x) / (b.x - a.x);
+      return a.y + t * (b.y - a.y);
+    }
+  }
+  return points[count - 1].y;
+}
+
+template <size_t N>
+inline float interpolate(const CurvePoint (&points)[N], float x) {
+  return interpolate(points, N, x);
 }
 
 }  // namespace wyvern

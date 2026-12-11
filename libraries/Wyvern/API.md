@@ -8,7 +8,7 @@
 
 **纯逻辑（不依赖 Arduino，可在电脑上测试）**
 
-- [wyvern_numeric.h](#wyvern_numerich)：clamp、死区、斜坡、区间映射
+- [wyvern_numeric.h](#wyvern_numerich)：clamp、死区、斜坡、区间映射、interpolate 折线查表
 - [wyvern_timing.h](#wyvern_timingh)：Every 周期任务、Lease 指令有效期、Debouncer 消抖、Blinker 闪灯
 - [wyvern_filter.h](#wyvern_filterh)：Ema 滑动平均、MedianFilter 中值滤波、Hysteresis 迟滞比较、RunningStats 统计
 - [wyvern_pid.h](#wyvern_pidh)：Pid 控制器
@@ -36,6 +36,7 @@
 - [wyvern_quadrature.h](#wyvern_quadratureh)：QuadratureDecoder 正交解码 → RotaryEncoder（中断或轮询）
 - [wyvern_stepper.h](#wyvern_stepperh)：StepPlanner 梯形加减速步进规划 → Stepper（step/dir、四线）
 - [wyvern_settings.h](#wyvern_settingsh)：设置记录编解码（版本号、CRC32） → Settings 掉电保存（EEPROM / NVS）
+- [wyvern_relay.h](#wyvern_relayh)：SwitchGuard 最短开关时间、最长连续开启 → Relay 继电器输出（高 / 低电平触发）
 
 **硬件（需要 Arduino 框架）**
 
@@ -53,7 +54,7 @@
 
 ## wyvern_numeric.h
 
-整数与浮点的小工具：限幅、死区、斜坡、区间映射。不依赖 Arduino，可在电脑上单测；只用 C++11，AVR 也能编译。注意：AVR 的 Arduino.h 把 abs/min/max/constrain/round 定义成宏，这里的函数都避开这些名字。
+整数与浮点的小工具：限幅、死区、斜坡、区间映射、查表插值。不依赖 Arduino，可在电脑上单测；只用 C++11，AVR 也能编译。注意：AVR 的 Arduino.h 把 abs/min/max/constrain/round 定义成宏，这里的函数都避开这些名字。
 
 - `template <class T> constexpr T clamp(T v, T lo, T hi)`
 - `template <class T> constexpr T absOf(T v)`
@@ -62,6 +63,16 @@
 - `inline int rampToward(int current, int target, int step)`：每次调用向 target 靠近最多 step（step <= 0 时直接到位），用于软起步、软停车。
 - `inline long mapRange(long v, long inLo, long inHi, long outLo, long outHi)`：线性映射并限幅到输出区间；输入区间为空时返回 outLo。与 Arduino 的 map() 不同：结果不会超出输出区间，也不会除以 0，中间结果也不会溢出（按 32 位 long 设计：各量的差不超过 2^32，乘积用无符号 64 位算）。
 - `inline float mapRangef(float v, float inLo, float inHi, float outLo, float outHi)`
+
+### `struct CurvePoint`
+
+折线上的一点（interpolate 查表用）
+
+- `float x`
+- `float y`
+
+- `inline float interpolate(const CurvePoint* points, size_t count, float x)`：按折线查表：points 按 x 从小到大排列，x 落在两点之间时线性插值，超出两端取端点的 y；x 是 NaN 时返回 NaN。用于把非线性的读数换算成物理量：夏普红外测距、电池放电曲线、厂家给的热敏电阻分度表等。x 相同的相邻两点表示台阶，x 正好落在台阶上时取前一点的 y。
+- `template <size_t N> inline float interpolate(const CurvePoint (&points)[N], float x)`
 
 ## wyvern_timing.h
 
@@ -963,6 +974,55 @@ void onTrimChanged() { cfg.servoTrim = 5; settings.save(cfg); }  // 内容没变
 - `bool save(const T& value)`：保存；和已存的内容完全相同时不写。成功（含无需写入）返回 true
 - `bool erase()`：清掉已存的记录，下次 load 得到默认值
 - `SettingsStatus status() const`：最近一次 load 的结果
+
+## wyvern_relay.h
+
+继电器、水泵、加热器这类开关量负载的保护和输出。
+
+```cpp
+wyvern::SwitchGuard pumpGuard(2000, 30000, 8000, 60000);  // 至少开 2 秒、关 30 秒，连续开满 8 秒强制停 1 分钟
+wyvern::Relay pump(7, true);                              // 低电平触发的继电器模块
+void setup() { pump.begin(); }
+void loop() {
+  uint32_t now = millis();
+  if (tankEmpty()) pumpGuard.forceOff(now);              // 缺水：不等最短开启，马上关
+  bool want = soilIsDry() && !tankEmpty();               // 控制逻辑（比如 Hysteresis）只管“想不想开”
+  pump.set(pumpGuard.update(want, now));                 // 保护层决定实际开不开
+}
+```
+
+SwitchGuard 是纯逻辑（不依赖 Arduino，电脑上测试），规则：
+
+- 最短开启 minOnMs：开了之后至少保持这么久才响应“关”，避免继电器触点和电机频繁启停。
+- 最短关闭 minOffMs：关了之后至少等这么久才能再开（压缩机回油、水泵散热、负载放电）。
+- 最长连续开启 maxOnMs（0 表示不限）：开满就强制关，不管调用方还想不想开，也不管最短开启。这是传感器失灵时的兜底：湿度传感器脱落一直报“干”、温度探头掉出加热区一直报“冷”。强制关闭后至少休息 restMs（小于 minOffMs 时按 minOffMs），然后调用方还想开就再开，trips() 加一。调用方可以按 trips() 判断是不是一直在触发保护，报警或停机。
+- forceOff()：急停、缺水、过温等情况立刻关，不受最短开启限制；之后照常遵守最短关闭。
+- 刚启动时可以立刻打开。压缩机这类上电后也要先等一会的负载，在 setup() 里调用一次 holdOff(millis())。
+- 时间由调用方传入，按无符号差值计算；update() 每轮调用，满足最短时间后锁存，millis() 回绕不影响。
+
+Relay 只管引脚电平：activeLow 为 true 时低电平吸合（常见的光耦继电器模块就是这样）。begin() 先写“关”的电平再切成输出（AVR 等平台），切换的瞬间不会吸合一下。上电到 begin() 之间引脚是悬空的，要求上电绝对不动作的负载，在继电器输入端加上拉或下拉电阻。
+
+### `class SwitchGuard`
+
+- `SwitchGuard(uint32_t minOnMs, uint32_t minOffMs, uint32_t maxOnMs = 0, uint32_t restMs = 0)`
+- `bool update(bool want, uint32_t now)`：每轮调用。want：控制逻辑此刻想不想开；返回实际应该输出的状态
+- `void forceOff(uint32_t now)`：立刻关闭（急停、缺水、过温），不受最短开启限制，不算触发保护；之后照常遵守最短关闭。已经关着时什么也不改
+- `void holdOff(uint32_t now)`：关闭，并从 now 起重新计最短关闭（已经关着也重新计；正在休息、剩余时间更长时保持休息）。上电后要先等一会的负载在 setup() 里调用；缺水期间每轮调用，加水后还要再等最短关闭
+- `void reset()`：回到刚启动的状态：关着、可以立刻打开、触发次数清零
+- `void setLimits(uint32_t minOnMs, uint32_t minOffMs, uint32_t maxOnMs = 0, uint32_t restMs = 0)`：运行中修改限制（比如从 ConfigTable 改了参数）；当前状态已经满足的最短时间不会重新计算
+- `bool isOn() const`
+- `bool tripped() const`：上一次关闭是因为开满了 maxOnMs（下次打开时清除）
+- `uint32_t trips() const`：累计触发保护的次数
+- `uint32_t stateMs(uint32_t now) const`：当前状态（开或关）持续了多久
+- `uint32_t waitMs(uint32_t now) const`：还要等多久才允许切换状态（开着时是离最短开启满足，关着时是离最短关闭或休息结束）；0 表示现在就可以
+
+### `class Relay`（需要 Arduino）
+
+- `explicit Relay(uint8_t pin, bool activeLow = false)`
+- `void begin()`：设为输出并输出“关”
+- `void set(bool on)`：开或关（状态没变时不重复写引脚）
+- `bool isOn() const`
+- `uint8_t pin() const`
 
 ## wyvern_pwm.h
 

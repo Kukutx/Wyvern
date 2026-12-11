@@ -6,10 +6,16 @@
 
 新增
 - `wyvern_ota.h`：ESP32 无线升级，原来是智能小车固件和摄像头固件各一份相同的 `ota.h`，现在两者都用库里这一份，单测和模糊测试也一起搬进库。口令连错 5 次关端口（1 分钟起翻倍，最长 1 小时），设备空闲 3 秒才开端口，新固件稳定 30 秒才确认、之前重启自动回滚。它覆盖了核心的弱符号 `verifyRollbackLater()`，所以不放进 `Wyvern.h`，整个程序只能有一个源文件包含。
+- `wyvern_relay.h`：`SwitchGuard` 继电器、水泵、加热器这类开关量负载的保护（最短开启、最短关闭、最长连续开启后强制休息、`forceOff` 急停、`holdOff` 上电延时），`Relay` 继电器输出（高 / 低电平触发，初始化时先写“关”的电平再切输出）。示例 `HysteresisSwitch` 改用它们。
+- `interpolate()`（wyvern_numeric.h）：按折线查表，把非线性读数换算成物理量。
 - `Watchdog::causedLastReset()` 支持 RP2040（arduino-pico 核心），用 pico-sdk 的 `watchdog_enable_caused_reboot()`，软件重启不算。
+
+修正
+- `liIonPercent()` 改用 `interpolate()` 查表；电压是 NaN（比如 ADC 读数异常）时返回 0，原来会返回 100。
 
 测试与 CI
 - 模拟层新增 arduino-pico 核心（`MOCK_ARCH_RP2040`，环境 `native_rp2040`）：`PwmOut`、`Settings`、`Watchdog` 在这个核心上的分支第一次有单测。
+- 模糊测试新增 `SwitchGuard`（和按 64 位时间写的参考模型逐步对照，起点任意以覆盖 `millis()` 回绕）和 `interpolate`（结果落在相邻两点之间）。
 - 示例的真板编译加上 Pico 的 arduino-pico 核心（`pico_earle`，平台固定到和项目模板相同的提交）。之前 CI 只编译 Pico 的 mbed 核心，项目模板默认的 arduino-pico 核心上的代码从没编译过。
 
 工具

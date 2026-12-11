@@ -6,7 +6,7 @@
 // Velxio、Wokwi 这类不分目录的网页工作区把文件原样复制进去就能编译，也不会和草图里的同名文件冲突。
 //
 //   纯逻辑（不依赖 Arduino，可在电脑上测试）
-//     wyvern_numeric.h     clamp、死区、斜坡、区间映射
+//     wyvern_numeric.h     clamp、死区、斜坡、区间映射、interpolate 折线查表
 //     wyvern_timing.h      Every 周期任务、Lease 指令有效期、Debouncer 消抖、Blinker 闪灯
 //     wyvern_filter.h      Ema 滑动平均、MedianFilter 中值滤波、Hysteresis 迟滞比较、RunningStats 统计
 //     wyvern_pid.h         Pid 控制器
@@ -32,6 +32,7 @@
 //     wyvern_quadrature.h  QuadratureDecoder 正交解码                 → RotaryEncoder（中断或轮询）
 //     wyvern_stepper.h     StepPlanner 梯形加减速步进规划             → Stepper（step/dir、四线）
 //     wyvern_settings.h    设置记录编解码（版本号、CRC32）            → Settings 掉电保存（EEPROM / NVS）
+//     wyvern_relay.h       SwitchGuard 最短开关时间、最长连续开启     → Relay 继电器输出（高 / 低电平触发）
 //   硬件（需要 Arduino 框架）
 //     wyvern_pwm.h           PwmOut 跨平台 PWM（可设频率、分辨率）
 //     wyvern_hbridge.h       HBridgeMotor：TB6612、L298N、DRV8833 等直流电机驱动
@@ -66,6 +67,7 @@
 #include "wyvern_pid.h"
 #include "wyvern_quadrature.h"
 #include "wyvern_queue.h"
+#include "wyvern_relay.h"
 #include "wyvern_scheduler.h"
 #include "wyvern_settings.h"
 #include "wyvern_state.h"
