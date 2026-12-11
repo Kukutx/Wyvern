@@ -11,6 +11,8 @@
 *.ino  linguist-language=C++
 
 # 二进制：不做换行转换、不做文本合并
+# 模糊测试种子是原样的字节输入（常含 \r\n、\0），换行转换会改掉它们
+**/fuzz/corpus/** binary
 *.png    binary
 *.jpg    binary
 *.jpeg   binary
