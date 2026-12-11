@@ -64,7 +64,7 @@ DHT22 的接法、摆放位置的建议见 [docs/wiring.md](docs/wiring.md)。�
 4. 运行 `pio run -t upload` 上传。一直卡在 `Connecting...` 时按住板子上的 BOOT 键。
 5. `pio device monitor` 打开串口，看到 `READY` 即启动成功。连上 Wi-Fi 后会打印 IP，例如 `[net] 已连接 "MyWiFi"，IP 192.168.1.50，信号 -61 dBm`。
 
-也可以用 Arduino IDE 打开 `firmware/EnvNode/EnvNode.ino`：开发板选 ESP32 Dev Module，Partition Scheme 选 Minimal SPIFFS (1.9MB APP with OTA/128KB SPIFFS)，在库管理器里装 Adafruit BME280 Library、DHT sensor library、PubSubClient（会提示一并安装 Adafruit Unified Sensor 和 Adafruit BusIO，都装上）。另外在仓库根目录运行一次 `python tools/link_arduino_libs.py`，把共享库 Wyvern 链接进 Arduino 的库目录。
+也可以用 Arduino IDE 打开 `firmware/EnvNode/EnvNode.ino`：开发板选 ESP32 Dev Module，Partition Scheme 选 Minimal SPIFFS (1.9MB APP with OTA/128KB SPIFFS)，在库管理器里装 DHT sensor library 和 PubSubClient（会提示一并安装 Adafruit Unified Sensor，装上）。BME280 用共享库里的驱动，不用另装。另外在仓库根目录运行一次 `python tools/link_arduino_libs.py`，把共享库 Wyvern 链接进 Arduino 的库目录。
 
 ## 第一次设置
 

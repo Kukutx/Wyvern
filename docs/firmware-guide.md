@@ -77,7 +77,7 @@ if (now - lastReadMs >= READ_PERIOD_MS) {   // 无符号减法，millis() 回绕
 - 运行时间不要直接用 `millis() / 1000`，它 49.7 天归零一次。用共享库的 `wyvern::Uptime`（wyvern_timing.h）按整秒累加，ESP32 也可以用 64 位的 `esp_timer_get_time()`。
 - 需要多步的动作（浇水 3 秒、停 1 分钟、再测量）写成状态机，每次 `loop()` 只推进一步。
 - 网络连接、传感器读取失败要能重试，不能卡死主循环。WiFi 重连用递增的间隔（模板里的 `net.h`）。
-- I2C 传感器优先用共享库的驱动：BME280 / BMP280、SHT4x、SHT3x、AHT20、BH1750、INA219（`wyvern_bme280.h`、`wyvern_humidity.h` 等）。它们发出测量命令后不等待，转换完成才去读，带校验、掉线自己恢复，`ok()` 直接告诉你读数还能不能信。Adafruit 的 BME280、SHT4x、SHT31、AHTX0 驱动则在读取时用 `delay()` 等转换完成。库里没有的传感器，继承 `wyvern::I2cSensor` 写驱动，只需实现初始化、发命令、读结果三步（见 `wyvern_i2c.h`）。
+- I2C 传感器优先用共享库的驱动：BME280 / BMP280、SHT4x、SHT3x、AHT20、BH1750、INA219、SCD40 / SCD41、ADS1115（`wyvern_bme280.h`、`wyvern_humidity.h` 等）。它们发出测量命令后不等待，转换完成才去读，带校验、掉线自己恢复，`ok()` 直接告诉你读数还能不能信。唤醒后测一次就睡的程序用 `wyvern::measureNow(sensor, Wire)` 同步测一次（env-node、ble-beacon、lora-link 就是这样用的）。Adafruit 的 BME280、SHT4x、SHT31、AHTX0 驱动则在读取时用 `delay()` 等转换完成。库里没有的传感器，继承 `wyvern::I2cSensor` 写驱动，只需实现初始化、发命令、读结果三步（见 `wyvern_i2c.h`）。
 
 ## 中断
 
@@ -139,7 +139,7 @@ python tools/native_fuzz.py projects/<项目>/firmware -k <名字> --time 300   
 ## 依赖版本
 
 - `platform` 固定到确切版本（如 `platformio/espressif32 @ 9.0.0`），所有项目用同一个版本。平台版本一变，Arduino 核心可能跟着变，核心升级曾经悄悄改变过 OTA 口令校验这类行为；版本一致，共享库在各项目里的表现也一致。
-- `lib_deps` 固定大版本（如 `adafruit/Adafruit BME280 Library @ ^2.3.0`），避免上游发布新大版本时项目突然编译不过。
+- `lib_deps` 固定大版本（如 `jgromes/RadioLib @ ^8.0.0`），避免上游发布新大版本时项目突然编译不过。
 - 升级时在一个 PR 里同时改 [`templates/boards.json`](../templates/boards.json) 和各项目的 `platformio.ini`，推送后让 CI 验证。
 
 截至 2026 年 12 月，`espressif32` 9.x 对应 ESP32 Arduino 核心 4.0（基于 ESP-IDF 6.1），网上不少教程还是 1.x、2.x 时代的写法（如 LEDC 的 `ledcSetup`），照搬前先确认 API 是否已变。
