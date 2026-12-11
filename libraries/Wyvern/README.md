@@ -44,6 +44,8 @@ Arduino IDE 靠这一行找到本库，所以即使只用其中一部分，也�
 | `wyvern_log.h` | `Logger` 分级日志（时间戳、单条定长缓冲，超长截断）、`RateLimiter` 限频 | 否 |
 | `wyvern_cli.h` | `CommandLine` 串口命令表（就地拆分参数）、`parseLongArg` / `parseFloatArg` 严格解析 | 否 |
 | `wyvern_json.h` | `JsonBuffer` 定长缓冲区拼 JSON（自动逗号、转义，溢出可检测，NaN 写 `null`）；`formatFixed` 不靠 printf 格式化小数，AVR 也能用 | 否 |
+| `wyvern_queue.h` | `IsrQueue`：中断和主循环之间传数据的定长队列，不关中断，满了计数丢弃；多核芯片上也安全 | 否 |
+| `wyvern_state.h` | `StateMachine`：状态机的进入时间、上一个状态、“刚进入”信号，状态本身用自己的枚举 | 否 |
 | `wyvern_button.h` | `ButtonLogic` 单击 / 双击 / 长按 / 连发；`Button` 读引脚 | 逻辑部分否 |
 | `wyvern_quadrature.h` | `QuadratureDecoder` 查表正交解码（抖动不计数）；`RotaryEncoder` 旋钮 / 电机编码器，中断或轮询 | 逻辑部分否 |
 | `wyvern_stepper.h` | `StepPlanner` 梯形加减速、正好停在目标；`Stepper` 接 step/dir 驱动板或四线单极电机 | 逻辑部分否 |
@@ -53,6 +55,7 @@ Arduino IDE 靠这一行找到本库，所以即使只用其中一部分，也�
 | `wyvern_hcsr04.h` | `HcSr04`：中断方式非阻塞测距，引脚不支持中断时退回 `pulseIn` | 是 |
 | `wyvern_pulse_counter.h` | `PulseCounter`：码盘、霍尔、流量计计数，可消抖 | 是 |
 | `wyvern_servo.h` | `ServoOut`：50Hz 舵机输出（ESP32、STM32、ESP8266、RP2040、Arduino mbed） | 是 |
+| `wyvern_watchdog.h` | `Watchdog`：硬件看门狗，各平台统一 `begin` / `feed`，可查上次是否看门狗复位 | 是 |
 
 完整接口见 [API.md](API.md)（由 `python tools/gen_lib_api.py` 从头文件注释生成，CI 检查它和代码一致）。
 
@@ -72,6 +75,7 @@ Arduino IDE 靠这一行找到本库，所以即使只用其中一部分，也�
 - `NtcThermometer`：热敏电阻测温，迟滞控制风扇，传感器断线告警限频
 - `PersistentConfig`：串口命令修改设置，掉电保存
 - `JsonTelemetry`：每秒从串口输出一行 JSON，电脑端直接解析
+- `DoorMonitor`：门磁报警，中断把跳变放进队列，主循环消抖、用状态机计时
 
 ## 各平台说明
 
@@ -83,6 +87,20 @@ Arduino IDE 靠这一行找到本库，所以即使只用其中一部分，也�
 | ESP8266、RP2040（Earle Philhower 核心） | `analogWriteFreq` / `analogWriteRange` | 同上，全局设置 |
 | Arduino mbed 核心（Pico、Nano RP2040 Connect、Nano 33 BLE、Portenta） | 每个引脚一个 `mbed::PwmOut` | 频率按引脚设置，互不影响；`Settings` 在这些核心上没有存储后端，`begin()` 返回 false |
 | AVR、Arduino Uno R4（Renesas）、SAMD 等 | `analogWrite` | 频率由核心决定，固定 8 位；`ServoOut` 不可用，请用官方 Servo 库 |
+
+### 看门狗
+
+| 平台 | 实现 | 超时 | 能否关闭 | 查复位原因 |
+| --- | --- | --- | --- | --- |
+| AVR | `avr/wdt.h` | 15 ms 到 8 s 十档（标称值） | 能 | 不支持（引导程序清掉了） |
+| ESP32 | 任务看门狗 TWDT，订阅调用 `begin()` 的任务 | 核心 2.x 按秒取整，3.x 按毫秒；全局设置，超时会复位芯片 | `end()` 退订当前任务 | 支持 |
+| ESP8266 | 核心自带的软件看门狗 | 固定约 3.2 秒 | 不能 | 支持 |
+| STM32 | `IWatchdog` 库 | 最长约 26 到 32 秒 | 不能 | 支持 |
+| RP2040（Earle Philhower 核心） | `rp2040.wdt_begin` | 最长约 8.3 秒 | 不能 | 不支持 |
+| Arduino mbed 核心 | `mbed::Watchdog` | 上限由芯片决定（RP2040 约 8.3 秒） | 取决于芯片 | 芯片支持时可以（Pico 可以） |
+| Arduino Uno R4 | `WDT` 库 | 最长约 5.6 秒，只能设置一次 | 不能 | 不支持 |
+
+老版 Nano 的引导程序不处理看门狗复位，复位后会反复重启；遇到这种情况把引导程序换成 Optiboot（Uno 和新版 Nano 自带）。
 
 `HcSr04`、`PulseCounter`、`RotaryEncoder` 各自最多 4 个实例使用中断，`end()` 释放。Uno 只有 2、3 号脚支持外部中断，其他脚上的 `HcSr04` 会自动退回 `pulseIn`，`RotaryEncoder` 退回轮询（loop 里调用 `update()`）。
 

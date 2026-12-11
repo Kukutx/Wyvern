@@ -8,6 +8,8 @@
 //   MOCK_ARCH_ESP8266     ESP8266 的 analogWriteFreq / analogWriteRange
 //   MOCK_ARCH_MBED        Arduino mbed 核心（Pico）：每个引脚一个 mbed::PwmOut，中断模式是 PinStatus 枚举
 //   （都不定义）          AVR（Uno）：analogWrite 固定 8 位，cli/abs/min/max 等是宏
+// 各平台的看门狗头文件（avr/wdt.h、esp_task_wdt.h、Esp.h、IWatchdog.h、drivers/Watchdog.h）另有模拟，
+// 共用 mock_watchdog.h 里的状态。
 
 #include <math.h>
 #include <stddef.h>
@@ -20,6 +22,7 @@
 #if defined(MOCK_ESP32_CORE)
 #define ARDUINO_ARCH_ESP32 1
 #define ESP_ARDUINO_VERSION_MAJOR MOCK_ESP32_CORE
+#define CONFIG_ESP_TASK_WDT_CHECK_IDLE_TASK_CPU0 1  // Arduino 核心的 sdkconfig：只看 CPU0 的空闲任务
 #elif defined(MOCK_ARCH_STM32)
 #define ARDUINO_ARCH_STM32 1
 #elif defined(MOCK_ARCH_ESP8266)
@@ -27,6 +30,8 @@
 #elif defined(MOCK_ARCH_MBED)
 #define ARDUINO_ARCH_MBED 1
 #define ARDUINO_ARCH_RP2040 1  // Pico 的 mbed 核心两个都定义
+#define DEVICE_WATCHDOG 1      // 真核心由 variants/<板>/defines.txt 在命令行定义
+#define DEVICE_RESET_REASON 1
 #endif
 
 #if !defined(MOCK_ESP32_CORE) && !defined(MOCK_ARCH_STM32) && !defined(MOCK_ARCH_ESP8266) && !defined(MOCK_ARCH_MBED)
@@ -316,3 +321,7 @@ struct FakeSerial : Print {
 }  // namespace mock
 static mock::FakeSerial Serial __attribute__((unused));
 inline int analogRead(uint8_t pin) { return mock::state().level[pin]; }
+
+#if defined(MOCK_ARCH_ESP8266)
+#include "Esp.h"  // 真核心的 Arduino.h 也包含它：ESP 对象（看门狗、复位原因）
+#endif

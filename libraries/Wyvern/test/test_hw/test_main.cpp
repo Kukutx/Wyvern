@@ -4,6 +4,7 @@
 
 #include <Arduino.h>
 #include <Wyvern.h>
+#include <mock_watchdog.h>
 
 using namespace wyvern;
 
@@ -15,6 +16,7 @@ using namespace wyvern;
 
 void setUp() {
   mock::reset();
+  mock::resetWatchdog();
 #if defined(MOCK_ESP32_CORE)
   mock::resetNvs();
 #else
@@ -577,6 +579,104 @@ void test_settings_avr_updates_only_changed_bytes() {
 }
 #endif
 
+// ---------- 看门狗 ----------
+void test_watchdog_begin_feed_and_platform_timeouts() {
+  Watchdog wdt;
+  TEST_ASSERT_TRUE(Watchdog::supported());
+  TEST_ASSERT_FALSE(wdt.running());
+  wdt.feed();  // begin 之前什么也不做
+  TEST_ASSERT_EQUAL_UINT32(0, mock::watchdog().feeds);
+  TEST_ASSERT_FALSE(wdt.begin(0));
+
+  TEST_ASSERT_TRUE(wdt.begin(3000));
+  TEST_ASSERT_TRUE(wdt.running());
+  TEST_ASSERT_TRUE(mock::watchdog().enabled);
+#if defined(MOCK_ARCH_AVR)
+  TEST_ASSERT_EQUAL(WDTO_4S, mock::watchdog().avrSlot);  // 不小于 3 s 的最近一档
+  TEST_ASSERT_EQUAL_UINT32(4000, wdt.timeoutMs());
+#elif defined(MOCK_ARCH_ESP8266)
+  TEST_ASSERT_EQUAL_UINT32(3200, wdt.timeoutMs());  // 固定的软件看门狗
+#else
+  TEST_ASSERT_EQUAL_UINT32(3000, wdt.timeoutMs());
+  TEST_ASSERT_EQUAL_UINT32(3000, mock::watchdog().timeoutMs);
+#endif
+  wdt.feed();
+  wdt.feed();
+  TEST_ASSERT_EQUAL_UINT32(2, mock::watchdog().feeds);
+
+  // 超过上限取上限，低于下限取下限
+#if defined(MOCK_ARCH_AVR)
+  TEST_ASSERT_TRUE(wdt.begin(60000));
+  TEST_ASSERT_EQUAL(WDTO_8S, mock::watchdog().avrSlot);
+  TEST_ASSERT_EQUAL_UINT32(8000, wdt.timeoutMs());
+  TEST_ASSERT_TRUE(wdt.begin(1));
+  TEST_ASSERT_EQUAL(WDTO_15MS, mock::watchdog().avrSlot);
+#elif defined(MOCK_ARCH_STM32)
+  TEST_ASSERT_TRUE(wdt.begin(100000));
+  TEST_ASSERT_EQUAL_UINT32(IWDG_TIMEOUT_MAX / 1000u, wdt.timeoutMs());
+  TEST_ASSERT_TRUE(wdt.begin(4294967u));  // ms 换成 µs 会超出 32 位
+  TEST_ASSERT_EQUAL_UINT32(IWDG_TIMEOUT_MAX / 1000u, wdt.timeoutMs());
+#elif defined(MOCK_ARCH_MBED)
+  TEST_ASSERT_TRUE(wdt.begin(20000));
+  TEST_ASSERT_EQUAL_UINT32(8388, wdt.timeoutMs());
+#endif
+}
+
+void test_watchdog_end_and_reset_reason() {
+  Watchdog wdt;
+  TEST_ASSERT_TRUE(wdt.end());  // 没开启时关闭算成功
+  TEST_ASSERT_FALSE(Watchdog::causedLastReset());
+  wdt.begin(2000);
+#if defined(MOCK_ARCH_AVR) || defined(MOCK_ESP32_CORE)
+  TEST_ASSERT_TRUE(wdt.end());
+  TEST_ASSERT_FALSE(wdt.running());
+  TEST_ASSERT_FALSE(mock::watchdog().enabled);
+  wdt.feed();
+  TEST_ASSERT_EQUAL_UINT32(0, mock::watchdog().feeds);
+#else
+  TEST_ASSERT_FALSE(wdt.end());  // 一旦开启不能关闭
+  TEST_ASSERT_TRUE(wdt.running());
+#endif
+  mock::watchdog().resetByWatchdog = true;
+#if defined(MOCK_ARCH_AVR)
+  TEST_ASSERT_FALSE(Watchdog::causedLastReset());  // 引导程序清掉了复位原因
+#else
+  TEST_ASSERT_TRUE(Watchdog::causedLastReset());
+#endif
+}
+
+#if defined(MOCK_ESP32_CORE)
+void test_watchdog_esp32_task_wdt() {
+  Watchdog wdt;
+#if MOCK_ESP32_CORE >= 3
+  // 核心已初始化 TWDT：改用 reconfigure，保留 CPU0 空闲任务的订阅，超时触发复位
+  mock::watchdog().twdtInitialized = true;
+  TEST_ASSERT_TRUE(wdt.begin(2500));
+  TEST_ASSERT_EQUAL(1, mock::watchdog().twdtReconfigureCalls);
+  TEST_ASSERT_EQUAL(0, mock::watchdog().twdtInitCalls);
+  TEST_ASSERT_EQUAL_UINT32(2500, wdt.timeoutMs());
+  TEST_ASSERT_EQUAL_UINT32(1, mock::watchdog().twdtIdleMask);
+  TEST_ASSERT_TRUE(mock::watchdog().twdtPanic);
+  // 没初始化时退回 init
+  mock::resetWatchdog();
+  Watchdog other;
+  TEST_ASSERT_TRUE(other.begin(1500));
+  TEST_ASSERT_EQUAL(1, mock::watchdog().twdtInitCalls);
+  TEST_ASSERT_EQUAL_UINT32(1500, mock::watchdog().timeoutMs);
+#else
+  TEST_ASSERT_TRUE(wdt.begin(2500));  // IDF 4.4 按秒，向上取整
+  TEST_ASSERT_EQUAL_UINT32(3000, wdt.timeoutMs());
+  TEST_ASSERT_EQUAL_UINT32(3000, mock::watchdog().timeoutMs);
+  TEST_ASSERT_TRUE(mock::watchdog().twdtPanic);
+#endif
+  TEST_ASSERT_TRUE(mock::watchdog().taskSubscribed);
+  // 再次 begin：任务已订阅也算成功
+  Watchdog again;
+  TEST_ASSERT_TRUE(again.begin(5000));
+  TEST_ASSERT_EQUAL_UINT32(5000, again.timeoutMs());
+}
+#endif
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_pwm_begin_and_write);
@@ -615,6 +715,11 @@ int main() {
 #endif
 #if defined(MOCK_ARCH_AVR)
   RUN_TEST(test_settings_avr_updates_only_changed_bytes);
+#endif
+  RUN_TEST(test_watchdog_begin_feed_and_platform_timeouts);
+  RUN_TEST(test_watchdog_end_and_reset_reason);
+#if defined(MOCK_ESP32_CORE)
+  RUN_TEST(test_watchdog_esp32_task_wdt);
 #endif
   return UNITY_END();
 }

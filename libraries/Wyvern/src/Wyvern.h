@@ -21,6 +21,8 @@
 //     wyvern_cli.h         CommandLine 串口命令表、参数严格解析
 //     wyvern_scheduler.h   Scheduler 多个周期任务（可增删、暂停、改周期）
 //     wyvern_json.h        JsonWriter / JsonBuffer 定长缓冲区拼 JSON、formatFixed 不靠 printf 格式化小数
+//     wyvern_queue.h       IsrQueue 中断与主循环之间传数据的定长队列（不关中断）
+//     wyvern_state.h       StateMachine 状态机计时、“刚进入”信号
 //   纯逻辑 + 硬件封装（逻辑部分可在电脑上测试，Arduino 下多出右边的类）
 //     wyvern_button.h      ButtonLogic 单击 / 双击 / 长按 / 连发      → Button
 //     wyvern_quadrature.h  QuadratureDecoder 正交解码                 → RotaryEncoder（中断或轮询）
@@ -32,6 +34,7 @@
 //     wyvern_hcsr04.h        HcSr04：非阻塞超声波测距
 //     wyvern_pulse_counter.h PulseCounter：码盘、霍尔、流量计脉冲计数
 //     wyvern_servo.h         ServoOut：50Hz 舵机输出
+//     wyvern_watchdog.h      Watchdog：跨平台硬件看门狗（AVR、ESP32、ESP8266、STM32、RP2040、mbed、Uno R4）
 
 #define WYVERN_VERSION "0.2.0"
 #define WYVERN_VERSION_MAJOR 0
@@ -51,8 +54,10 @@
 #include "wyvern_odometry.h"
 #include "wyvern_pid.h"
 #include "wyvern_quadrature.h"
+#include "wyvern_queue.h"
 #include "wyvern_scheduler.h"
 #include "wyvern_settings.h"
+#include "wyvern_state.h"
 #include "wyvern_stepper.h"
 #include "wyvern_text.h"
 #include "wyvern_thermistor.h"
@@ -64,4 +69,5 @@
 #include "wyvern_pulse_counter.h"
 #include "wyvern_pwm.h"
 #include "wyvern_servo.h"
+#include "wyvern_watchdog.h"
 #endif

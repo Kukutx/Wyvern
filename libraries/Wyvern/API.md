@@ -23,6 +23,8 @@
 - [wyvern_cli.h](#wyvern_clih)：CommandLine 串口命令表、参数严格解析
 - [wyvern_scheduler.h](#wyvern_schedulerh)：Scheduler 多个周期任务（可增删、暂停、改周期）
 - [wyvern_json.h](#wyvern_jsonh)：JsonWriter / JsonBuffer 定长缓冲区拼 JSON、formatFixed 不靠 printf 格式化小数
+- [wyvern_queue.h](#wyvern_queueh)：IsrQueue 中断与主循环之间传数据的定长队列（不关中断）
+- [wyvern_state.h](#wyvern_stateh)：StateMachine 状态机计时、“刚进入”信号
 
 **纯逻辑 + 硬件封装（逻辑部分可在电脑上测试，Arduino 下多出右边的类）**
 
@@ -38,6 +40,7 @@
 - [wyvern_hcsr04.h](#wyvern_hcsr04h)：HcSr04：非阻塞超声波测距
 - [wyvern_pulse_counter.h](#wyvern_pulse_counterh)：PulseCounter：码盘、霍尔、流量计脉冲计数
 - [wyvern_servo.h](#wyvern_servoh)：ServoOut：50Hz 舵机输出
+- [wyvern_watchdog.h](#wyvern_watchdogh)：Watchdog：跨平台硬件看门狗（AVR、ESP32、ESP8266、STM32、RP2040、mbed、Uno R4）
 
 ## wyvern_numeric.h
 
@@ -479,6 +482,88 @@ if (j.ok()) server.send(200, "application/json", j.c_str());
 
 - `JsonBuffer()`
 
+## wyvern_queue.h
+
+中断和主循环之间传数据的定长队列（单生产者、单消费者）：不关中断、不分配堆。典型用法是中断里只记下发生了什么，loop() 里再慢慢处理，中断函数保持很短。
+
+```cpp
+struct Edge { uint32_t us; uint8_t pin; };
+wyvern::IsrQueue<Edge, 16> edges;
+void onEdge() { edges.push(Edge{micros(), 2}); }   // 中断里
+void loop() {
+  Edge e;
+  while (edges.pop(e)) { ... }
+  if (uint8_t lost = edges.takeDropped()) { ... }  // 处理不过来时丢了几个
+}
+```
+
+- 只能有一个地方调用 push（一个中断或一个任务），一个地方调用 pop / peek / clear。
+
+```cpp
+两个中断都要往里放时，各用一个队列。
+```
+
+- 容量 N 是 2 到 128 之间的 2 的幂，N 个位置都能用。下标是 8 位，AVR 上读写也是原子的。- 生产者和消费者在不同核心上（ESP32 的任务、RP2040 双核）也可以用：写入数据和移动下标之间有内存屏障。- T 要能直接赋值复制（整数、指针、只含这些的结构体）。
+
+### `template <class T, uint8_t N> class IsrQueue`
+
+- `bool push(const T& value)`：生产者：放入一个元素；满了不覆盖旧数据，返回 false 并记一次丢弃
+- `bool pop(T& out)`：消费者：取出最早的元素；空时返回 false，out 不变
+- `bool peek(T& out) const`：消费者：看最早的元素但不取出
+- `void clear()`：消费者：丢掉队列里现有的全部元素
+- `uint8_t takeDropped()`：消费者：上次调用以来因为满了而丢掉的个数（超过 255 时按 256 取模）
+- `uint8_t size() const`：下面几个在两边都能调用；对方同时在操作时，结果只代表调用那一刻
+- `bool empty() const`
+- `bool full() const`
+- `static uint8_t capacity()`
+
+## wyvern_state.h
+
+状态机的公共部分：当前状态、上一个状态、进入时间，以及“刚进入这个状态”的信号。状态本身用调用方的枚举，转移条件照常写在 switch 里；这里只省掉每个状态机都要重写的计时和标志。
+
+```cpp
+enum class Pump : uint8_t { Idle, Running, Cooldown };
+wyvern::StateMachine<Pump> pump(Pump::Idle);
+void loop() {
+  uint32_t now = millis();
+  switch (pump.update(now)) {
+    case Pump::Idle:
+      if (soilDry()) pump.go(Pump::Running, now);
+      break;
+    case Pump::Running:
+      if (pump.entered()) digitalWrite(kPumpPin, HIGH);   // 只在进入后的第一轮执行
+      if (pump.elapsed(now) >= 5000) pump.go(Pump::Cooldown, now);
+      break;
+    case Pump::Cooldown:
+      if (pump.entered()) digitalWrite(kPumpPin, LOW);
+      if (pump.elapsed(now) >= 60000) pump.go(Pump::Idle, now);
+      break;
+  }
+}
+```
+
+- 每轮开头调用一次 update(now)：它决定这一轮的 entered()。go() 在这一轮里改状态，
+
+```cpp
+新状态的 entered() 在下一轮 update() 之后才为 true，同一轮里多次查询结果一致。
+```
+
+- 第一次 update() 时，初始状态也算“刚进入”，进入时间从这一刻算起。- 时间用无符号减法比较，millis() 回绕不影响 elapsed()。
+
+### `template <class S> class StateMachine`
+
+- `explicit StateMachine(S initial)`
+- `S update(uint32_t now)`：每轮开头调用，返回当前状态
+- `void go(S next, uint32_t now)`：转到 next；和当前状态相同时什么也不做（要重新进入用 restart）
+- `void restart(uint32_t now)`：重新进入当前状态：计时归零，下一轮 entered() 为 true
+- `S state() const`
+- `S previous() const`
+- `bool is(S s) const`
+- `bool entered() const`：这一轮是不是进入当前状态后的第一轮
+- `uint32_t elapsed(uint32_t now) const`：进入当前状态以来的毫秒数
+- `bool timedOut(uint32_t now, uint32_t ms) const`：在当前状态待满 ms 毫秒
+- `uint32_t transitions() const`：状态切换的总次数（含 restart），用于日志和测试
+
 ## wyvern_button.h
 
 按键：消抖后识别单击、双击、长按和长按连发。
@@ -780,3 +865,40 @@ pan.writeAngle(90);             // 0..180 度，按 minUs..maxUs 线性换算
 - `void detach()`：停止输出脉冲：舵机不再出力（省电、不抖），位置不保持
 - `uint16_t pulseUs() const`
 - `bool ok() const`
+
+## wyvern_watchdog.h
+
+硬件看门狗：程序卡死（死循环、等不到外设、跑飞）时自动复位。各平台接口统一成 begin / feed。
+
+```cpp
+wyvern::Watchdog wdt;
+void setup() {
+  if (wyvern::Watchdog::causedLastReset()) Serial.println("[wdt] 上次是看门狗复位");
+  wdt.begin(4000);  // 4 秒内没喂狗就复位
+}
+void loop() {
+  wdt.feed();
+  ...
+}
+```
+
+- 超时取平台支持的、不小于 timeoutMs 的最近一档；超过平台上限时取上限。实际值用 timeoutMs() 查。- 只在 loop() 里喂狗。在定时器中断或别的任务里喂，主循环卡死了看门狗也不会动作。- 中间有长时间阻塞的操作（连 WiFi、OTA 写 flash）时，在里面也喂，或者把超时设得比它长。- 各平台的差别：
+
+- AVR：avr/wdt.h，15 ms 到 8 s 共十档（标称值，内部振荡器误差较大），可以关闭。老版 Nano 的引导程序不处理看门狗复位，会反复重启，要换成 Optiboot（Uno 自带）。引导程序会清掉复位原因，causedLastReset() 总是 false。
+- ESP32：任务看门狗（TWDT），订阅调用 begin() 的任务。核心 2.x 按秒取整，3.x 按毫秒。超时是全局设置，对已订阅的空闲任务也生效。end() 只退订当前任务。
+- ESP8266：核心一直开着软件看门狗，约 3.2 秒，不能改；begin() 只是确认它开着。
+- STM32：IWatchdog 独立看门狗，最长约 26 到 32 秒（取决于 LSI 频率），开启后不能关闭。
+- RP2040（arduino-pico 核心）：最长约 8.3 秒，开启后不能关闭；causedLastReset() 总是 false。
+- Arduino mbed 核心（Pico、Nano 33 BLE 等）：mbed::Watchdog，上限由芯片决定，能否关闭也由芯片决定。
+- Arduino Uno R4：WDT 库，最长约 5.6 秒，开启后不能关闭，也不能再改超时；causedLastReset() 总是 false。
+- 其他平台：begin() 返回 false。
+
+### `class Watchdog`（需要 Arduino）
+
+- `bool begin(uint32_t timeoutMs)`：开启看门狗（已开启时按新超时重设，Uno R4 除外）。成功返回 true；平台不支持或 timeoutMs 为 0 返回 false
+- `void feed()`：喂狗；begin() 成功之前什么也不做
+- `bool end()`：关闭看门狗；平台不能关闭时返回 false，看门狗继续运行
+- `uint32_t timeoutMs() const`：实际生效的超时（毫秒）；没开启时为 0
+- `bool running() const`
+- `static bool supported()`：这个平台有没有看门狗实现
+- `static bool causedLastReset()`：上次复位是不是看门狗引起的（ESP32、ESP8266、STM32、mbed 核心里支持的芯片；其他平台返回 false）

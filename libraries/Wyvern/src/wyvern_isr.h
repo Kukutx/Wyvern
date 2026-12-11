@@ -1,6 +1,7 @@
 #pragma once
 // 内部工具：把 attachInterrupt() 需要的无参函数转发到对象的成员函数。
-// 每个类最多 kSlots 个实例使用中断；ESP8266 要求中断函数在 IRAM 里，ESP32 用核心给的宏。
+// 每个类最多 kSlots 个实例使用中断。
+// WYVERN_ISR_ATTR 草图也可以用：ESP8266、ESP32 要求中断函数放在 IRAM 里（ESP32 用核心给的宏），其他平台为空。
 
 #include <Arduino.h>
 

@@ -1,10 +1,12 @@
-// 纯逻辑：numeric / timing / filter / pid / text / battery
+// 纯逻辑：numeric / timing / filter / pid / text / battery / queue / state
 #include <unity.h>
 
 #include <wyvern_battery.h>
 #include <wyvern_filter.h>
 #include <wyvern_numeric.h>
 #include <wyvern_pid.h>
+#include <wyvern_queue.h>
+#include <wyvern_state.h>
 #include <wyvern_text.h>
 #include <wyvern_timing.h>
 
@@ -263,6 +265,125 @@ void test_battery() {
   TEST_ASSERT_TRUE(p > 20 && p < 30);
 }
 
+// ---------- queue ----------
+void test_isr_queue_fifo_and_full() {
+  IsrQueue<int, 4> q;
+  TEST_ASSERT_TRUE(q.empty());
+  TEST_ASSERT_EQUAL(4, q.capacity());
+  int v = -1;
+  TEST_ASSERT_FALSE(q.pop(v));
+  TEST_ASSERT_FALSE(q.peek(v));
+  TEST_ASSERT_EQUAL(-1, v);  // 空时不改 out
+  for (int i = 1; i <= 4; i++) TEST_ASSERT_TRUE(q.push(i));
+  TEST_ASSERT_TRUE(q.full());
+  TEST_ASSERT_FALSE(q.push(5));  // 满了不覆盖旧数据
+  TEST_ASSERT_FALSE(q.push(6));
+  TEST_ASSERT_EQUAL(2, q.takeDropped());
+  TEST_ASSERT_EQUAL(0, q.takeDropped());  // 只报告上次以来的
+  TEST_ASSERT_TRUE(q.peek(v));
+  TEST_ASSERT_EQUAL(1, v);
+  TEST_ASSERT_EQUAL(4, q.size());
+  for (int i = 1; i <= 4; i++) {
+    TEST_ASSERT_TRUE(q.pop(v));
+    TEST_ASSERT_EQUAL(i, v);
+  }
+  TEST_ASSERT_TRUE(q.empty());
+}
+
+void test_isr_queue_index_wraps() {
+  // 8 位下标跑过很多圈（256 不是容量的倍数时也要对）
+  IsrQueue<uint16_t, 8> q;
+  uint16_t next = 0, expect = 0, v = 0;
+  for (int round = 0; round < 1000; round++) {
+    uint8_t n = static_cast<uint8_t>(1 + round % 8);
+    for (uint8_t i = 0; i < n; i++) TEST_ASSERT_TRUE(q.push(next++));
+    TEST_ASSERT_EQUAL(n, q.size());
+    while (q.pop(v)) TEST_ASSERT_EQUAL(expect++, v);
+  }
+  TEST_ASSERT_EQUAL(next, expect);
+  TEST_ASSERT_EQUAL(0, q.takeDropped());
+}
+
+void test_isr_queue_clear_and_dropped_wrap() {
+  IsrQueue<uint8_t, 2> q;
+  q.push(1);
+  q.push(2);
+  for (int i = 0; i < 300; i++) q.push(3);
+  TEST_ASSERT_EQUAL(300 % 256, q.takeDropped());
+  q.clear();
+  TEST_ASSERT_TRUE(q.empty());
+  TEST_ASSERT_TRUE(q.push(7));
+  uint8_t v = 0;
+  TEST_ASSERT_TRUE(q.pop(v));
+  TEST_ASSERT_EQUAL(7, v);
+}
+
+struct Sample {
+  uint32_t t;
+  int16_t value;
+};
+
+void test_isr_queue_struct_elements() {
+  IsrQueue<Sample, 16> q;
+  TEST_ASSERT_TRUE(q.push(Sample{100, -5}));
+  TEST_ASSERT_TRUE(q.push(Sample{200, 7}));
+  Sample s = {0, 0};
+  TEST_ASSERT_TRUE(q.pop(s));
+  TEST_ASSERT_EQUAL_UINT32(100, s.t);
+  TEST_ASSERT_EQUAL(-5, s.value);
+}
+
+// ---------- state ----------
+enum class Mode : uint8_t { Idle, Run, Stop };
+
+void test_state_machine_entered_and_elapsed() {
+  StateMachine<Mode> m(Mode::Idle);
+  TEST_ASSERT_TRUE(m.is(Mode::Idle));
+  TEST_ASSERT_EQUAL_UINT32(0, m.elapsed(5000));  // 第一次 update 之前不计时
+  TEST_ASSERT_TRUE(m.update(1000) == Mode::Idle);
+  TEST_ASSERT_TRUE(m.entered());  // 初始状态也算刚进入
+  TEST_ASSERT_TRUE(m.entered());  // 同一轮里多次查询一致
+  TEST_ASSERT_EQUAL_UINT32(0, m.transitions());
+  m.update(1100);
+  TEST_ASSERT_FALSE(m.entered());
+  TEST_ASSERT_EQUAL_UINT32(100, m.elapsed(1100));
+
+  m.go(Mode::Run, 1200);
+  TEST_ASSERT_FALSE(m.entered());  // 新状态从下一轮开始算“刚进入”
+  TEST_ASSERT_TRUE(m.is(Mode::Run));
+  TEST_ASSERT_TRUE(m.previous() == Mode::Idle);
+  TEST_ASSERT_TRUE(m.update(1250) == Mode::Run);
+  TEST_ASSERT_TRUE(m.entered());
+  TEST_ASSERT_EQUAL_UINT32(50, m.elapsed(1250));
+  TEST_ASSERT_FALSE(m.timedOut(1250, 51));
+  TEST_ASSERT_TRUE(m.timedOut(1251, 51));
+  m.update(1300);
+  TEST_ASSERT_FALSE(m.entered());
+
+  m.go(Mode::Run, 1400);  // 同一状态不算切换
+  m.update(1400);
+  TEST_ASSERT_FALSE(m.entered());
+  TEST_ASSERT_EQUAL_UINT32(200, m.elapsed(1400));
+  TEST_ASSERT_EQUAL_UINT32(1, m.transitions());
+
+  m.restart(1500);  // 要重新进入用 restart
+  m.update(1500);
+  TEST_ASSERT_TRUE(m.entered());
+  TEST_ASSERT_EQUAL_UINT32(0, m.elapsed(1500));
+  TEST_ASSERT_EQUAL_UINT32(2, m.transitions());
+}
+
+void test_state_machine_millis_wrap_and_double_go() {
+  StateMachine<Mode> m(Mode::Idle);
+  m.update(0xFFFFFF00u);
+  m.go(Mode::Run, 0xFFFFFFF0u);
+  m.go(Mode::Stop, 0xFFFFFFF8u);  // 同一轮里连转两次：previous 是中间那个
+  TEST_ASSERT_TRUE(m.previous() == Mode::Run);
+  m.update(0x10u);
+  TEST_ASSERT_TRUE(m.entered());
+  TEST_ASSERT_EQUAL_UINT32(0x18u, m.elapsed(0x10u));  // 跨过 millis() 回绕
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_clamp_sign_abs);
@@ -283,5 +404,11 @@ int main() {
   RUN_TEST(test_line_reader_overflow_drops_whole_line);
   RUN_TEST(test_parse_ints);
   RUN_TEST(test_battery);
+  RUN_TEST(test_isr_queue_fifo_and_full);
+  RUN_TEST(test_isr_queue_index_wraps);
+  RUN_TEST(test_isr_queue_clear_and_dropped_wrap);
+  RUN_TEST(test_isr_queue_struct_elements);
+  RUN_TEST(test_state_machine_entered_and_elapsed);
+  RUN_TEST(test_state_machine_millis_wrap_and_double_go);
   return UNITY_END();
 }
