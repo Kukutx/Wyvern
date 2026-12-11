@@ -16,7 +16,7 @@
 
 1. 复制 `WyvernCam/secrets.example.h` 为 `WyvernCam/secrets.h`。填家里 WiFi 就接入家里；留空则接入小车自己的热点 `Wyvern-Car`。
 2. 用 PlatformIO：在本目录运行 `pio run -t upload`，再 `pio device monitor` 看串口里打印的 IP。
-   用 Arduino IDE：打开 `WyvernCam/WyvernCam.ino`，开发板选 “AI Thinker ESP32-CAM”，分区选带 PSRAM 的默认项。
+   用 Arduino IDE：打开 `WyvernCam/WyvernCam.ino`，开发板选 “AI Thinker ESP32-CAM”，“Partition Scheme” 选 “Minimal SPIFFS (1.9MB APP with OTA/128KB SPIFFS)”（默认的 Huge APP 没有升级分区，选它就用不了无线升级；PlatformIO 已在 `platformio.ini` 里设好）。
 3. 没有 MB 底板时，烧录前要把 IO0 接 GND，烧完断开再上电。
 
 ## 使用
@@ -33,6 +33,18 @@
 | `GET /control?res=qvga\|vga\|svga&quality=10..63&flash=0\|1&vflip=0\|1&hmirror=0\|1` | 调参数 |
 
 默认 QVGA（320×240）：给模型看足够，图片约 10KB，传输和推理都快。
+
+## 无线升级
+
+摄像头装到车上以后就不方便再插 USB 了。在 `secrets.h` 里设置 `OTA_PASSWORD`（至少 8 位）并用 USB 烧录一次，之后摄像头连上网络（家里 WiFi 或小车热点）就能无线更新：
+
+```bash
+export WYVERN_OTA_PASSWORD=你的口令        # Windows PowerShell：$env:WYVERN_OTA_PASSWORD="你的口令"
+pio run -e esp32cam-ota -t upload          # 找不到 wyvern-cam.local 时加 --upload-port 摄像头的IP
+```
+
+Arduino IDE 里选网络端口 `wyvern-cam` 上传。升级时视频流会断开，写完自动重启；失败也会重启，继续运行旧固件。
+分区表必须是带升级分区的（见上面“烧录”），从默认的 Huge APP 换过来后第一次要用 USB 烧。
 
 ## 安全
 

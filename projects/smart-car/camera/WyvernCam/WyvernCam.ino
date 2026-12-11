@@ -16,6 +16,7 @@
 #include "config.h"
 #include "esp_camera.h"
 #include "esp_http_server.h"
+#include "esp_timer.h"
 #include "ota.h"
 
 static httpd_handle_t mainServer = nullptr;
@@ -72,13 +73,15 @@ static const char* sizeName(framesize_t s) {
 // ---------- 接口 ----------
 static esp_err_t sendStatus(httpd_req_t* req) {
   sensor_t* s = esp_camera_sensor_get();
+  // esp_timer 是 64 位微秒计数，不像 millis() 那样 49.7 天归零
+  unsigned long uptimeS = (unsigned long)(esp_timer_get_time() / 1000000);
   char json[256];
   snprintf(json, sizeof(json),
            "{\"fw\":\"%s\",\"res\":\"%s\",\"quality\":%d,\"vflip\":%d,\"hmirror\":%d,\"flash\":%d,"
            "\"ip\":\"%s\",\"rssi\":%d,\"psram\":%d,\"uptime_s\":%lu}",
            FW_VERSION, s ? sizeName((framesize_t)s->status.framesize) : "?", s ? s->status.quality : 0,
            s ? s->status.vflip : 0, s ? s->status.hmirror : 0, flashOn ? 1 : 0, WiFi.localIP().toString().c_str(),
-           WiFi.RSSI(), psramFound() ? 1 : 0, (unsigned long)(millis() / 1000));
+           WiFi.RSSI(), psramFound() ? 1 : 0, uptimeS);
   httpd_resp_set_type(req, "application/json");
   httpd_resp_set_hdr(req, "Cache-Control", "no-store");
   return httpd_resp_sendstr(req, json);
