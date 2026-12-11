@@ -79,6 +79,8 @@ jobs:
           path: ~/.platformio
           key: pio-cam-${{ runner.os }}-${{ hashFiles('projects/smart-car/camera/platformio.ini') }}
       - run: pip install platformio
+      - name: 无线升级代码与小车固件是同一份（改一处要同步另一处）
+        run: cmp WyvernCam/ota.h ../firmware/SmartCar/ota.h
       - name: 编译摄像头固件（ESP32-CAM）
         run: pio run -e esp32cam
       - name: 编译摄像头固件（带 secrets.h 和口令，覆盖家庭 WiFi 与鉴权分支）
