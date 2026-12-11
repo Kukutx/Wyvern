@@ -1,0 +1,41 @@
+# 仓库级检查：tools/ 的单元测试 + 仓库结构、链接、物料表、仿真工程检查。
+# 很快（半分钟内），所以每次推送都跑；Windows 上也跑一遍，保证工具在 Windows 下可用。
+name: repo-check
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tools:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            python: "3.10"
+          - os: ubuntu-latest
+            python: "3.13"
+          - os: windows-latest
+            python: "3.13"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python }}
+      - name: 工具单元测试
+        run: python -m unittest discover -s tools/tests -v
+      - name: 仓库检查
+        run: python tools/wyvern.py check
