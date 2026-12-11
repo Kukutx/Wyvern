@@ -505,6 +505,11 @@ void test_config_set_and_validate() {
   TEST_ASSERT_EQUAL(ConfigStatus::OutOfRange, narrowTable.set("counter", "-1"));
   TEST_ASSERT_EQUAL(ConfigStatus::Ok, narrowTable.set("counter", "5"));
   TEST_ASSERT_EQUAL(5, counter);
+  char nb[8];
+  TEST_ASSERT_TRUE(ConfigTable::format(narrow[0], nb, sizeof(nb)));
+  TEST_ASSERT_EQUAL_STRING("255", nb);
+  TEST_ASSERT_TRUE(ConfigTable::format(narrow[1], nb, sizeof(nb)));
+  TEST_ASSERT_EQUAL_STRING("5", nb);
 
   TEST_ASSERT_EQUAL(ConfigStatus::Ok, tunedTable.set("gain", "2.25"));
   TEST_ASSERT_EQUAL_FLOAT(2.25f, tuned.gain);
@@ -593,6 +598,15 @@ void test_config_format_json_and_command() {
   char* a5[] = {set, name, longName};
   TEST_ASSERT_FALSE(tunedTable.command(3, a5, out));
   TEST_ASSERT_EQUAL_STRING("name: too-long（最多 7 个字节）\n", out.text.c_str());
+  out.text.clear();
+  char v11[] = "11", beep[] = "beep", maybe[] = "maybe";
+  char* a8[] = {set, gain, v11};
+  TEST_ASSERT_FALSE(tunedTable.command(3, a8, out));
+  TEST_ASSERT_EQUAL_STRING("gain: out-of-range（0.00 .. 10.00）\n", out.text.c_str());
+  out.text.clear();
+  char* a9[] = {set, beep, maybe};
+  TEST_ASSERT_FALSE(tunedTable.command(3, a9, out));
+  TEST_ASSERT_EQUAL_STRING("beep: bad-value（1/0、true/false、on/off）\n", out.text.c_str());
   out.text.clear();
   char* a6[] = {set, zzz, v1};
   TEST_ASSERT_FALSE(tunedTable.command(3, a6, out));
