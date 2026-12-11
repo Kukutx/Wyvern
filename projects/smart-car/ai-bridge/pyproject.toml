@@ -14,7 +14,7 @@ dependencies = []
 claude = ["anthropic>=1.0"]
 vision = ["pillow>=10"]   # 本地颜色识别读 ESP32-CAM 的 JPEG；模拟器的 PNG 不需要
 local = ["openai>=1.40"]
-all = ["anthropic>=1.0", "openai>=1.40"]
+all = ["anthropic>=1.0", "openai>=1.40", "pillow>=10"]
 dev = ["pytest>=8", "pytest-cov>=6", "hypothesis>=6.100", "ruff==0.17.7", "mypy>=2.4"]
 
 [project.scripts]

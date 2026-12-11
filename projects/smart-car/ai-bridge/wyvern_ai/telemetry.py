@@ -22,6 +22,8 @@ from pathlib import Path
 from typing import Any
 from xml.sax.saxutils import escape
 
+from .guard import open_private
+
 FORMAT_VERSION = 1
 
 
@@ -40,7 +42,7 @@ class Recorder:
         self.clock = clock
         self.t0 = clock()
         path.parent.mkdir(parents=True, exist_ok=True)
-        self._f = path.open("a", encoding="utf-8")
+        self._f = open_private(path, "a")       # 含用户原话和模型回复，只给自己读
         self.write("start", version=FORMAT_VERSION, wall_time=datetime.now().isoformat(timespec="seconds"),
                    **(header or {}))
 

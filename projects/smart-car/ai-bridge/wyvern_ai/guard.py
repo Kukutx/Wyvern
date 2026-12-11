@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import os
 import re
 import threading
 import time
 from collections.abc import Callable, Iterable
+from pathlib import Path
+from typing import TextIO, cast
 
 
 class RateLimiter:
@@ -46,7 +49,7 @@ class RateLimiter:
         """距离下一次可用还要等几秒。"""
         with self._lock:
             self._refill()
-            return 0.0 if self._tokens >= 1.0 else (1.0 - self._tokens) / self.rate
+            return max(0.0, (1.0 - self._tokens) / self.rate)
 
 
 # URL 查询串或请求头形式出现的口令：token=xxx、X-Token: xxx、api_key=xxx 等
@@ -63,3 +66,19 @@ def redact(text: str, secrets: Iterable[str] = ()) -> str:
         if s and len(s) >= 4:
             out = out.replace(s, "***")
     return _SECRET_PARAM.sub(lambda m: f"{m.group(1)}{m.group(2)}***", out)
+
+
+def open_private(path: Path, mode: str = "w") -> TextIO:
+    """打开一个只有自己能读写的文本文件（新建时权限 0600；Windows 上按系统默认）。
+
+    用于对话记录、地图这类含隐私的本地文件：多用户电脑上别的账号读不到。mode 只能是 "w" 或 "a"。
+    """
+    if mode not in ("w", "a"):
+        raise ValueError("mode 只能是 'w' 或 'a'")
+    flags = os.O_WRONLY | os.O_CREAT | (os.O_APPEND if mode == "a" else os.O_TRUNC)
+    fd = os.open(path, flags, 0o600)
+    try:
+        return cast(TextIO, os.fdopen(fd, mode, encoding="utf-8"))
+    except BaseException:
+        os.close(fd)
+        raise
