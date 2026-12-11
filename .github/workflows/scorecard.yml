@@ -1,0 +1,59 @@
+# OpenSSF Scorecard：按开源供应链安全的通用清单给仓库打分（分支保护、依赖固定、工作流权限、
+# 代码审查、安全策略、模糊测试等十几项），每一项的问题作为代码扫描结果出现在 Security → Code scanning。
+# 结果同时发布到 api.scorecard.dev（公开仓库可选，发布后能用徽章和 API 查询）。
+#
+# 发布结果时 Scorecard 对工作流有限制：不能有顶层 env/defaults、顶层不能有写权限、
+# 这个 job 只能用 checkout、upload-artifact、upload-sarif 和 scorecard 自己的 action，不能有 run 步骤。
+# 改这个文件时保持这些条件，否则结果会被拒收（只在日志里给警告）。
+name: scorecard
+
+on:
+  # 分支保护或规则集变化时重新评分（Branch-Protection 检查）
+  branch_protection_rule:
+  schedule:
+    - cron: "41 4 * * 1"
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions: {}
+# 禁止读写 Actions 缓存（2026-09 加入的键），避免缓存投毒影响评分
+cache-mode: none
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  analysis:
+    name: Scorecard 评分
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # Scorecard 只评默认分支
+    if: github.event.repository.default_branch == github.ref_name
+    permissions:
+      security-events: write   # 上传 SARIF 到代码扫描
+      id-token: write          # 给发布到 api.scorecard.dev 的结果签名
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ossf/scorecard-action@23f22cd43608bae7a1f1fa2603d7314dee9538a5 # v2.6.0
+        with:
+          results_file: results.sarif
+          results_format: sarif
+          publish_results: true
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: scorecard-sarif
+          path: results.sarif
+          retention-days: 5
+
+      - uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        if: always()
+        with:
+          sarif_file: results.sarif
+          category: scorecard

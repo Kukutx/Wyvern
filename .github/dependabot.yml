@@ -1,42 +1,82 @@
-# 依赖自动更新：GitHub Actions（工作流里按提交哈希固定的版本）和各项目的 Python / 前端依赖。
-# 每周一检查，小版本和补丁合成一个 PR，减少打扰；安全更新不受这个节奏限制，随时发。
-# PlatformIO 的库和平台 Dependabot 不支持，靠 platformio.ini 里的版本范围管理。
+# 依赖自动更新：GitHub Actions（工作流和复合动作里按提交哈希固定的版本）、pre-commit 钩子、
+# 各项目的 Python / 前端依赖。
+#
+# - 每周一检查，小版本和补丁合成一个 PR，减少打扰。
+# - 新版本发布满 7 天才提（大版本 14 天）：被投毒的包通常几天内就会被发现和撤回，晚一周升级能躲开这类事故。
+# - 安全更新不受周期和冷却期限制，同一生态的安全修复合成一个 PR 随时发
+#   （要在仓库设置里打开 Dependabot security updates）。
+# - 目录用通配符，新项目加了 pyproject.toml / package.json 自动纳入，不用改这里。
+#
+# Dependabot 不支持 PlatformIO（platformio.ini）和 ESP-IDF 组件（idf_component.yml）：
+# 开发板平台全仓库固定同一确切版本，升级时手动改 templates/boards.json 和各项目，并跑一遍 CI。
 version: 2
 updates:
   - package-ecosystem: github-actions
+    directories:
+      - /                    # .github/workflows
+      - /.github/actions/*   # 复合动作
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ["*"]
+      actions-security:
+        applies-to: security-updates
+        patterns: ["*"]
+    commit-message:
+      prefix: ci
+
+  - package-ecosystem: pre-commit
     directory: /
     schedule:
       interval: weekly
       day: monday
+    cooldown:
+      default-days: 7
     groups:
-      actions:
+      pre-commit:
         patterns: ["*"]
     commit-message:
       prefix: ci
 
   - package-ecosystem: pip
     directories:
-      - /projects/*/ai-bridge
-      - /projects/*/*
-      - /tools
+      - /projects/*/*   # 例如 smart-car/ai-bridge
+      - /tools/*        # 例如 tools/site（文档站）
     schedule:
       interval: weekly
       day: monday
     versioning-strategy: increase-if-necessary
+    cooldown:
+      default-days: 7
+      semver-major-days: 14
     groups:
       python-minor:
         update-types: [minor, patch]
+      python-security:
+        applies-to: security-updates
+        patterns: ["*"]
     commit-message:
       prefix: deps
 
   - package-ecosystem: npm
     directories:
-      - /projects/*/web
+      - /projects/*/*   # 例如 smart-car/web
+      - /tools/*        # 例如 tools/sim（本地仿真）
     schedule:
       interval: weekly
       day: monday
+    cooldown:
+      default-days: 7
+      semver-major-days: 14
     groups:
-      web-minor:
+      npm-minor:
         update-types: [minor, patch]
+      npm-security:
+        applies-to: security-updates
+        patterns: ["*"]
     commit-message:
       prefix: deps

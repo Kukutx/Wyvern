@@ -81,9 +81,7 @@ jobs:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    # 需要在仓库设置里打开 Dependency graph（Settings → Advanced Security），否则接口返回 403。
-    # 打开之前先不阻塞合并；Python 依赖另有 pip-audit 兜底
-    continue-on-error: true
+    # 依赖仓库设置里的 Dependency graph（公开仓库默认开），关掉的话接口返回 403
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
