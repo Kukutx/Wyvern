@@ -89,7 +89,7 @@ def test_escape_is_emergency_stop(gateway, probe):
 
 
 def test_token_from_link_and_banner(gateway, probe):
-    _, url = gateway(SlowProvider, token="tok-123456789")
+    _, url = gateway(SlowProvider, token="tok-123456789")  # noqa: S106 测试口令
     p = probe(viewport={"width": 1280, "height": 800})
     p.page.goto(url)
     p.page.wait_for_selector("#banner:not([hidden])")

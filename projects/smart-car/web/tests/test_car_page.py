@@ -171,7 +171,7 @@ def test_every_language_fills_every_label(fake_car, probe):
 
 
 def test_token_flow(fake_car, probe):
-    car, url = fake_car(token="abcdef123456")
+    _car, url = fake_car(token="abcdef123456")  # noqa: S106 测试口令
     p = probe()
     p.page.goto(url)
     drag(p.page, "#stMain .base", 0, -100, hold_ms=200)

@@ -6,9 +6,8 @@ import gzip
 import json
 import re
 
-import pytest
-
 import build
+import pytest
 
 
 def test_artifacts_are_up_to_date():

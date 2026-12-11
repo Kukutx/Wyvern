@@ -38,6 +38,7 @@ sys.path.insert(0, str(WEB))
 sys.path.insert(0, str(WEB.parent / "ai-bridge"))
 
 import build  # noqa: E402
+
 from wyvern_ai.sim import SimCar  # noqa: E402
 
 FAILSAFE_MS = 500        # 与固件 config.h 一致
@@ -142,7 +143,7 @@ def make_http_handler(car: FakeCar):
             path = u.path
             if car.latency_ms:
                 time.sleep(car.latency_ms / 1000)
-            if car.loss and path != "/" and random.random() < car.loss:
+            if car.loss and path != "/" and random.random() < car.loss:  # noqa: S311 模拟丢包，不涉及安全
                 self.close_connection = True   # 模拟丢包：不回应直接断开
                 return
             if path in ("/", "/index.html"):
@@ -209,7 +210,7 @@ class WsServer:
         while not self._stop.is_set():
             try:
                 conn, _ = self.sock.accept()
-            except (socket.timeout, OSError):
+            except (TimeoutError, OSError):
                 continue
             threading.Thread(target=self._client, args=(conn,), daemon=True).start()
 
@@ -240,7 +241,7 @@ class WsServer:
         target = lines[0].split(" ")[1] if " " in lines[0] else "/"
         q = {k: v[0] for k, v in parse_qs(urlsplit(target).query).items()}
         key = headers.get("sec-websocket-key", "")
-        accept = base64.b64encode(hashlib.sha1((key + WS_GUID).encode()).digest()).decode()
+        accept = base64.b64encode(hashlib.sha1((key + WS_GUID).encode(), usedforsecurity=False).digest()).decode()
         send_lock = threading.Lock()
 
         def send(payload: bytes, opcode: int = 1) -> None:
@@ -349,11 +350,12 @@ def main() -> None:
         args.host, args.port, None if args.no_ws else args.ws_port,
         token=args.token, forbid=args.forbid, latency_ms=args.latency, loss=args.loss / 100, battery=args.battery,
     )
-    shown = "localhost" if args.host in ("127.0.0.1", "0.0.0.0") else args.host
+    shown = "localhost" if args.host in ("127.0.0.1", "0.0.0.0") else args.host  # noqa: S104 只是比较地址
     query = f"?ws={wsd.port}" if wsd else "?ws=0"
     frag = f"#token={args.token}" if args.token else ""
     print(f"遥控页面：http://{shown}:{args.port}/{query}{frag}")
-    print(f"AI 网关可连：wyvern-ai web --car http://{shown}:{args.port}" + (f" --token {args.token}" if args.token else ""))
+    token_arg = f" --token {args.token}" if args.token else ""
+    print(f"AI 网关可连：wyvern-ai web --car http://{shown}:{args.port}{token_arg}")
     print("Ctrl+C 退出")
     try:
         while True:

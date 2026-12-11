@@ -12,8 +12,10 @@ from http.server import ThreadingHTTPServer
 
 import pytest
 
+from wyvern_ai.camera import Image
+from wyvern_ai.car import CarError
 from wyvern_ai.runtime import Settings, build
-from wyvern_ai.web import host_allowed, is_loopback, make_handler
+from wyvern_ai.web import content_security_policy, create_server, host_allowed, is_loopback, make_handler
 
 
 class FakeProvider:
@@ -125,7 +127,7 @@ def test_body_and_text_limits(gateway):
 
 
 def test_token_required_except_page_and_stop(gateway):
-    _, port = gateway(token="s3cret-token-123")
+    _, port = gateway(token="s3cret-token-123")  # noqa: S106 测试口令
     assert call(port, "GET", "/")[0] == 200
     status, _, body = call(port, "GET", "/api/status")
     assert status == 401 and body["code"] == "unauthorized"
@@ -181,7 +183,83 @@ def test_info_status_and_camera(gateway):
 
 def test_helpers():
     assert is_loopback("127.0.0.1") and is_loopback("localhost") and is_loopback("::1")
-    assert not is_loopback("0.0.0.0") and not is_loopback("192.168.1.2")
+    assert not is_loopback("0.0.0.0") and not is_loopback("192.168.1.2")  # noqa: S104 只是比较地址
     assert host_allowed("192.168.4.1", frozenset()) and host_allowed("wyvern-car.local.", frozenset())
     assert not host_allowed("attacker.example", frozenset())
     assert host_allowed("my-pc", frozenset({"my-pc"}))
+
+
+class FakeCamera:
+    def __init__(self, fail: bool = False):
+        self.fail = fail
+
+    def capture(self):
+        if self.fail:
+            raise CarError("摄像头离线")
+        return Image(media_type="image/jpeg", data=b"\xff\xd8fake")
+
+
+def test_camera_endpoint(gateway):
+    rt, port = gateway()
+    rt.toolbox.camera = None
+    assert call(port, "GET", "/api/camera")[0] == 404
+    rt.toolbox.camera = FakeCamera()
+    status, headers, img = call(port, "GET", "/api/camera")
+    assert status == 200 and headers["Content-Type"] == "image/jpeg" and img == b"\xff\xd8fake"
+    rt.toolbox.camera = FakeCamera(fail=True)
+    status, _, body = call(port, "GET", "/api/camera")
+    assert status == 502 and body["code"] == "camera"
+
+
+def test_reset_head_and_unknown_paths(gateway):
+    rt, port = gateway()
+    assert call(port, "POST", "/api/reset", {})[0] == 200 and rt.provider.resets == 1
+    assert call(port, "HEAD", "/")[0] == 200
+    assert call(port, "GET", "/nope")[0] == 404
+    assert call(port, "POST", "/api/nope", {})[0] == 404
+    assert call(port, "POST", "/api/chat", [1, 2])[2]["code"] == "bad_json"
+    origin = {"Origin": "http://[bad"}
+    assert call(port, "POST", "/api/chat", {"text": "x"}, origin)[0] == 403
+    assert call(port, "GET", "/", headers={"Host": "[bad"})[0] == 403
+
+
+def test_car_errors_are_reported(gateway, monkeypatch):
+    rt, port = gateway(fail=True)
+
+    def broken(*_a, **_kw):
+        raise CarError("连不上小车")
+
+    monkeypatch.setattr(rt.car, "status", broken)
+    st = call(port, "GET", "/api/status")[2]
+    assert st["error"] == "连不上小车" and "status" not in st
+    monkeypatch.setattr(rt.motion, "emergency_stop", broken)
+    status, _, body = call(port, "POST", "/api/stop")
+    assert status == 502 and body["code"] == "car"
+    # 模型出错、停车也失败时仍然返回 500，不让异常冒到连接层
+    assert call(port, "POST", "/api/chat", {"text": "go"})[2]["code"] == "model"
+
+
+def test_csp_without_inline_code():
+    csp = content_security_policy("<html><body>no scripts</body></html>")
+    assert "script-src 'none'" in csp and "style-src 'none'" in csp
+
+
+def test_create_server_token_and_urls(monkeypatch):
+    rt = build(Settings(car="sim"), with_provider=False)
+    monkeypatch.delenv("WYVERN_WEB_TOKEN", raising=False)
+    monkeypatch.setenv("WYVERN_WEB_HOSTS", "my-pc, Car.Lan")
+    server, token, urls = create_server(rt, "127.0.0.1", 0)
+    try:
+        assert token == "" and urls == [f"http://localhost:{server.server_address[1]}/"]
+    finally:
+        server.server_close()
+    # 监听所有网卡：没给口令就自动生成，链接里带上
+    server, token, urls = create_server(rt, "0.0.0.0", 0)  # noqa: S104 测试监听所有网卡时的口令
+    try:
+        assert len(token) >= 20 and all(u.endswith(f"#token={token}") for u in urls)
+    finally:
+        server.server_close()
+    monkeypatch.setenv("WYVERN_WEB_TOKEN", "from-env-token")
+    server, token, _ = create_server(rt, "0.0.0.0", 0)  # noqa: S104 同上
+    server.server_close()
+    assert token == "from-env-token"  # noqa: S105 测试口令

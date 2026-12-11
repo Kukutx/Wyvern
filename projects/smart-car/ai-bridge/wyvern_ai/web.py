@@ -249,7 +249,7 @@ def make_handler(rt: Runtime, token: str = "", extra_hosts: frozenset[str] = fro
                 info["status"] = ui_status(rt.car.status())
             except CarError as e:
                 info["error"] = str(e)
-            if rt.is_sim:
+            if isinstance(rt.car, SimCar):
                 info["pose"] = rt.car.pose()
             return info
 
@@ -371,20 +371,40 @@ def _lan_ip() -> str | None:
         return None
 
 
-def serve(rt: Runtime, host: str = "127.0.0.1", port: int = 8765, token: str | None = None) -> None:
+# 监听所有网卡的写法（只用来比较，不是绑定）
+_ANY_ADDR = ("0.0.0.0", "::", "")  # noqa: S104
+
+
+def create_server(
+    rt: Runtime, host: str = "127.0.0.1", port: int = 8765, token: str | None = None
+) -> tuple[ThreadingHTTPServer, str, list[str]]:
+    """建好服务（还没开始监听循环），返回服务、实际口令和给人看的访问地址。
+
+    监听本机以外的地址时必须有口令：没传也没设 WYVERN_WEB_TOKEN 就随机生成一个。
+    """
     token = token if token is not None else os.environ.get("WYVERN_WEB_TOKEN", "")
     if not token and not is_loopback(host):
         token = secrets.token_urlsafe(18)
     extra = frozenset(h.strip().lower() for h in os.environ.get("WYVERN_WEB_HOSTS", "").split(",") if h.strip())
-    if host not in ("0.0.0.0", "::", "") and not is_loopback(host):
+    if host not in _ANY_ADDR and not is_loopback(host):
         extra |= {host.lower()}
     server = ThreadingHTTPServer((host, port), make_handler(rt, token, extra))
+    port = server.server_address[1]
     frag = f"#token={token}" if token else ""
-    print(f"AI 网关已启动：http://localhost:{port}/{frag}  （Ctrl+C 退出）")
+    urls = [f"http://localhost:{port}/{frag}"]
     if not is_loopback(host):
-        lan = host if host not in ("0.0.0.0", "::", "") else _lan_ip()
+        lan = host if host not in _ANY_ADDR else _lan_ip()
         if lan:
-            print(f"手机或其他电脑：http://{lan}:{port}/{frag}")
+            urls.append(f"http://{lan}:{port}/{frag}")
+    return server, token, urls
+
+
+def serve(rt: Runtime, host: str = "127.0.0.1", port: int = 8765, token: str | None = None) -> None:
+    server, token, urls = create_server(rt, host, port, token)
+    print(f"AI 网关已启动：{urls[0]}  （Ctrl+C 退出）")
+    for url in urls[1:]:
+        print(f"手机或其他电脑：{url}")
+    if token and not is_loopback(host):
         print("链接里带访问口令，只发给自己的设备。")
     try:
         server.serve_forever()

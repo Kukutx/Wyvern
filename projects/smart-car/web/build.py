@@ -41,7 +41,9 @@ class Page:
 
 PAGES = {
     "car": Page("car", "wyvern.car.v1", PROJECT / "firmware/SmartCar/web_page.h", "header", 22 * 1024),
-    "gateway": Page("gateway", "wyvern.gateway.v1", PROJECT / "ai-bridge/wyvern_ai/static/gateway.html", "html", 28 * 1024),
+    "gateway": Page(
+        "gateway", "wyvern.gateway.v1", PROJECT / "ai-bridge/wyvern_ai/static/gateway.html", "html", 28 * 1024
+    ),
 }
 
 FAVICON = (
