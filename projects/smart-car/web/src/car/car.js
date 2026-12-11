@@ -30,7 +30,7 @@ const S = createStore(STORE_KEY, {
 // 相对当前页面目录拼接口地址，经 /api/gateway/<id> 这类代理路径访问时也对（不论末尾有没有斜杠）
 const BASE = location.pathname.replace(/[^/]*\.[^/]*$/, '').replace(/\/?$/, '/');
 const qs = new URLSearchParams(location.search);
-const WS_PORT = qs.has('ws')
+let WS_PORT = qs.has('ws')
   ? (parseInt(qs.get('ws'), 10) || 0)
   : (location.protocol === 'http:' && BASE === '/' && (location.port === '' || location.port === '80') ? 81 : 0);
 let token = readToken(localStorage, TOKEN_KEY);
@@ -121,8 +121,15 @@ function httpGet(path, timeout) {
 
 function loadInfo() {
   link.infoTried = true;
-  httpGet('api/info', 2500).then(i => { info = i || {}; renderStatus(); }, () => { /* 旧固件没有这个接口 */ });
+  httpGet('api/info', 2500).then(i => {
+    info = i || {};
+    // 固件明确说没有 WebSocket（仿真模式）时不再尝试连接
+    if (info.features && info.features.ws === 0 && !qs.has('ws')) { WS_PORT = 0; dropWs(); clearTimeout(link.wsTimer); }
+    renderStatus();
+  }, () => { /* 旧固件没有这个接口 */ });
 }
+
+const limit = (k, def) => +((info.limits && info.limits[k]) || info[k]) || def;
 
 function transmit(c, now) {
   if (link.auth) return;
@@ -229,7 +236,7 @@ function onStatus(s) {
 
 function renderStatus() {
   if (!st) return;
-  const obst = +info.obstacle_cm || 20;
+  const obst = limit('obstacle_cm', 20);
   const d = typeof st.d === 'number' && st.d >= 0 ? st.d : null;
   const tile = $('#distTile');
   $('#dist').textContent = d == null ? '--' : Math.round(d);
@@ -257,15 +264,23 @@ function renderStatus() {
   bat.hidden = typeof st.bat !== 'number';
   if (!bat.hidden) {
     $('#bat').textContent = st.bat.toFixed(1);
-    bat.dataset.zone = st.bat < 6.4 ? 'bad' : st.bat < 6.8 ? 'warn' : 'ok';
+    // 固件给了分级就用固件的（阈值在 config.h），否则按 2 节锂电粗略估计
+    const lvl = st.batl;
+    bat.dataset.zone = lvl === 'critical' ? 'bad' : lvl === 'low' ? 'warn' : lvl === 'ok' ? 'ok' : st.bat < 6.4 ? 'bad' : st.bat < 6.8 ? 'warn' : 'ok';
   }
 
   // 别人（AI 网关、串口）在控制时提示一下，免得以为车失控
   const tag = $('#remote');
   const remote = (+st.rem || 0) > 0 && !wasMoving && performance.now() - lastMoveAt > 700;
   const mode = typeof st.mode === 'string' && st.mode !== 'manual' ? st.mode : '';
-  tag.hidden = !remote && !mode;
-  if (!tag.hidden) tag.textContent = mode ? t('mode', { m: STRINGS['mode_' + mode] ? t('mode_' + mode) : mode }) : t('remoteActive');
+  const goal = st.goal && st.goal.st === 'run' ? st.goal : null;
+  let text = '';
+  if (goal) text = t('goalRun', { k: STRINGS['goal_' + goal.k] ? t('goal_' + goal.k) : goal.k, p: Math.round((+goal.p || 0) / 10) });
+  else if (st.scan) text = t('scanning');
+  else if (mode) text = t('mode', { m: STRINGS['mode_' + mode] ? t('mode_' + mode) : mode });
+  else if (remote) text = t('remoteActive');
+  tag.hidden = !text;
+  tag.textContent = text;
 }
 
 // ---------- 摇杆 ----------
@@ -603,9 +618,10 @@ function renderAbout() {
     [t('aboutLink'), $('#link').textContent],
     [t('aboutIp'), (st && st.ip) || '—'],
   ];
-  for (const k in info) {
-    const v = info[k];
-    if (v !== null && typeof v !== 'object') rows.push([k, String(v)]);
+  if (info.fw) rows.push([t('aboutFw'), info.fw]);
+  if (info.features) {
+    const on = Object.keys(info.features).filter(k => info.features[k]);
+    rows.push([t('aboutFeatures'), on.map(k => (STRINGS['feat_' + k] ? t('feat_' + k) : k)).join(', ') || '—']);
   }
   rows.push([t('aboutPage'), BUILD]);
   const dl = $('#about');

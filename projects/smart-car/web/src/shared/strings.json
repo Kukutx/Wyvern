@@ -1,17 +1,107 @@
 {
-  "settings": { "zh": "设置", "en": "Settings", "it": "Impostazioni" },
-  "close": { "zh": "关闭", "en": "Close", "it": "Chiudi" },
-  "secLook": { "zh": "外观", "en": "Appearance", "it": "Aspetto" },
-  "theme": { "zh": "主题", "en": "Theme", "it": "Tema" },
-  "themeAuto": { "zh": "自动", "en": "Auto", "it": "Auto" },
-  "themeDark": { "zh": "深色", "en": "Dark", "it": "Scuro" },
-  "themeLight": { "zh": "浅色", "en": "Light", "it": "Chiaro" },
-  "accent": { "zh": "强调色", "en": "Accent color", "it": "Colore principale" },
-  "language": { "zh": "语言", "en": "Language", "it": "Lingua" },
-  "langAuto": { "zh": "跟随系统", "en": "System default", "it": "Come il sistema" },
-  "secAbout": { "zh": "关于", "en": "About", "it": "Informazioni" },
-  "save": { "zh": "保存", "en": "Save", "it": "Salva" },
-  "token": { "zh": "访问口令", "en": "Access token", "it": "Token di accesso" },
-  "resetAll": { "zh": "恢复默认设置", "en": "Reset to defaults", "it": "Ripristina predefiniti" },
-  "resetDone": { "zh": "已恢复默认设置", "en": "Settings reset", "it": "Impostazioni ripristinate" }
+  "settings": {
+    "zh": "设置",
+    "en": "Settings",
+    "it": "Impostazioni"
+  },
+  "close": {
+    "zh": "关闭",
+    "en": "Close",
+    "it": "Chiudi"
+  },
+  "secLook": {
+    "zh": "外观",
+    "en": "Appearance",
+    "it": "Aspetto"
+  },
+  "theme": {
+    "zh": "主题",
+    "en": "Theme",
+    "it": "Tema"
+  },
+  "themeAuto": {
+    "zh": "自动",
+    "en": "Auto",
+    "it": "Auto"
+  },
+  "themeDark": {
+    "zh": "深色",
+    "en": "Dark",
+    "it": "Scuro"
+  },
+  "themeLight": {
+    "zh": "浅色",
+    "en": "Light",
+    "it": "Chiaro"
+  },
+  "accent": {
+    "zh": "强调色",
+    "en": "Accent color",
+    "it": "Colore principale"
+  },
+  "language": {
+    "zh": "语言",
+    "en": "Language",
+    "it": "Lingua"
+  },
+  "langAuto": {
+    "zh": "跟随系统",
+    "en": "System default",
+    "it": "Come il sistema"
+  },
+  "secAbout": {
+    "zh": "关于",
+    "en": "About",
+    "it": "Informazioni"
+  },
+  "save": {
+    "zh": "保存",
+    "en": "Save",
+    "it": "Salva"
+  },
+  "token": {
+    "zh": "访问口令",
+    "en": "Access token",
+    "it": "Token di accesso"
+  },
+  "resetAll": {
+    "zh": "恢复默认设置",
+    "en": "Reset to defaults",
+    "it": "Ripristina predefiniti"
+  },
+  "resetDone": {
+    "zh": "已恢复默认设置",
+    "en": "Settings reset",
+    "it": "Impostazioni ripristinate"
+  },
+  "mode_line": {
+    "zh": "循迹",
+    "en": "Line following",
+    "it": "Inseguimento linea"
+  },
+  "goalRun": {
+    "zh": "执行中：{k} {p}%",
+    "en": "Running: {k} {p}%",
+    "it": "In corso: {k} {p}%"
+  },
+  "goal_move": {
+    "zh": "直行",
+    "en": "drive",
+    "it": "avanzamento"
+  },
+  "goal_turn": {
+    "zh": "转向",
+    "en": "turn",
+    "it": "rotazione"
+  },
+  "scanning": {
+    "zh": "扫描中",
+    "en": "Scanning",
+    "it": "Scansione"
+  },
+  "batteryV": {
+    "zh": "电池 {v} V",
+    "en": "Battery {v} V",
+    "it": "Batteria {v} V"
+  }
 }

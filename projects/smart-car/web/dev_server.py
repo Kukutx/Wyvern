@@ -3,7 +3,7 @@
 
 - 页面每次请求都从 web/src/ 现场构建，改完源码刷新即可看到。
 - 接口和固件一致：/drive、/status、/api/status、/api/drive、/api/stop、/api/info，外加 WebSocket。
-- 小车用 ai-bridge 里的模拟器（3m × 3m 房间，离墙 20cm 拦截前进），AI 网关也能直接连它：
+- 小车用 ai-bridge 里的模拟器（3m × 3m 房间，离墙 20cm 拦截前进，带电池、码盘、循迹线），AI 网关也能直接连它：
       wyvern-ai web --car http://localhost:8080
 - 可以模拟弱网（--latency、--loss）、口令（--token）和“家庭网络未设口令”（--forbid）。
 
@@ -38,7 +38,7 @@ sys.path.insert(0, str(WEB))
 sys.path.insert(0, str(WEB.parent / "ai-bridge"))
 
 import build  # noqa: E402
-from wyvern_ai.car import SimCar  # noqa: E402
+from wyvern_ai.sim import SimCar  # noqa: E402
 
 FAILSAFE_MS = 500        # 与固件 config.h 一致
 API_MAX_MS = 5000
@@ -52,11 +52,13 @@ class FakeCar:
     def __init__(self, token: str = "", forbid: bool = False, latency_ms: int = 0, loss: float = 0.0,
                  battery: float | None = None):
         self.sim = SimCar()
+        if battery is not None:
+            self.sim.battery_v = battery
         self.token = token
         self.forbid = forbid
         self.latency_ms = latency_ms
         self.loss = loss
-        self.battery = battery
+        self.ws = False                   # 有没有开 WebSocket，写进 /api/info 的 features.ws
         self.commands: list[str] = []     # 收到的控制指令，测试用
         self.stops = 0                    # /api/stop 调用次数
         self.lock = threading.Lock()
@@ -84,15 +86,30 @@ class FakeCar:
         return True
 
     def status(self) -> dict:
+        """按固件 statusJson() 的格式输出。"""
         s = self.sim.status()
-        out = {
+        out: dict = {
             "l": s.left, "r": s.right,
             "d": -1 if s.distance_cm is None else round(s.distance_cm, 1),
-            "b": 1 if s.blocked else 0, "rem": s.remaining_ms, "ip": "dev",
+            "b": 1 if s.blocked else 0, "rem": s.remaining_ms, "ip": "dev", "mode": s.mode,
         }
-        if self.battery is not None:
-            out["bat"] = self.battery
+        if s.goal:
+            out["goal"] = {"k": s.goal.kind, "st": s.goal.state, "p": round(s.goal.progress * 1000)}
+        if s.odometry:
+            out["odo"] = [round(v, 1) for v in s.odometry]
+        if s.battery_v is not None:
+            out["bat"] = round(s.battery_v, 2)
+            out["batl"] = s.battery_level
+        if s.scanning:
+            out["scan"] = 1
         return out
+
+    def info(self) -> dict:
+        """按固件 infoJson() 的格式输出。"""
+        i = self.sim.info()
+        features = {k: int(v) for k, v in i.features.items()}
+        features["ws"] = int(self.ws)
+        return {"fw": "dev", "sim": 0, "features": features, "limits": dict(i.limits), "geometry": dict(i.geometry)}
 
     def token_ok(self, given: str) -> bool:
         return not self.token or hmac.compare_digest(given.encode(), self.token.encode())
@@ -145,7 +162,7 @@ def make_http_handler(car: FakeCar):
                 self._json(car.status())
                 return
             if path == "/api/info":
-                self._json({"fw": "dev", "obstacle_cm": car.sim.obstacle_cm, "api_max_ms": API_MAX_MS, "max_duty": 255})
+                self._json(car.info())
                 return
             if path in ("/drive", "/api/drive"):
                 if self.headers.get("X-Wyvern") != "1":
@@ -311,6 +328,7 @@ def start(host: str = "127.0.0.1", http_port: int = 8080, ws_port: int | None = 
     wsd = None
     if ws_port is not None:
         wsd = WsServer(car, host, ws_port)
+        car.ws = True
         threading.Thread(target=wsd.serve_forever, daemon=True).start()
     return car, httpd, wsd
 

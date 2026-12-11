@@ -6,6 +6,7 @@
     GET  /             页面
     GET  /api/info     模型、小车、模拟器墙体等静态信息
     GET  /api/status   小车状态 + 本轮已执行的步骤（busy=true 时页面据此实时显示进度）
+    GET  /api/camera   摄像头拍一张（有摄像头时；模拟器自带一个）
     POST /api/chat     {"text": "..."} → {"reply", "steps", "actions"}
     POST /api/stop     急停（不需要口令，任何能访问到网关的人都可以停车）
     POST /api/reset    清空对话记忆
@@ -31,13 +32,15 @@ import secrets
 import socket
 import sys
 import threading
+from dataclasses import asdict
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib import resources
 from urllib.parse import urlsplit
 
 from . import __version__
-from .car import CarError, SimCar
+from .car import CarError, CarStatus
 from .runtime import Runtime, describe_event
+from .sim import SimCar
 
 MAX_BODY = 16 * 1024
 MAX_TEXT = 500
@@ -69,7 +72,7 @@ def content_security_policy(page: str) -> str:
     return (
         "default-src 'none'; "
         f"script-src {hashes('script')}; style-src {hashes('style')}; "
-        "img-src data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+        "img-src data: blob:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
     )
 
 
@@ -97,6 +100,15 @@ def host_allowed(hostname: str, extra: frozenset[str]) -> bool:
         return True
     except ValueError:
         return False
+
+
+def ui_status(st: CarStatus) -> dict:
+    """页面用的完整状态（CarStatus.to_dict 是给模型看的精简版，没有轮速等字段）。"""
+    out = asdict(st)
+    if st.distance_cm is not None:
+        out["distance_cm"] = round(st.distance_cm, 1)
+    out["moving"] = st.left != 0 or st.right != 0
+    return out
 
 
 def step_dict(e) -> dict:
@@ -217,6 +229,8 @@ def make_handler(rt: Runtime, token: str = "", extra_hosts: frozenset[str] = fro
                 self._json(200, self._status())
             elif path == "/api/info":
                 self._json(200, self._info())
+            elif path == "/api/camera":
+                self._camera()
             else:
                 self._error(404, "not_found", "not found")
 
@@ -232,7 +246,7 @@ def make_handler(rt: Runtime, token: str = "", extra_hosts: frozenset[str] = fro
                 "steps": [step_dict(e) for e in list(rt.toolbox.events)] if busy else [],
             }
             try:
-                info["status"] = rt.car.status().to_dict()
+                info["status"] = ui_status(rt.car.status())
             except CarError as e:
                 info["error"] = str(e)
             if rt.is_sim:
@@ -241,6 +255,7 @@ def make_handler(rt: Runtime, token: str = "", extra_hosts: frozenset[str] = fro
 
         def _info(self) -> dict:
             s = rt.settings
+            car_info = rt.motion.info
             out: dict = {
                 "provider": s.provider,
                 "model": getattr(rt.provider, "model", ""),
@@ -249,11 +264,26 @@ def make_handler(rt: Runtime, token: str = "", extra_hosts: frozenset[str] = fro
                 "version": __version__,
                 "token_required": bool(token),
                 "max_text": MAX_TEXT,
+                "camera": rt.toolbox.camera is not None,
+                "obstacle_cm": car_info.limit("obstacle_cm"),
+                "car_info": asdict(car_info),
             }
             if isinstance(rt.car, SimCar):
                 out["walls"] = [list(w) for w in rt.car.walls]
-                out["obstacle_cm"] = rt.car.obstacle_cm
+                out["line_path"] = [list(p) for p in rt.car.line_path]
             return out
+
+        def _camera(self) -> None:
+            cam = rt.toolbox.camera
+            if cam is None:
+                self._error(404, "no_camera", "没有摄像头")
+                return
+            try:
+                img = cam.capture()
+            except CarError as e:
+                self._error(502, "camera", str(e))
+                return
+            self._send(200, img.data, img.media_type)
 
         # ---------- POST ----------
         def do_POST(self):

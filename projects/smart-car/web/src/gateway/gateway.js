@@ -98,6 +98,15 @@ function stepInfo(s) {
   switch (s.name) {
     case 'move': text = t(+a.distance_cm < 0 ? 'stepBack' : 'stepMove', { cm: num(Math.abs(+a.distance_cm)) }); break;
     case 'turn': text = t(+a.degrees < 0 ? 'stepLeft' : 'stepRight', { deg: num(Math.abs(+a.degrees)) }); break;
+    case 'go_to': text = t('stepGoTo', { x: num(a.x), y: num(a.y) }); break;
+    case 'follow_line': text = t('stepLine', { s: num(a.seconds) }); break;
+    case 'scan':
+      text = t('stepScan', { a: a.from_deg, b: a.to_deg });
+      if (r.most_open_angle != null) text += t('stepScanBest', { deg: num(r.most_open_angle) });
+      break;
+    case 'look': text = t('stepLook'); break;
+    case 'get_pose': text = t('stepPose', { x: num(r.x_cm), y: num(r.y_cm), h: num(r.heading_deg) }); break;
+    case 'reset_pose': text = t('stepResetPose'); break;
     case 'drive': text = t('stepDrive', { x: a.x, y: a.y, speed: a.speed, ms: a.duration_ms }); break;
     case 'stop': text = t('stepStop'); break;
     case 'wait': text = t('stepWait', { s: num(a.seconds) }); break;
@@ -111,6 +120,7 @@ function stepInfo(s) {
   let cls = '';
   if (r.result === 'blocked') { text += t('stepBlocked'); cls = 'warn'; }
   else if (r.result === 'aborted') { text += t('stepAborted'); cls = 'warn'; }
+  else if (r.result === 'lost') { text += t('stepLost'); cls = 'warn'; }
   else if (r.ok === false) { text += t('stepFailed', { e: r.error || r.detail || '' }); cls = 'bad'; }
   return { text, cls };
 }
@@ -137,7 +147,7 @@ function setBusy(on) {
     typing.setAttribute('aria-label', t('thinking'));
     typing.append(el('i'), el('i'), el('i'));
     log.append(steps, typing);
-    pending = { steps, typing };
+    pending = { steps, typing, looks: 0 };
     scrollDown();
   } else if (pending) {
     pending.steps.remove();
@@ -158,6 +168,7 @@ function send(text) {
   api('api/chat', { text }, 180000).then(data => {
     setBusy(false);
     addEntry({ kind: 'ai', text: data.reply, steps: data.steps || [] }, true);
+    if ((data.steps || []).some(s => s.name === 'look')) refreshCam();
   }, err => {
     setBusy(false);
     const code = err.body && err.body.code;
@@ -293,7 +304,7 @@ function renderLink() {
   const pill = $('#link');
   pill.dataset.state = state;
   pill.textContent = text;
-  pill.title = (lastStatus && lastStatus.error) || '';
+  pill.title = (lastStatus && lastStatus.error) || text;
   const banner = $('#banner');
   banner.hidden = !authNeeded && failures < 2;
   if (authNeeded) { $('#bannerText').textContent = t('bannerAuth'); $('#bannerBtn').textContent = t('enterToken'); }
@@ -323,8 +334,23 @@ function renderStatus(s) {
   };
   wheel(c.left, $('#wl'), $('#wlv'));
   wheel(c.right, $('#wr'), $('#wrv'));
+  const bat = $('#bat');
+  bat.hidden = c.battery_v == null;
+  if (!bat.hidden) {
+    bat.textContent = t('batteryV', { v: num(c.battery_v) });
+    bat.className = 'badge' + (c.battery_level === 'critical' ? ' bad' : c.battery_level === 'low' ? ' warn' : '');
+  }
+  const mode = $('#mode');
+  mode.hidden = !c.mode || c.mode === 'manual';
+  if (!mode.hidden) mode.textContent = STRINGS['mode_' + c.mode] ? t('mode_' + c.mode) : c.mode;
+  const goal = $('#goal');
+  goal.hidden = !c.goal || c.goal.state !== 'run';
+  if (!goal.hidden) goal.textContent = t('goalRun', { k: STRINGS['goal_' + c.goal.kind] ? t('goal_' + c.goal.kind) : c.goal.kind, p: Math.round(c.goal.progress * 100) });
+  $('#scan').hidden = !c.scanning;
   if (busy && pending && Array.isArray(s.steps)) {
     renderSteps(s.steps, pending.steps);
+    const looks = s.steps.filter(x => x.name === 'look').length;
+    if (looks > pending.looks) { pending.looks = looks; refreshCam(); }
     scrollDown();
   }
   if (s.pose) addPose(s.pose, d);
@@ -357,6 +383,7 @@ function drawMap() {
   const css = getComputedStyle(document.documentElement);
   const col = n => css.getPropertyValue(n).trim();
   const walls = info.walls || [[-150, -150, 150, -150], [150, -150, 150, 150], [150, 150, -150, 150], [-150, 150, -150, -150]];
+  const line = info.line_path || [];
   let ext = 50;
   walls.forEach(([x1, y1, x2, y2]) => { ext = Math.max(ext, Math.abs(x1), Math.abs(y1), Math.abs(x2), Math.abs(y2)); });
   const scale = (w * dpr) / 2 / (ext * 1.08);
@@ -382,6 +409,17 @@ function drawMap() {
   ctx.beginPath();
   walls.forEach(([x1, y1, x2, y2]) => { ctx.moveTo(X(x1), Y(y1)); ctx.lineTo(X(x2), Y(y2)); });
   ctx.stroke();
+  // 循迹用的黑线
+  if (line.length > 1) {
+    ctx.strokeStyle = col('--dim');
+    ctx.globalAlpha = 0.6;
+    ctx.lineWidth = 2 * scale;
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    line.forEach(([x, y], i) => (i ? ctx.lineTo(X(x), Y(y)) : ctx.moveTo(X(x), Y(y))));
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
   // 轨迹
   if (trail.length > 1) {
     ctx.strokeStyle = col('--accent');
@@ -425,11 +463,34 @@ function drawMap() {
 $('#clearTrail').addEventListener('click', () => { trail = lastPose ? [{ x: lastPose.x, y: lastPose.y }] : []; drawMap(); });
 if (window.ResizeObserver) new ResizeObserver(drawMap).observe(canvas);
 
+// ---------- 摄像头 ----------
+// 图片要带口令头，所以用 fetch 取回再转成 blob 地址
+let camUrl = '';
+function refreshCam() {
+  if (!info.camera) return;
+  const headers = token ? { 'X-Token': token } : {};
+  fetch('api/camera', { cache: 'no-store', headers }).then(r => {
+    if (!r.ok) throw new Error(r.status);
+    return r.blob();
+  }).then(b => {
+    if (camUrl) URL.revokeObjectURL(camUrl);
+    camUrl = URL.createObjectURL(b);
+    const img = $('#cam');
+    img.src = camUrl;
+    img.alt = t('cameraAlt');
+    img.hidden = false;
+  }, () => toast(t('cameraFail'), true));
+}
+$('#camBtn').addEventListener('click', refreshCam);
+
 // ---------- 网关信息 ----------
 function loadInfo() {
   api('api/info', undefined, 4000).then(i => {
     info = i || {};
     $('#model').textContent = [info.provider, info.model, info.car].filter(Boolean).join(' · ');
+    $('#camCard').hidden = !info.camera;
+    if (info.camera && !camUrl) refreshCam();
+    drawMap();
   }, () => setTimeout(loadInfo, 3000));
 }
 
@@ -438,6 +499,7 @@ function renderAbout() {
     [t('aboutProvider'), info.provider],
     [t('aboutModel'), info.model],
     [t('aboutCar'), info.car],
+    [t('aboutFw'), info.car_info && info.car_info.fw !== 'unknown' ? info.car_info.fw : ''],
     [t('aboutServer'), info.version],
     [t('aboutPage'), BUILD],
   ];

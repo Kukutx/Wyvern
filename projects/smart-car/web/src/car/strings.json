@@ -89,11 +89,6 @@
     "en": "Mode: {m}",
     "it": "Modalità: {m}"
   },
-  "mode_line": {
-    "zh": "循迹",
-    "en": "Line following",
-    "it": "Inseguimento linea"
-  },
   "blocked": {
     "zh": "前方有障碍，已禁止前进",
     "en": "Obstacle ahead, forward blocked",
@@ -373,5 +368,45 @@
     "zh": "小车没有设置口令，通过家庭网络只能查看、不能遥控。请直连小车热点，或在 secrets.h 里设置 API_TOKEN。",
     "en": "The car has no token set, so over your home network you can watch but not drive. Connect to the car's Wi-Fi, or set API_TOKEN in secrets.h.",
     "it": "L'auto non ha un token impostato: dalla rete di casa puoi solo osservare, non guidare. Collegati al Wi-Fi dell'auto oppure imposta API_TOKEN in secrets.h."
+  },
+  "aboutFw": {
+    "zh": "固件版本",
+    "en": "Firmware",
+    "it": "Firmware"
+  },
+  "aboutFeatures": {
+    "zh": "已装模块",
+    "en": "Modules",
+    "it": "Moduli"
+  },
+  "feat_ultrasonic": {
+    "zh": "超声波",
+    "en": "ultrasonic",
+    "it": "ultrasuoni"
+  },
+  "feat_encoders": {
+    "zh": "测速码盘",
+    "en": "wheel encoders",
+    "it": "encoder ruote"
+  },
+  "feat_battery": {
+    "zh": "电池检测",
+    "en": "battery monitor",
+    "it": "monitor batteria"
+  },
+  "feat_servo": {
+    "zh": "舵机扫描",
+    "en": "servo scan",
+    "it": "scansione servo"
+  },
+  "feat_line": {
+    "zh": "循迹",
+    "en": "line sensors",
+    "it": "sensori di linea"
+  },
+  "feat_ws": {
+    "zh": "WebSocket",
+    "en": "WebSocket",
+    "it": "WebSocket"
   }
 }

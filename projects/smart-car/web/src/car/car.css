@@ -32,6 +32,8 @@ body { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none
 /* 遥测 */
 .tele { grid-area: tele; display: flex; gap: 10px; position: relative; }
 .tile { flex: 1; min-width: 0; padding: 10px 12px; transition: border-color .2s, background-color .2s; }
+.tile .label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#batTile { flex: 0 0 auto; min-width: 72px; }
 .big { display: flex; align-items: baseline; gap: 4px; margin: 2px 0 6px; }
 .big b { font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.1; }
 .big small { color: var(--dim); font-size: 13px; }
@@ -50,7 +52,7 @@ body { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none
 .wbar::after { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 1px; background: var(--line); }
 .wbar i { position: absolute; left: 0; right: 0; bottom: 50%; height: 0; background: var(--accent); transition: height .12s linear; }
 .wbar i.rev { top: 50%; bottom: auto; background: var(--warn); }
-.wvals { flex: 1; display: flex; justify-content: space-around; font-variant-numeric: tabular-nums; font-size: 18px; }
+.wvals { flex: 1; display: flex; justify-content: space-around; gap: 6px; font-variant-numeric: tabular-nums; font-size: clamp(14px, 4.4vw, 18px); }
 #batTile[data-zone=warn] b { color: var(--warn); }
 #batTile[data-zone=bad] b { color: var(--danger); }
 .tag {
