@@ -108,6 +108,12 @@ function announce(msg) {
   setTimeout(() => { el.textContent = msg; }, 30);
 }
 
+// ---------- 振动（触感反馈） ----------
+function vibrate(pattern) {
+  if (!navigator.vibrate) return;
+  try { navigator.vibrate(pattern); } catch (e) { /* 部分浏览器在没有用户手势时拒绝 */ }
+}
+
 // ---------- 滑块：已选部分用强调色填充（CSS 读 --r，0~1） ----------
 function fillRange(el) {
   const min = +el.min || 0, max = +el.max || 100;

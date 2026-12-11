@@ -120,7 +120,7 @@ def test_settings_switches_keep_their_width(gateway, probe):
     p.page.goto(url)
     p.page.click("#setBtn")
     widths = p.page.evaluate(
-        "() => [...document.querySelectorAll('.switch')]"
+        "() => [...document.querySelectorAll('.sheet .switch')]"
         ".filter(e => e.offsetParent).map(e => e.getBoundingClientRect().width)"
     )
     assert widths and all(w == 46 for w in widths), widths
@@ -138,7 +138,7 @@ def test_no_clipped_text_on_small_phone(gateway, probe, locale):
     p.page.add_style_tag(content=WIDE_FONT)
     p.page.wait_for_selector("#link[data-state=ok]")
     js = """() => [...document.querySelectorAll(
-        '.seg button, .field, .pill, h1, .btn, .badge, .label, #model, .link-btn')]
+        '.seg button, .field, .pill, h1, .btn, .badge, .label, #model, .link-btn, .chip, .mini-switch, .note')]
       .filter(e => e.offsetParent && e.scrollWidth > e.clientWidth + 1)
       .map(e => e.textContent.trim().slice(0, 30))"""
     assert p.page.evaluate(js) == []

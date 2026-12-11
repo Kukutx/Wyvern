@@ -154,15 +154,10 @@
     "en": "Distance ahead",
     "it": "Distanza frontale"
   },
-  "map": {
-    "zh": "模拟器地图",
-    "en": "Simulator map",
-    "it": "Mappa del simulatore"
-  },
   "mapAria": {
-    "zh": "模拟器俯视图：房间墙壁、小车位置、朝向和行驶轨迹",
-    "en": "Top view of the simulator: room walls, car position, heading and path",
-    "it": "Vista dall'alto del simulatore: pareti della stanza, posizione, direzione e percorso dell'auto"
+    "zh": "地图俯视图：小车位置和朝向、走过的轨迹、障碍、记住的地点和规划的路线。点按添加途经点，拖动画路线。",
+    "en": "Top-down map: car position and heading, trail, obstacles, saved places and planned route. Tap to add waypoints, drag to draw a route.",
+    "it": "Mappa dall'alto: posizione e direzione dell'auto, traccia, ostacoli, luoghi salvati e percorso pianificato. Tocca per aggiungere punti, trascina per disegnare un percorso."
   },
   "pose": {
     "zh": "位置 ({x}, {y}) cm · 朝向 {h}°",
@@ -171,8 +166,8 @@
   },
   "clearTrail": {
     "zh": "清除轨迹",
-    "en": "Clear path",
-    "it": "Cancella percorso"
+    "en": "Clear trail",
+    "it": "Cancella traccia"
   },
   "newChat": {
     "zh": "新对话",
@@ -330,9 +325,9 @@
     "it": "Errore di riconoscimento vocale: {e}"
   },
   "showMap": {
-    "zh": "显示模拟器地图",
-    "en": "Show simulator map",
-    "it": "Mostra la mappa del simulatore"
+    "zh": "显示地图",
+    "en": "Show map",
+    "it": "Mostra la mappa"
   },
   "secLink": {
     "zh": "连接",
@@ -463,5 +458,275 @@
     "zh": "小车固件",
     "en": "Car firmware",
     "it": "Firmware dell'auto"
+  },
+  "mapSim": {
+    "zh": "模拟器地图",
+    "en": "Simulator map",
+    "it": "Mappa del simulatore"
+  },
+  "mapOdo": {
+    "zh": "地图（码盘里程计）",
+    "en": "Map (wheel odometry)",
+    "it": "Mappa (odometria)"
+  },
+  "mapEst": {
+    "zh": "地图（推算位置）",
+    "en": "Map (estimated position)",
+    "it": "Mappa (posizione stimata)"
+  },
+  "mapUnreliable": {
+    "zh": "没有码盘，手动开过或循迹后位置只是估计，可能偏差较大。",
+    "en": "No wheel encoders: after manual driving or line following the position is only a rough estimate.",
+    "it": "Senza encoder, dopo la guida manuale o l'inseguimento linea la posizione è solo una stima approssimativa."
+  },
+  "mapHint": {
+    "zh": "点地图添加途经点，按住拖动画路线。",
+    "en": "Tap the map to add waypoints, or drag to draw a route.",
+    "it": "Tocca la mappa per aggiungere punti, oppure trascina per disegnare un percorso."
+  },
+  "mapHintNav": {
+    "zh": "点地图添加途经点，按住拖动画路线；会按地图绕开障碍。",
+    "en": "Tap the map to add waypoints, or drag to draw a route. The car plans around known obstacles.",
+    "it": "Tocca la mappa per aggiungere punti, oppure trascina per disegnare un percorso. L'auto aggira gli ostacoli noti."
+  },
+  "routeGo": {
+    "zh": "出发",
+    "en": "Go",
+    "it": "Vai"
+  },
+  "routeUndo": {
+    "zh": "撤销",
+    "en": "Undo",
+    "it": "Annulla"
+  },
+  "routeClear": {
+    "zh": "清除",
+    "en": "Clear",
+    "it": "Cancella"
+  },
+  "routePoints": {
+    "zh": "{n} 个途经点",
+    "en": "{n} waypoints",
+    "it": "{n} punti"
+  },
+  "routeRun": {
+    "zh": "按路线行驶：{d}/{n}",
+    "en": "Following route: {d}/{n}",
+    "it": "Percorso in corso: {d}/{n}"
+  },
+  "routeFull": {
+    "zh": "最多 {n} 个途经点",
+    "en": "Up to {n} waypoints",
+    "it": "Al massimo {n} punti"
+  },
+  "routeDone": {
+    "zh": "路线走完了",
+    "en": "Route complete",
+    "it": "Percorso completato"
+  },
+  "routeBlocked": {
+    "zh": "前方有障碍，路线中止",
+    "en": "Obstacle ahead, route stopped",
+    "it": "Ostacolo davanti, percorso interrotto"
+  },
+  "routeAborted": {
+    "zh": "路线已停止",
+    "en": "Route stopped",
+    "it": "Percorso interrotto"
+  },
+  "routeUnreachable": {
+    "zh": "按目前的地图过不去",
+    "en": "No way through with the current map",
+    "it": "Con la mappa attuale non c'è un passaggio"
+  },
+  "routeFailed": {
+    "zh": "路线没走完：{e}",
+    "en": "Route not completed: {e}",
+    "it": "Percorso non completato: {e}"
+  },
+  "goPlace": {
+    "zh": "去 {name}",
+    "en": "Go to {name}",
+    "it": "Vai a {name}"
+  },
+  "placeRun": {
+    "zh": "正在前往 {name}",
+    "en": "Heading to {name}",
+    "it": "In viaggio verso {name}"
+  },
+  "placeDone": {
+    "zh": "已到达 {name}",
+    "en": "Arrived at {name}",
+    "it": "Arrivata a {name}"
+  },
+  "err_manual": {
+    "zh": "正在手动驾驶，松开方向键 1 秒后再试。",
+    "en": "Manual driving in progress. Release the controls and try again in a second.",
+    "it": "Guida manuale in corso. Rilascia i comandi e riprova tra un secondo."
+  },
+  "err_bad_path": {
+    "zh": "路线无效：点太多或超出范围。",
+    "en": "Invalid route: too many points or out of range.",
+    "it": "Percorso non valido: troppi punti o fuori portata."
+  },
+  "err_bad_args": {
+    "zh": "参数不对。",
+    "en": "Invalid parameters.",
+    "it": "Parametri non validi."
+  },
+  "drive": {
+    "zh": "手动驾驶",
+    "en": "Manual drive",
+    "it": "Guida manuale"
+  },
+  "driveHint": {
+    "zh": "按住方向键行驶，松开即停。键盘用 WASD 或方向键。",
+    "en": "Hold a direction to drive, release to stop. On a keyboard use WASD or the arrow keys.",
+    "it": "Tieni premuta una direzione per guidare, rilascia per fermarti. Da tastiera usa WASD o le frecce."
+  },
+  "driveLocked": {
+    "zh": "AI 或路线正在控制小车，先急停或等它结束。",
+    "en": "The AI or a route is driving. Stop it or wait for it to finish.",
+    "it": "L'IA o un percorso sta guidando. Fermala o attendi che finisca."
+  },
+  "driveStop": {
+    "zh": "停车",
+    "en": "Stop",
+    "it": "Stop"
+  },
+  "dirUL": {
+    "zh": "左前",
+    "en": "Forward left",
+    "it": "Avanti a sinistra"
+  },
+  "dirUR": {
+    "zh": "右前",
+    "en": "Forward right",
+    "it": "Avanti a destra"
+  },
+  "dirDL": {
+    "zh": "左后",
+    "en": "Back left",
+    "it": "Indietro a sinistra"
+  },
+  "dirDR": {
+    "zh": "右后",
+    "en": "Back right",
+    "it": "Indietro a destra"
+  },
+  "camLive": {
+    "zh": "实时画面",
+    "en": "Live view",
+    "it": "Diretta"
+  },
+  "showDrive": {
+    "zh": "显示手动驾驶",
+    "en": "Show manual drive",
+    "it": "Mostra la guida manuale"
+  },
+  "keyDrive": {
+    "zh": "手动驾驶",
+    "en": "Manual drive",
+    "it": "Guida manuale"
+  },
+  "stepLookAround": {
+    "zh": "原地看一圈，更新地图",
+    "en": "Look around and update the map",
+    "it": "Guarda intorno e aggiorna la mappa"
+  },
+  "stepNavigate": {
+    "zh": "规划路线前往 ({x}, {y}) cm",
+    "en": "Navigate to ({x}, {y}) cm",
+    "it": "Naviga verso ({x}, {y}) cm"
+  },
+  "stepExplore": {
+    "zh": "自动探索 {s} 秒",
+    "en": "Explore for {s} s",
+    "it": "Esplora per {s} s"
+  },
+  "stepGetMap": {
+    "zh": "查看地图",
+    "en": "Check the map",
+    "it": "Consulta la mappa"
+  },
+  "stepClearMap": {
+    "zh": "清空地图",
+    "en": "Clear the map",
+    "it": "Cancella la mappa"
+  },
+  "stepRemember": {
+    "zh": "记住地点「{name}」",
+    "en": "Remember this place as “{name}”",
+    "it": "Memorizza questo punto come «{name}»"
+  },
+  "stepGoPlace": {
+    "zh": "前往「{name}」",
+    "en": "Go to “{name}”",
+    "it": "Vai a «{name}»"
+  },
+  "stepForget": {
+    "zh": "删除地点「{name}」",
+    "en": "Forget “{name}”",
+    "it": "Dimentica «{name}»"
+  },
+  "stepFind": {
+    "zh": "找{c}的东西",
+    "en": "Look for something {c}",
+    "it": "Cerca qualcosa di {c}"
+  },
+  "stepFound": {
+    "zh": "：方位 {deg}°，约 {d} cm",
+    "en": ": at {deg}°, about {d} cm",
+    "it": ": a {deg}°, circa {d} cm"
+  },
+  "stepApproach": {
+    "zh": "靠近{c}的东西，停在 {d} cm",
+    "en": "Approach the {c} object, stop at {d} cm",
+    "it": "Avvicinati all'oggetto {c}, fermati a {d} cm"
+  },
+  "stepUnreachable": {
+    "zh": "（按地图过不去）",
+    "en": " (no way through on the map)",
+    "it": " (nessun passaggio sulla mappa)"
+  },
+  "stepNotFound": {
+    "zh": "（没找到）",
+    "en": " (not found)",
+    "it": " (non trovato)"
+  },
+  "color_red": {
+    "zh": "红色",
+    "en": "red",
+    "it": "rosso"
+  },
+  "color_orange": {
+    "zh": "橙色",
+    "en": "orange",
+    "it": "arancione"
+  },
+  "color_yellow": {
+    "zh": "黄色",
+    "en": "yellow",
+    "it": "giallo"
+  },
+  "color_green": {
+    "zh": "绿色",
+    "en": "green",
+    "it": "verde"
+  },
+  "color_cyan": {
+    "zh": "青色",
+    "en": "cyan",
+    "it": "ciano"
+  },
+  "color_blue": {
+    "zh": "蓝色",
+    "en": "blue",
+    "it": "blu"
+  },
+  "color_purple": {
+    "zh": "紫色",
+    "en": "purple",
+    "it": "viola"
   }
 }

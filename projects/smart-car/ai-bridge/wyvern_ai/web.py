@@ -7,9 +7,16 @@
     GET  /api/info     模型、小车、模拟器墙体等静态信息
     GET  /api/status   小车状态 + 本轮已执行的步骤（busy=true 时页面据此实时显示进度）
     GET  /api/camera   摄像头拍一张（有摄像头时；模拟器自带一个）
+    GET  /api/map      地图快照：建图栅格、记住的地点、导航路线；模拟器另给墙、家具、物体（都在运动坐标里）
     POST /api/chat     {"text": "..."} → {"reply", "steps", "actions"}
+    POST /api/drive    {"x", "y", "speed"} 手动驾驶一小段（0.4 秒），x=y=0 停车；页面按住方向键时每 0.1 秒发一次
+    POST /api/path     {"points": [[x, y], ...], "speed"?} 按地图路线依次走（能建图用 navigate_to 绕障，否则 go_to；
+                       后台执行，进度见 /api/status 的 job）
+    POST /api/place    {"name": "..."} 回到记住的地点（后台执行）
     POST /api/stop     急停（不需要口令，任何能访问到网关的人都可以停车）
     POST /api/reset    清空对话记忆
+
+AI 对话、地图路线、手动驾驶同一时间只有一方能控制小车，见 pilot.py。
 
 安全：
 - 默认只监听 127.0.0.1。语音输入依赖浏览器的安全上下文，localhost 满足，局域网 IP 的 http 页面不满足。
@@ -39,6 +46,7 @@ from urllib.parse import urlsplit
 
 from . import __version__
 from .car import CarError, CarStatus
+from .pilot import DRIVE_LEASE_MS, MAX_PATH_POINTS, Pilot, PilotBusy
 from .runtime import Runtime, describe_event
 from .sim import SimCar
 
@@ -118,6 +126,7 @@ def step_dict(e) -> dict:
 
 def make_handler(rt: Runtime, token: str = "", extra_hosts: frozenset[str] = frozenset()):
     chat_lock = threading.Lock()
+    pilot = Pilot(rt, chat_lock)
     page = load_page()
     page_bytes = page.encode("utf-8")
     csp = content_security_policy(page)
@@ -231,6 +240,11 @@ def make_handler(rt: Runtime, token: str = "", extra_hosts: frozenset[str] = fro
                 self._json(200, self._info())
             elif path == "/api/camera":
                 self._camera()
+            elif path == "/api/map":
+                try:
+                    self._json(200, pilot.map_view())
+                except CarError as e:
+                    self._error(502, "car", str(e))
             else:
                 self._error(404, "not_found", "not found")
 
@@ -245,12 +259,20 @@ def make_handler(rt: Runtime, token: str = "", extra_hosts: frozenset[str] = fro
                 # 只在执行中返回本轮步骤；空闲时页面用 /api/chat 的最终结果
                 "steps": [step_dict(e) for e in list(rt.toolbox.events)] if busy else [],
             }
+            st = None
             try:
-                info["status"] = ui_status(rt.car.status())
+                st = rt.car.status()
+                info["status"] = ui_status(st)
             except CarError as e:
                 info["error"] = str(e)
-            if isinstance(rt.car, SimCar):
-                info["pose"] = rt.car.pose()
+            try:
+                info["pose"] = pilot.pose(st)
+            except CarError:
+                pass
+            info["task"] = pilot.task
+            info["manual"] = pilot.manual_active()
+            if pilot.job is not None:
+                info["job"] = pilot.job.to_dict()
             return info
 
         def _info(self) -> dict:
@@ -267,6 +289,9 @@ def make_handler(rt: Runtime, token: str = "", extra_hosts: frozenset[str] = fro
                 "camera": rt.toolbox.camera is not None,
                 "obstacle_cm": car_info.limit("obstacle_cm"),
                 "car_info": asdict(car_info),
+                "drive_lease_ms": DRIVE_LEASE_MS,
+                "max_path_points": MAX_PATH_POINTS,
+                "navigation": pilot.can_navigate(),
             }
             if isinstance(rt.car, SimCar):
                 out["walls"] = [list(w) for w in rt.car.walls]
@@ -316,8 +341,59 @@ def make_handler(rt: Runtime, token: str = "", extra_hosts: frozenset[str] = fro
                 self._json(200, {"ok": True})
             elif path == "/api/chat":
                 self._chat()
+            elif path == "/api/drive":
+                self._drive()
+            elif path == "/api/path":
+                self._start_job(lambda d: pilot.start_path(d.get("points"), d.get("speed")))
+            elif path == "/api/place":
+                self._start_job(lambda d: pilot.start_place(d.get("name"), d.get("speed")))
             else:
                 self._error(404, "not_found", "not found")
+
+        def _drive(self) -> None:
+            data = self._read_json()
+            if data is None:
+                return
+            try:
+                x, y, speed = (int(data[k]) for k in ("x", "y", "speed"))
+                if not (-100 <= x <= 100 and -100 <= y <= 100 and 20 <= speed <= 100):
+                    raise ValueError
+                if isinstance(data["x"], bool) or isinstance(data["y"], bool):
+                    raise ValueError
+            except (KeyError, TypeError, ValueError):
+                self._error(400, "bad_args", "需要整数 x、y（-100..100）和 speed（20..100）")
+                return
+            try:
+                st = pilot.drive(x, y, speed)
+            except PilotBusy as e:
+                self._error(409, e.code, str(e))
+                return
+            except CarError as e:
+                self._error(502, "car", str(e))
+                return
+            self._json(200, {"ok": True, "status": ui_status(st)})
+
+        def _start_job(self, start) -> None:
+            """地图路线、去地点：参数校验后在后台执行，立即返回 202。"""
+            data = self._read_json()
+            if data is None:
+                return
+            speed = data.get("speed")
+            if speed is not None and (isinstance(speed, bool) or not isinstance(speed, int)):
+                self._error(400, "bad_args", "speed 必须是整数")
+                return
+            try:
+                state = start(data)
+            except PilotBusy as e:
+                self._error(409, e.code, str(e))
+                return
+            except ValueError as e:
+                self._error(400, "bad_path", str(e))
+                return
+            except CarError as e:
+                self._error(502, "car", str(e))
+                return
+            self._json(202, {"ok": True, "job": state.to_dict()})
 
         def _chat(self) -> None:
             data = self._read_json()
@@ -331,9 +407,13 @@ def make_handler(rt: Runtime, token: str = "", extra_hosts: frozenset[str] = fro
             if len(text) > MAX_TEXT:
                 self._error(400, "too_long", f"指令超过 {MAX_TEXT} 字")
                 return
+            if pilot.manual_active():
+                self._error(409, "manual", "正在手动驾驶，松开方向键 1 秒后再发")
+                return
             if not chat_lock.acquire(blocking=False):
                 self._error(409, "busy", "上一条指令还在执行")
                 return
+            pilot.task = "chat"
             try:
                 try:
                     reply = rt.provider.chat(text)
@@ -352,6 +432,7 @@ def make_handler(rt: Runtime, token: str = "", extra_hosts: frozenset[str] = fro
                     "actions": [describe_event(e) for e in events],
                 })
             finally:
+                pilot.task = None
                 chat_lock.release()
 
         def do_OPTIONS(self):

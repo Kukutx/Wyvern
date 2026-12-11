@@ -103,5 +103,55 @@
     "zh": "电池 {v} V",
     "en": "Battery {v} V",
     "it": "Batteria {v} V"
+  },
+  "dirUp": {
+    "zh": "前进",
+    "en": "Forward",
+    "it": "Avanti"
+  },
+  "dirDown": {
+    "zh": "后退",
+    "en": "Reverse",
+    "it": "Indietro"
+  },
+  "dirLeft": {
+    "zh": "左转",
+    "en": "Turn left",
+    "it": "Sinistra"
+  },
+  "dirRight": {
+    "zh": "右转",
+    "en": "Turn right",
+    "it": "Destra"
+  },
+  "speed": {
+    "zh": "速度",
+    "en": "Speed",
+    "it": "Velocità"
+  },
+  "slow": {
+    "zh": "慢",
+    "en": "Slow",
+    "it": "Lenta"
+  },
+  "medium": {
+    "zh": "中",
+    "en": "Medium",
+    "it": "Media"
+  },
+  "fast": {
+    "zh": "快",
+    "en": "Fast",
+    "it": "Veloce"
+  },
+  "haptics": {
+    "zh": "触感反馈",
+    "en": "Haptic feedback",
+    "it": "Vibrazione"
+  },
+  "hapticsHint": {
+    "zh": "按下和遇到障碍时振动",
+    "en": "Vibrate on touch and on obstacles",
+    "it": "Vibra al tocco e quando c'è un ostacolo"
   }
 }

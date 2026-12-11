@@ -119,50 +119,10 @@
     "en": "Right wheel: drag up or down",
     "it": "Ruota destra: trascina su o giù"
   },
-  "dirUp": {
-    "zh": "前进",
-    "en": "Forward",
-    "it": "Avanti"
-  },
-  "dirDown": {
-    "zh": "后退",
-    "en": "Reverse",
-    "it": "Indietro"
-  },
-  "dirLeft": {
-    "zh": "左转",
-    "en": "Turn left",
-    "it": "Sinistra"
-  },
-  "dirRight": {
-    "zh": "右转",
-    "en": "Turn right",
-    "it": "Destra"
-  },
-  "speed": {
-    "zh": "速度",
-    "en": "Speed",
-    "it": "Velocità"
-  },
   "speedPresets": {
     "zh": "速度预设",
     "en": "Speed presets",
     "it": "Velocità predefinite"
-  },
-  "slow": {
-    "zh": "慢",
-    "en": "Slow",
-    "it": "Lenta"
-  },
-  "medium": {
-    "zh": "中",
-    "en": "Medium",
-    "it": "Media"
-  },
-  "fast": {
-    "zh": "快",
-    "en": "Fast",
-    "it": "Veloce"
   },
   "avoid": {
     "zh": "避障",
@@ -278,16 +238,6 @@
     "zh": "数值越大，小幅推动时越细腻；推到底仍是全速。",
     "en": "Higher values give finer control near the center; full deflection is still full speed.",
     "it": "Valori più alti danno più precisione vicino al centro; a fondo corsa resta la velocità massima."
-  },
-  "haptics": {
-    "zh": "触感反馈",
-    "en": "Haptic feedback",
-    "it": "Vibrazione"
-  },
-  "hapticsHint": {
-    "zh": "按下和遇到障碍时振动",
-    "en": "Vibrate on touch and on obstacles",
-    "it": "Vibra al tocco e quando c'è un ostacolo"
   },
   "secLink": {
     "zh": "连接",

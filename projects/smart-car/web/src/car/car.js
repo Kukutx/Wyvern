@@ -52,7 +52,7 @@ const startAt = performance.now();
 // forbidden：家庭网络里固件没设口令，只能看不能控（403）
 const link = { ws: null, wsOpen: false, wsTries: 0, wsTimer: 0, wsMsgAt: 0, httpBusy: false, httpOkAt: -1e9, pollAt: 0, rtt: 0, auth: false, forbidden: false, infoTried: false };
 
-const buzz = p => { if (S.get('haptics') && navigator.vibrate) { try { navigator.vibrate(p); } catch (e) { /* 部分浏览器在无用户手势时拒绝 */ } } };
+const buzz = p => { if (S.get('haptics')) vibrate(p); };
 const cmd = (x, y) => [x, y, S.get('speed'), ctl.avoid ? 1 : 0].join(',');
 
 // ---------- 连接 ----------

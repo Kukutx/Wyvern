@@ -42,7 +42,7 @@ class Page:
 PAGES = {
     "car": Page("car", "wyvern.car.v1", PROJECT / "firmware/SmartCar/web_page.h", "header", 22 * 1024),
     "gateway": Page(
-        "gateway", "wyvern.gateway.v1", PROJECT / "ai-bridge/wyvern_ai/static/gateway.html", "html", 28 * 1024
+        "gateway", "wyvern.gateway.v1", PROJECT / "ai-bridge/wyvern_ai/static/gateway.html", "html", 40 * 1024
     ),
 }
 
@@ -188,6 +188,16 @@ def icons_for(text: str) -> str:
     return head + "".join(kept) + "</svg>"
 
 
+def page_scripts(d: Path, name: str) -> list[Path]:
+    """页面脚本：先 <页面>.js（公共状态、请求、事件钩子），再按文件名顺序加载其余模块。
+
+    所有文件拼进同一个函数作用域：函数声明互相可见；模块顶层的 const/let 只能在加载完以后使用，
+    所以模块之间通过主文件里的 hooks 或事件回调交互，不要在加载时同步调用后面文件里的函数。
+    """
+    main = d / f"{name}.js"
+    return [main, *sorted(f for f in d.glob("*.js") if f != main)]
+
+
 def render(name: str, minify: bool = True) -> str:
     """生成单文件页面（字符串）。dev_server.py 也调用它，改了源码刷新即可看到。"""
     page = PAGES[name]
@@ -196,7 +206,7 @@ def render(name: str, minify: bool = True) -> str:
     build_id = source_hash(page)[:10]
     html = _read(d / "index.html")
     css = _read(SRC / "shared/base.css") + "\n" + _read(d / f"{page.name}.css")
-    js_body = _read(SRC / "shared/core.js") + "\n" + _read(d / f"{page.name}.js")
+    js_body = "\n".join(_read(f) for f in [SRC / "shared/core.js", *page_scripts(d, page.name)])
     check_keys(page, html, js_body, strings)
     prelude = (
         "'use strict';\n"

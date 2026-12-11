@@ -67,13 +67,44 @@
         <div class="extra"><span id="bat" class="badge" hidden></span><span id="mode" class="badge" hidden></span><span id="goal" class="badge" hidden></span><span id="scan" class="badge" hidden data-t="scanning"></span></div>
       </div>
       <div class="card panel" id="camCard" hidden>
-        <div class="panel-head"><span class="label" data-t="camera">摄像头</span><button id="camBtn" class="link-btn" type="button" data-t="capture">拍一张</button></div>
+        <div class="panel-head"><span class="label" data-t="camera">摄像头</span>
+          <label class="mini-switch"><span data-t="camLive">实时画面</span><span class="switch sm"><input id="optLive" type="checkbox" role="switch"><span></span></span></label>
+          <button id="camBtn" class="link-btn" type="button" data-t="capture">拍一张</button></div>
         <img id="cam" class="cam" alt="" hidden>
       </div>
+      <div class="card panel" id="driveCard" hidden>
+        <div class="panel-head"><span class="label" data-t="drive">手动驾驶</span>
+          <div class="seg sm" id="driveSpeed" role="radiogroup" data-t-aria="speed">
+            <button type="button" role="radio" data-v="40" data-t="slow">慢</button>
+            <button type="button" role="radio" data-v="70" data-t="medium">中</button>
+            <button type="button" role="radio" data-v="100" data-t="fast">快</button>
+          </div></div>
+        <div class="drive-pad" id="drivePad">
+          <button type="button" data-dir="ul" data-t-tip="dirUL"><svg class="i r-45"><use href="#i-chevron"/></svg></button>
+          <button type="button" data-dir="up" data-t-tip="dirUp"><svg class="i"><use href="#i-chevron"/></svg></button>
+          <button type="button" data-dir="ur" data-t-tip="dirUR"><svg class="i r45"><use href="#i-chevron"/></svg></button>
+          <button type="button" data-dir="left" data-t-tip="dirLeft"><svg class="i r-90"><use href="#i-chevron"/></svg></button>
+          <button type="button" id="driveStop" class="stop-btn" data-t-tip="driveStop"><svg class="i"><use href="#i-stop"/></svg></button>
+          <button type="button" data-dir="right" data-t-tip="dirRight"><svg class="i r90"><use href="#i-chevron"/></svg></button>
+          <button type="button" data-dir="dl" data-t-tip="dirDL"><svg class="i r-135"><use href="#i-chevron"/></svg></button>
+          <button type="button" data-dir="down" data-t-tip="dirDown"><svg class="i r180"><use href="#i-chevron"/></svg></button>
+          <button type="button" data-dir="dr" data-t-tip="dirDR"><svg class="i r135"><use href="#i-chevron"/></svg></button>
+        </div>
+        <p class="note" id="driveHint" data-t="driveHint"></p>
+        <p class="note warn" id="driveNote" hidden data-t="driveLocked"></p>
+      </div>
       <div class="card panel" id="mapCard" hidden>
-        <div class="panel-head"><span class="label" data-t="map">模拟器地图</span><button id="clearTrail" class="link-btn" type="button" data-t="clearTrail">清除轨迹</button></div>
+        <div class="panel-head"><span class="label" id="mapTitle">地图</span><button id="clearTrail" class="link-btn" type="button" data-t="clearTrail">清除轨迹</button></div>
         <canvas id="map" role="img" data-t-aria="mapAria"></canvas>
         <div id="pose" class="pose"></div>
+        <p class="note warn" id="mapWarn" hidden data-t="mapUnreliable"></p>
+        <div class="places" id="places" hidden></div>
+        <div class="route">
+          <span id="routeInfo" class="note" aria-live="polite"></span>
+          <button id="routeUndo" class="btn ghost sm" type="button" data-t="routeUndo" disabled>撤销</button>
+          <button id="routeClear" class="btn ghost sm" type="button" data-t="routeClear" disabled>清除</button>
+          <button id="routeGo" class="btn primary sm" type="button" data-t="routeGo" disabled>出发</button>
+        </div>
       </div>
       <button id="reset" class="btn ghost" type="button"><svg class="i"><use href="#i-reset"/></svg><span data-t="newChat">新对话</span></button>
     </aside>
@@ -123,8 +154,12 @@
         <option value="en">English</option>
         <option value="it">Italiano</option>
       </select></label>
-    <label class="field"><span data-t="showMap">显示模拟器地图</span>
+    <label class="field"><span data-t="showMap">显示地图</span>
       <span class="switch"><input id="optMap" type="checkbox" role="switch"><span></span></span></label>
+    <label class="field"><span data-t="showDrive">显示手动驾驶</span>
+      <span class="switch"><input id="optDrive" type="checkbox" role="switch"><span></span></span></label>
+    <label class="field" id="hapticField"><span><span data-t="haptics">触感反馈</span><small data-t="hapticsHint"></small></span>
+      <span class="switch"><input id="optHaptics" type="checkbox" role="switch"><span></span></span></label>
 
     <h3 data-t="secLink">连接</h3>
     <form class="field col" id="tokenForm">
@@ -144,6 +179,7 @@
       <span><kbd>Shift</kbd> <kbd>Enter</kbd></span><span data-t="keyNewline"></span>
       <span><kbd>Esc</kbd></span><span data-t="keyStop"></span>
       <span><kbd>/</kbd></span><span data-t="keyFocus"></span>
+      <span><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd></span><span data-t="keyDrive"></span>
     </div>
     <p><button id="resetBtn" class="btn ghost" type="button"><svg class="i"><use href="#i-reset"/></svg><span data-t="resetAll">恢复默认设置</span></button></p>
   </div>
