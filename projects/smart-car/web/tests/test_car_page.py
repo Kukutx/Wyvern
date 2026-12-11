@@ -274,3 +274,59 @@ def test_no_clipped_text_on_small_phone(fake_car, probe, locale):
       .filter(e => e.offsetParent && e.scrollWidth > e.clientWidth + 1)
       .map(e => e.textContent.trim().slice(0, 30))""")
     assert clipped == []
+
+
+def test_line_follow_button_starts_renews_and_stops(fake_car, probe):
+    car, url = fake_car()
+    p = probe()
+    leases = []
+    p.page.on("request", lambda r: leases.append(time.time()) if "api/status" in r.url else None)
+    p.page.goto(url)
+    p.page.wait_for_selector("#link[data-state=ok]")
+    p.page.wait_for_selector("#lineBtn:not([hidden])")
+    p.page.click("#lineBtn")
+    p.page.wait_for_selector("#lineBtn[aria-pressed=true]")
+    p.page.wait_for_selector("#lineBtn .dots i.on")        # 压着黑线：传感器点亮
+    assert "line" in car.commands
+    start = time.time()
+    p.page.wait_for_timeout(1600)
+    assert car.sim.status().mode == "line"
+    assert len([t for t in leases if t >= start]) >= 2          # 页面在续期
+    p.page.click("#lineBtn")
+    p.page.wait_for_selector("#lineBtn[aria-pressed=false]")
+    assert car.stops >= 1 and car.sim.status().mode == "manual"
+    assert p.errors == [], p.errors
+
+
+def test_line_follow_ends_when_line_is_lost(fake_car, probe):
+    car, url = fake_car()
+    p = probe()
+    p.page.goto(url)
+    p.page.wait_for_selector("#lineBtn:not([hidden])")
+    p.page.click("#lineBtn")
+    p.page.wait_for_selector("#lineBtn[aria-pressed=true]")
+    car.sim.x, car.sim.y = -100.0, -100.0       # 把车挪离黑线
+    p.page.wait_for_selector(".toast:text-is('找不到黑线，已停车')", timeout=6000)
+    p.page.wait_for_selector("#lineBtn[aria-pressed=false]")
+
+
+def test_stick_cancels_line_follow(fake_car, probe):
+    car, url = fake_car()
+    p = probe()
+    p.page.goto(url)
+    p.page.wait_for_selector("#lineBtn:not([hidden])")
+    p.page.click("#lineBtn")
+    p.page.wait_for_selector("#lineBtn[aria-pressed=true]")
+    drag(p.page, "#stMain", 0, -60)
+    p.page.wait_for_selector("#lineBtn[aria-pressed=false]")
+    p.page.mouse.up()
+
+
+def test_no_line_button_without_sensors(fake_car, probe):
+    car, url = fake_car()
+    car.sim.features["line"] = False
+    p = probe()
+    p.page.goto(url)
+    p.page.wait_for_selector("#link[data-state=ok]")
+    p.page.wait_for_timeout(300)
+    assert p.page.is_hidden("#lineBtn")

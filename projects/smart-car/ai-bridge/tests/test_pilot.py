@@ -341,3 +341,13 @@ def test_http_map_car_error(server, monkeypatch):
     monkeypatch.setattr(rt.car, "pose", fail)
     code, _, out = call(port, "GET", "/api/map")
     assert code == 502 and out["code"] == "car"
+
+
+def test_pose_includes_map_correction():
+    rt, pl, _, _ = make()
+    rt.motion.move(30)
+    rt.motion.correct_pose(10, -5, 90, (0, 0))
+    st = rt.car.status()
+    p = pl.pose(st)
+    x, y, h = rt.motion.pose()["xyh"]
+    assert (p["x"], p["y"], p["heading"]) == pytest.approx((x, y, h % 360), abs=0.2)

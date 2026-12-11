@@ -115,7 +115,8 @@ class Pilot:
     def pose(self, st: CarStatus | None = None) -> dict:
         """当前位置（运动坐标）：x、y（cm）、heading（度），以及来源和是否可靠。"""
         if st is not None and st.odometry and self.rt.motion.closed_loop:
-            x, y, h = st.odometry
+            # 直接用这次状态里的里程计（省一次请求），叠加地图比对得出的校正，和 motion.pose() 一致
+            x, y, h = self.rt.motion._to_map(*st.odometry)
             return {"x": round(x, 1), "y": round(y, 1), "heading": _deg(h), "source": "odometry", "reliable": True}
         p = self.rt.motion.pose()
         x, y, h = p["xyh"]

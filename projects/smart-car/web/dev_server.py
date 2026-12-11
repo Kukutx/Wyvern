@@ -2,7 +2,8 @@
 """开发用的假固件：不需要 ESP32，就能在电脑或手机浏览器里调试遥控页面。
 
 - 页面每次请求都从 web/src/ 现场构建，改完源码刷新即可看到。
-- 接口和固件一致：/drive、/status、/api/status、/api/drive、/api/stop、/api/info，外加 WebSocket。
+- 接口和固件一致：/drive、/status、/api/status、/api/drive、/api/line、/api/stop、/api/info，外加 WebSocket。
+  模拟器读状态时总会为循迹续期（固件只在带 X-Wyvern 头读 /api/status 时续期）。
 - 小车用 ai-bridge 里的模拟器（3m × 3m 房间，离墙 20cm 拦截前进，带电池、码盘、循迹线），AI 网关也能直接连它：
       wyvern-ai web --car http://localhost:8080
 - 可以模拟弱网（--latency、--loss）、口令（--token）和“家庭网络未设口令”（--forbid）。
@@ -88,7 +89,9 @@ class FakeCar:
 
     def status(self) -> dict:
         """按固件 statusJson() 的格式输出。"""
-        s = self.sim.status()
+        return self.status_of(self.sim.status())
+
+    def status_of(self, s) -> dict:
         out: dict = {
             "l": s.left, "r": s.right,
             "d": -1 if s.distance_cm is None else round(s.distance_cm, 1),
@@ -103,6 +106,8 @@ class FakeCar:
             out["batl"] = s.battery_level
         if s.scanning:
             out["scan"] = 1
+        if s.line_state:
+            out["line"] = {"st": s.line_state, "s": s.line_sensors}
         return out
 
     def info(self) -> dict:
@@ -165,7 +170,7 @@ def make_http_handler(car: FakeCar):
             if path == "/api/info":
                 self._json(car.info())
                 return
-            if path in ("/drive", "/api/drive"):
+            if path in ("/drive", "/api/drive", "/api/line"):
                 if self.headers.get("X-Wyvern") != "1":
                     self._text(403, "missing X-Wyvern")
                     return
@@ -174,6 +179,14 @@ def make_http_handler(car: FakeCar):
                     return
                 if car.forbid:
                     self._text(403, "set API_TOKEN to control over home network")
+                    return
+                if path == "/api/line":
+                    if not car.sim.features.get("line"):
+                        self._text(501, "line sensors disabled")
+                        return
+                    with car.lock:
+                        car.commands.append("line")
+                    self._json(car.status_of(car.sim.line(int(q.get("speed", 50)), int(q.get("ms", 20000)))))
                     return
                 if path == "/drive":
                     ok = car.command(q.get("c", ""))

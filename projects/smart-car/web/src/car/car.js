@@ -119,6 +119,8 @@ function httpGet(path, timeout) {
   });
 }
 
+const INFO_RETRY_MS = 3000;
+
 function loadInfo() {
   link.infoTried = true;
   httpGet('api/info', 2500).then(i => {
@@ -126,7 +128,10 @@ function loadInfo() {
     // 固件明确说没有 WebSocket（仿真模式）时不再尝试连接
     if (info.features && info.features.ws === 0 && !qs.has('ws')) { WS_PORT = 0; dropWs(); clearTimeout(link.wsTimer); }
     renderStatus();
-  }, () => { /* 旧固件没有这个接口 */ });
+  }, err => {
+    // 旧固件没有这个接口（404）就算了；暂时连不上时过一会儿再取（走 WebSocket 时不会有别的 HTTP 请求触发它）
+    if (err.status !== 404) setTimeout(loadInfo, INFO_RETRY_MS);
+  });
 }
 
 const limit = (k, def) => +((info.limits && info.limits[k]) || info[k]) || def;
@@ -282,7 +287,50 @@ function renderStatus() {
   else if (remote) text = t('remoteActive');
   tag.hidden = !text;
   tag.textContent = text;
+  renderLine();
 }
+
+// ---------- 循迹（装了循迹传感器时） ----------
+// 固件要求调用方每 1.5 秒内带请求头读一次 /api/status 续期，否则自动停；本页开始的循迹每 0.6 秒读一次。
+// 推摇杆、按停车都会结束循迹（固件收到移动或停车指令就退出循迹模式）。
+const LINE_LEASE_MS = 600;
+let lineTimer = 0;
+let lineMine = false;
+let lastLineSt = '';
+
+function lineLease(on) {
+  clearInterval(lineTimer);
+  lineTimer = on ? setInterval(() => httpGet('api/status').then(onStatus, () => {}), LINE_LEASE_MS) : 0;
+  lineMine = on;
+}
+
+function renderLine() {
+  const btn = $('#lineBtn');
+  btn.hidden = !(info.features && info.features.line);
+  const on = st.mode === 'line';
+  btn.setAttribute('aria-pressed', String(on));
+  const bits = st.line ? +st.line.s || 0 : 0;     // bit2 左、bit1 中、bit0 右
+  $$('i', btn).forEach((d, i) => d.classList.toggle('on', !!(bits & (4 >> i))));
+  const state = st.line ? String(st.line.st) : '';
+  if (lineMine && !on) {
+    if (lastLineSt === 'run' && state === 'lost') { toast(t('lineLost'), true); buzz([70, 50, 70]); }
+    else if (lastLineSt === 'run' && state === 'done') toast(t('lineDone'));
+    lineLease(false);
+  }
+  lastLineSt = state;
+}
+
+$('#lineBtn').addEventListener('click', () => {
+  buzz(8);
+  if (st && st.mode === 'line') {
+    lineLease(false);
+    httpGet('api/stop').then(onStatus, () => {});
+    return;
+  }
+  releaseAll();
+  const q = 'api/line?speed=' + S.get('speed') + '&ms=' + limit('line_max_ms', 60000);
+  httpGet(q).then(s => { lineLease(true); onStatus(s); }, () => toast(t('lineFail'), true));
+});
 
 // ---------- 摇杆 ----------
 class Stick {
@@ -504,7 +552,11 @@ $('#stop').addEventListener('click', () => {
 
 // 切到后台、锁屏、窗口失焦（按键可能收不到松开事件）时立即停车
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) { releaseAll(); return; }
+  if (document.hidden) {
+    releaseAll();
+    if (lineMine) { lineLease(false); httpGet('api/stop').catch(() => {}); }
+    return;
+  }
   keepAwake();
   link.wsTries = 0;
   connectWs();
@@ -665,3 +717,4 @@ refreshTexts();
 applyLayout();
 renderSpeed();
 connectWs();
+loadInfo();      // 能力（循迹按钮、避障阈值等）不依赖连接方式，开页就取一次

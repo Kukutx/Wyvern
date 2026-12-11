@@ -14,6 +14,11 @@ body { touch-action: manipulation; user-select: none; -webkit-user-select: none;
 
 /* 顶栏 */
 .top { grid-area: top; display: flex; align-items: center; gap: 6px; min-width: 0; }
+/* 循迹按钮：三个点是左、中、右传感器，压到黑线为实心；循迹中按钮高亮 */
+.line-btn[aria-pressed=true] { background: var(--accent); color: var(--accent-fg); }
+.dots { display: flex; gap: 3px; }
+.dots i { width: 7px; height: 7px; border: 1.5px solid currentColor; border-radius: 50%; opacity: .6; }
+.dots i.on { background: currentColor; opacity: 1; }
 .brand { display: flex; align-items: center; gap: 10px; margin-right: auto; min-width: 0; }
 .brand h1 { margin: 0; font-size: 16px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .logo { width: 28px; height: 28px; flex: none; }

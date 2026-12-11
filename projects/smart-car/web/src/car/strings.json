@@ -358,5 +358,25 @@
     "zh": "WebSocket",
     "en": "WebSocket",
     "it": "WebSocket"
+  },
+  "lineFollow": {
+    "zh": "循迹",
+    "en": "Follow line",
+    "it": "Segui linea"
+  },
+  "lineDone": {
+    "zh": "循迹结束",
+    "en": "Line following finished",
+    "it": "Inseguimento linea terminato"
+  },
+  "lineLost": {
+    "zh": "找不到黑线，已停车",
+    "en": "Lost the line, stopped",
+    "it": "Linea persa, auto ferma"
+  },
+  "lineFail": {
+    "zh": "没能开始循迹",
+    "en": "Couldn't start line following",
+    "it": "Impossibile avviare l'inseguimento linea"
   }
 }
