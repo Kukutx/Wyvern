@@ -1,4 +1,4 @@
-"""工具参数校验，规则与 tools.py 相同（见 docs/security.md“网关参数策略”）：
+"""给模型用的工具的参数校验，所有工具共用这一份（tools.py、skills.py）。规则见 docs/security.md：
 
 - 决定车走多远的量（距离、坐标、时长）超出范围直接报错，告诉模型范围，不悄悄夹到边界；
 - 只影响快慢、不改变动作本身的量（速度档）超出范围取最近的边界；
@@ -12,7 +12,7 @@ from __future__ import annotations
 import math
 from typing import Any
 
-MIN_SPEED, MAX_SPEED = 20, 100
+MIN_SPEED, MAX_SPEED = 20, 100   # 速度档；低于 20 电机带不动
 
 
 class ArgError(ValueError):
@@ -23,7 +23,7 @@ def to_float(key: str, v: Any) -> float:
     if isinstance(v, bool) or not isinstance(v, int | float | str):
         raise ArgError(f"{key} 应该是数字，收到 {v!r}")
     try:
-        x = float(v.strip()) if isinstance(v, str) else float(v)
+        x = float(v)            # 字符串前后的空白 float() 自己会忽略
     except (ValueError, OverflowError):
         raise ArgError(f"{key} 应该是数字，收到 {v!r}") from None
     if not math.isfinite(x):
@@ -32,6 +32,8 @@ def to_float(key: str, v: Any) -> float:
 
 
 def number(args: dict, key: str, lo: float, hi: float, hint: str = "") -> float:
+    """必填数值。类型不对、NaN/无穷、超出范围都报错，不夹到边界再执行：
+    “前进 9999 厘米”被悄悄改成 300 厘米，车就做了用户没说过的事。"""
     if args.get(key) is None:
         raise ArgError(f"缺少参数 {key}")
     x = to_float(key, args[key])
@@ -40,10 +42,20 @@ def number(args: dict, key: str, lo: float, hi: float, hint: str = "") -> float:
     return x
 
 
+def integer(args: dict, key: str, lo: int, hi: int, hint: str = "") -> int:
+    return round(number(args, key, lo, hi, hint))
+
+
+def bounded(args: dict, key: str, lo: int, hi: int) -> int:
+    """不决定车走多远的参数（速度档、扫描角度）：超出范围取最近的边界，NaN 和错误类型照样报错。"""
+    if args.get(key) is None:
+        raise ArgError(f"缺少参数 {key}")
+    return round(min(hi, max(lo, to_float(key, args[key]))))
+
+
 def speed(args: dict, default: int) -> int:
-    if args.get("speed") is None:
-        return default
-    return round(min(MAX_SPEED, max(MIN_SPEED, to_float("speed", args["speed"]))))
+    """速度档可省略（用默认值），超出 20..100 取最近的边界：只影响快慢，不改变动作本身。"""
+    return default if args.get("speed") is None else bounded(args, "speed", MIN_SPEED, MAX_SPEED)
 
 
 def text(args: dict, key: str, max_len: int = 40) -> str:

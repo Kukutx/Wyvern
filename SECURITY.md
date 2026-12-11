@@ -14,7 +14,7 @@
 
 ### 范围
 
-- 固件的局域网接口（HTTP、WebSocket）和热点配置
+- 固件的局域网接口（HTTP、WebSocket、OTA 无线升级）和热点配置
 - 电脑端程序（如 AI 网关）的网页和接口
 - GitHub Actions 工作流与依赖
 
@@ -36,7 +36,7 @@ This is a personally maintained open-source project. Reports are acknowledged an
 
 ### Scope
 
-- Firmware LAN interfaces (HTTP, WebSocket) and access point configuration
+- Firmware LAN interfaces (HTTP, WebSocket, OTA updates) and access point configuration
 - Web pages and APIs of the desktop programs (such as the AI gateway)
 - GitHub Actions workflows and dependencies
 
@@ -58,7 +58,7 @@ Il progetto è open source e mantenuto da una sola persona. Le segnalazioni veng
 
 ### Ambito
 
-- Interfacce di rete locale del firmware (HTTP, WebSocket) e configurazione dell'access point
+- Interfacce di rete locale del firmware (HTTP, WebSocket, aggiornamenti OTA) e configurazione dell'access point
 - Pagine web e API dei programmi per computer (come il gateway AI)
 - Workflow di GitHub Actions e dipendenze
 

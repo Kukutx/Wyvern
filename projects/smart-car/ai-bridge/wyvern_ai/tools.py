@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import json
 import logging
-import math
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
@@ -17,6 +16,7 @@ from .camera import Camera, Image
 from .car import CarError, CarInfo, Unsupported
 from .motion import Motion
 from .skills import Skill
+from .validate import bounded, integer, number, speed, to_float
 
 log = logging.getLogger(__name__)
 
@@ -28,7 +28,6 @@ MAX_TURN_DEG = 720
 MAX_WAIT_S = 10
 MAX_GOTO_CM = 300
 MAX_LINE_S = 60
-MIN_SPEED, MAX_SPEED = 20, 100        # 速度档；低于 20 电机带不动
 MIN_DRIVE_MS, MAX_DRIVE_MS = 100, 5000
 
 MOTION_TOOLS = {"move", "turn", "drive", "go_to", "follow_line", "scan", "wait"}
@@ -151,49 +150,6 @@ def build_specs(info: CarInfo, has_camera: bool = False) -> list[dict]:
     return specs
 
 
-class ArgError(ValueError):
-    """模型给的参数不合法。错误信息会原样返回给模型，所以要写清楚允许的范围。"""
-
-
-def _to_float(key: str, v: Any) -> float:
-    if isinstance(v, bool) or not isinstance(v, int | float | str):
-        raise ArgError(f"{key} 应该是数字，收到 {v!r}")
-    try:
-        x = float(v.strip()) if isinstance(v, str) else float(v)
-    except (ValueError, OverflowError):
-        raise ArgError(f"{key} 应该是数字，收到 {v!r}") from None
-    if not math.isfinite(x):
-        raise ArgError(f"{key} 必须是有限的数字，收到 {v!r}")
-    return x
-
-
-def _number(args: dict, key: str, lo: float, hi: float, hint: str = "") -> float:
-    """取一个必填数值参数。类型不对、NaN/无穷、超出范围都报错，不夹到边界再执行：
-    “前进 9999 厘米”被悄悄改成 300 厘米，车就做了用户没说过的事。"""
-    if args.get(key) is None:
-        raise ArgError(f"缺少参数 {key}")
-    x = _to_float(key, args[key])
-    if not lo <= x <= hi:
-        raise ArgError(f"{key}={x:g} 超出范围 {lo:g}..{hi:g}" + (f"，{hint}" if hint else ""))
-    return x
-
-
-def _integer(args: dict, key: str, lo: int, hi: int, hint: str = "") -> int:
-    return round(_number(args, key, lo, hi, hint))
-
-
-def _bounded(args: dict, key: str, lo: int, hi: int) -> int:
-    """不决定车走多远的参数（速度档、扫描角度）：超出范围取最近的边界，NaN 和错误类型照样报错。"""
-    if args.get(key) is None:
-        raise ArgError(f"缺少参数 {key}")
-    return round(min(hi, max(lo, _to_float(key, args[key]))))
-
-
-def _speed(args: dict, default: int) -> int:
-    """速度档可省略（用默认值），超出 20..100 取最近的边界：只影响快慢，不改变动作本身。"""
-    return default if args.get("speed") is None else _bounded(args, "speed", MIN_SPEED, MAX_SPEED)
-
-
 @dataclass
 class ToolResult:
     text: str                                    # 给模型的 JSON 字符串
@@ -280,50 +236,50 @@ class Toolbox:
                     "error": "用户已手动停车，本轮剩余动作全部取消。不要再调用移动工具，简短告诉用户已停下。"}
 
         if name == "move":
-            dist = _number(args, "distance_cm", -MAX_MOVE_CM, MAX_MOVE_CM, "更远请拆成几段，或先问用户")
-            speed = _speed(args, m.calib.speed)
-            if err := self._budget(m.estimate_s("move", dist, speed)):
+            dist = number(args, "distance_cm", -MAX_MOVE_CM, MAX_MOVE_CM, "更远请拆成几段，或先问用户")
+            gear = speed(args, m.calib.speed)
+            if err := self._budget(m.estimate_s("move", dist, gear)):
                 return {"ok": False, "error": err}
-            return {**m.move(dist, speed).to_dict(), "requested_cm": dist}
+            return {**m.move(dist, gear).to_dict(), "requested_cm": dist}
         if name == "turn":
-            deg = _number(args, "degrees", -MAX_TURN_DEG, MAX_TURN_DEG)
-            speed = _speed(args, m.calib.speed)
-            if err := self._budget(m.estimate_s("turn", deg, speed)):
+            deg = number(args, "degrees", -MAX_TURN_DEG, MAX_TURN_DEG)
+            gear = speed(args, m.calib.speed)
+            if err := self._budget(m.estimate_s("turn", deg, gear)):
                 return {"ok": False, "error": err}
-            return {**m.turn(deg, speed).to_dict(), "requested_deg": deg}
+            return {**m.turn(deg, gear).to_dict(), "requested_deg": deg}
         if name == "go_to":
-            x = _number(args, "x", -MAX_GOTO_CM * 10, MAX_GOTO_CM * 10)
-            y = _number(args, "y", -MAX_GOTO_CM * 10, MAX_GOTO_CM * 10)
-            speed = _speed(args, m.calib.speed)
+            x = number(args, "x", -MAX_GOTO_CM * 10, MAX_GOTO_CM * 10)
+            y = number(args, "y", -MAX_GOTO_CM * 10, MAX_GOTO_CM * 10)
+            gear = speed(args, m.calib.speed)
             pose = m.pose()
             px, py, _ = pose["xyh"]
             dist = ((x - px) ** 2 + (y - py) ** 2) ** 0.5
             if dist > MAX_GOTO_CM:
                 return {"ok": False,
                         "error": f"目标距当前位置 {dist:.0f}cm，超过单次 {MAX_GOTO_CM}cm 上限，请拆成几段或先问用户"}
-            if err := self._budget(m.estimate_s("move", dist, speed) + m.estimate_s("turn", 180, speed)):
+            if err := self._budget(m.estimate_s("move", dist, gear) + m.estimate_s("turn", 180, gear)):
                 return {"ok": False, "error": err}
-            out = m.go_to(x, y, speed).to_dict()
+            out = m.go_to(x, y, gear).to_dict()
             out["pose"] = self._pose_dict()
             return out
         if name == "drive":
-            x = _integer(args, "x", -100, 100)
-            y = _integer(args, "y", -100, 100)
-            speed = _speed(args, m.calib.speed)
-            ms = _integer(args, "duration_ms", MIN_DRIVE_MS, MAX_DRIVE_MS, "更久请分几次调用")
+            x = integer(args, "x", -100, 100)
+            y = integer(args, "y", -100, 100)
+            gear = speed(args, m.calib.speed)
+            ms = integer(args, "duration_ms", MIN_DRIVE_MS, MAX_DRIVE_MS, "更久请分几次调用")
             if err := self._budget(ms / 1000):
                 return {"ok": False, "error": err}
-            return m.run(x, y, speed, ms).to_dict()
+            return m.run(x, y, gear, ms).to_dict()
         if name == "follow_line":
-            secs = _number(args, "seconds", 1, MAX_LINE_S)
+            secs = number(args, "seconds", 1, MAX_LINE_S)
             if err := self._budget(secs):
                 return {"ok": False, "error": err}
-            return m.follow_line(secs, _speed(args, 40)).to_dict()
+            return m.follow_line(secs, speed(args, 40)).to_dict()
         if name == "scan":
             lim = m.info.limit("servo_max_deg")
-            start = _bounded(args, "from_deg", -lim, lim)
-            end = _bounded(args, "to_deg", -lim, lim)
-            step = _bounded({"step_deg": abs(_to_float("step_deg", args.get("step_deg")))}, "step_deg", 5, 90)
+            start = bounded(args, "from_deg", -lim, lim)
+            end = bounded(args, "to_deg", -lim, lim)
+            step = bounded({"step_deg": abs(to_float("step_deg", args.get("step_deg")))}, "step_deg", 5, 90)
             return m.scan(start, end, step).to_dict()
         if name == "stop":
             return {"ok": True, "car": m.car.stop().to_dict()}
@@ -335,7 +291,7 @@ class Toolbox:
             m.reset_pose()
             return {"ok": True, **self._pose_dict()}
         if name == "wait":
-            secs = _number(args, "seconds", 0, MAX_WAIT_S)
+            secs = number(args, "seconds", 0, MAX_WAIT_S)
             if not m.wait(secs):
                 return {"ok": False, "result": "aborted", "detail": "等待被手动停车打断"}
             return {"ok": True, "waited_s": secs}

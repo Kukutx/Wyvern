@@ -128,10 +128,11 @@ def test_motion_budget(basic_toolbox):
 
 def test_call_limit(toolbox):
     toolbox.new_turn()
-    for _ in range(tools.MAX_TOOL_CALLS_PER_TURN):
-        call(toolbox, "get_status")
+    assert all(call(toolbox, "get_status")["ok"] for _ in range(tools.MAX_TOOL_CALLS_PER_TURN))
     r = call(toolbox, "get_status")
-    assert r["ok"] is False
+    assert r["ok"] is False and str(tools.MAX_TOOL_CALLS_PER_TURN) in r["error"]
+    toolbox.new_turn()                    # 新一轮重新计数
+    assert call(toolbox, "get_status")["ok"] is True
 
 
 def test_abort_blocks_remaining_actions(toolbox, motion):

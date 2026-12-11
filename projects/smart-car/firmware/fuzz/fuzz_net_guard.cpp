@@ -41,8 +41,11 @@ struct RefThrottle {
   unsigned fails;
   uint32_t lockedAt;
   bool locked(uint32_t now) const { return maxFails > 0 && fails >= maxFails && uint32_t(now - lockedAt) < lockMs; }
-  void fail(uint32_t now) {
+  void tick(uint32_t now) {
     if (fails >= maxFails && uint32_t(now - lockedAt) >= lockMs) fails = 0;
+  }
+  void fail(uint32_t now) {
+    tick(now);
     if (fails < 255) ++fails;
     if (fails >= maxFails) lockedAt = now;
   }
@@ -98,7 +101,13 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
     switch (op & 3) {
       case 0:
         if (op >> 2) sameInstantFails = 0;
-        now += uint32_t(op >> 2) * 97u;  // 时间前进（足以跨过锁定期和回绕点）
+        // 时间前进：一般几秒（足以跨过锁定期）；63 表示跳半圈（两次即 millis() 回绕一整圈）
+        now += (op >> 2) == 63 ? 0x80000000u : uint32_t(op >> 2) * 97u;
+        if (op & 4) {  // 主循环每轮调用 tick()
+          throttle.tick(now);
+          ref.tick(now);
+        }
+        CHECK(throttle.locked(now) == ref.locked(now));
         break;
       case 1:
         throttle.fail(now);

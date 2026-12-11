@@ -13,7 +13,7 @@ import pytest
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
-from wyvern_ai import tools
+from wyvern_ai import tools, validate
 from wyvern_ai.car import CarError, CarInfo, CarStatus, FakeClock, HttpCar
 from wyvern_ai.guard import RateLimiter, redact
 from wyvern_ai.motion import Calibration, Motion
@@ -83,10 +83,10 @@ def test_move_only_runs_with_valid_distance(dist):
 @given(raw=st.floats(allow_nan=True, allow_infinity=True) | st.integers(-(10**6), 10**6))
 def test_speed_is_always_within_gear_range(raw):
     if isinstance(raw, float) and not math.isfinite(raw):
-        with pytest.raises(tools.ArgError):
-            tools._speed({"speed": raw}, 60)
+        with pytest.raises(validate.ArgError):
+            validate.speed({"speed": raw}, 60)
     else:
-        assert tools.MIN_SPEED <= tools._speed({"speed": raw}, 60) <= tools.MAX_SPEED
+        assert validate.MIN_SPEED <= validate.speed({"speed": raw}, 60) <= validate.MAX_SPEED
 
 
 # ---------------------------------------------------------------- 小车响应解析
@@ -165,3 +165,48 @@ def test_rate_limiter_never_exceeds_budget(per_minute, burst, steps):
         t[0] += dt
         granted += rl.try_acquire()
     assert granted <= burst + per_minute / 60 * t[0] + 1e-9
+
+
+def test_error_messages_name_the_key_range_and_hint():
+    with pytest.raises(validate.ArgError) as e:
+        validate.number({"cm": 500}, "cm", 1, 300, "分几次走")
+    msg = str(e.value)
+    assert "cm=500" in msg and "1..300" in msg and msg.endswith("，分几次走")
+    with pytest.raises(validate.ArgError, match=r"^缺少参数 cm$"):
+        validate.number({}, "cm", 1, 300)
+    with pytest.raises(validate.ArgError, match=r"^缺少参数 speed$"):
+        validate.bounded({}, "speed", 20, 100)
+    with pytest.raises(validate.ArgError, match="必须是有限的数字"):
+        validate.to_float("cm", "inf")
+    assert validate.integer({"n": "2.6"}, "n", 1, 5) == 3
+    assert validate.bounded({"deg": 999}, "deg", 0, 180) == 180
+
+
+def test_error_messages_without_hint_and_for_wrong_types():
+    with pytest.raises(validate.ArgError) as e:
+        validate.number({"cm": 0}, "cm", 1, 300)
+    assert str(e.value) == "cm=0 超出范围 1..300"
+    with pytest.raises(validate.ArgError, match=r"^cm 应该是数字，收到 'abc'$"):
+        validate.number({"cm": "abc"}, "cm", 1, 300)
+    with pytest.raises(validate.ArgError, match=r"，最多 5 个$"):
+        validate.integer({"n": 9}, "n", 1, 5, "最多 5 个")
+
+
+def test_text_allows_spaces_and_exact_max_length():
+    assert validate.text({"name": "客厅 沙发"}, "name") == "客厅 沙发"
+    assert validate.text({"name": "a" * 40}, "name") == "a" * 40
+    with pytest.raises(validate.ArgError, match="最长 40"):
+        validate.text({"name": "a" * 41}, "name")
+    with pytest.raises(validate.ArgError, match="控制字符"):
+        validate.text({"name": "a\x1fb"}, "name")
+
+
+def test_speed_uses_given_gear_or_default():
+    assert validate.speed({"speed": 80}, 60) == 80
+    assert validate.speed({"speed": "35"}, 60) == 35
+    assert validate.speed({"speed": 5}, 60) == validate.MIN_SPEED
+    assert validate.speed({}, 45) == 45
+    assert validate.speed({"speed": None}, 45) == 45
+    with pytest.raises(validate.ArgError) as e:
+        validate.integer({"n": 9}, "n", 1, 5)
+    assert str(e.value) == "n=9 超出范围 1..5"
