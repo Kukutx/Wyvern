@@ -94,7 +94,7 @@ static const char INDEX_HTML[] PROGMEM = R"HTML(<!DOCTYPE html>
     } else {
       if (httpBusy) return;
       httpBusy = true;
-      fetch('drive?c=' + encodeURIComponent(c), { cache: 'no-store' })
+      fetch('drive?c=' + encodeURIComponent(c), { cache: 'no-store', headers: { 'X-Wyvern': '1' } })
         .then(r => r.text()).then(t => { showStatus(t); setLink(true, 'HTTP'); })
         .catch(() => setLink(false))
         .finally(() => { httpBusy = false; });
