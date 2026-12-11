@@ -87,7 +87,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        board: [uno, esp32dev, esp32dev_core3, bluepill_f103c8, nodemcuv2, pico]
+        board: [uno, esp32dev, esp32dev_core3, bluepill_f103c8, nodemcuv2, pico, uno_r4_minima]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

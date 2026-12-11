@@ -80,7 +80,7 @@ Arduino IDE 靠这一行找到本库，所以即使只用其中一部分，也�
 | STM32（STM32duino） | `analogWriteFrequency` / `analogWriteResolution` | 频率和分辨率是全局设置，所有 PWM 脚共用 |
 | ESP8266、RP2040（Earle Philhower 核心） | `analogWriteFreq` / `analogWriteRange` | 同上，全局设置 |
 | Arduino mbed 核心（Pico、Nano RP2040 Connect、Nano 33 BLE、Portenta） | 每个引脚一个 `mbed::PwmOut` | 频率按引脚设置，互不影响；`Settings` 在这些核心上没有存储后端，`begin()` 返回 false |
-| AVR、SAMD 等 | `analogWrite` | 频率由核心决定，固定 8 位；`ServoOut` 不可用，请用官方 Servo 库 |
+| AVR、Arduino Uno R4（Renesas）、SAMD 等 | `analogWrite` | 频率由核心决定，固定 8 位；`ServoOut` 不可用，请用官方 Servo 库 |
 
 `HcSr04`、`PulseCounter`、`RotaryEncoder` 各自最多 4 个实例使用中断，`end()` 释放。Uno 只有 2、3 号脚支持外部中断，其他脚上的 `HcSr04` 会自动退回 `pulseIn`，`RotaryEncoder` 退回轮询（loop 里调用 `update()`）。
 

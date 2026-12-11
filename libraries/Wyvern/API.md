@@ -620,7 +620,7 @@ void onTrimChanged() { cfg.servoTrim = 5; settings.save(cfg); }  // 内容没变
 存储位置（编译时按平台选）：
 
 - ESP32：Preferences（NVS），命名空间 "wyvern"，键名默认 "cfg"
-- AVR：片上 EEPROM，从 address 开始，只改写变化的字节
+- AVR、Arduino Uno R4（Renesas）：EEPROM 库，从 address 开始，只改写变化的字节（R4 上是 Flash 模拟的数据区）
 - ESP8266、RP2040（Earle Philhower 核心）：EEPROM 库（Flash 模拟），save 时 commit
 - STM32（STM32duino）：EEPROM 库的缓冲接口，整页读改写一次，而不是每个字节擦写一次
 - 其他平台（Arduino mbed 等）：begin() 返回 false，load 一律给默认值
