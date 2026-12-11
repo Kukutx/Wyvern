@@ -25,13 +25,15 @@ pip install -e ".[all]"            # 只用 Claude 装 .[claude]，只用本地�
 
 ## 先用模拟器试
 
-不需要小车，也不需要 ESP32。模拟器是一个 3m × 3m 的虚拟房间，车在中间，行为和固件一致（指令过期停车、离墙 20cm 拒绝前进）：
+不需要小车，也不需要 ESP32。模拟器是一个 3m × 3m 的虚拟房间（四面墙红、绿、蓝、黄），地上有一圈 80cm × 100cm 的黑线，
+车在中间压着线。它装齐了所有可选模块：码盘、电池、舵机扫描、循迹和摄像头，行为和固件一致（指令过期停车、闭环动作要续期、离墙 20cm 拒绝前进）：
 
 ```bash
 wyvern-ai chat --car sim
 ```
 
-每句话执行完会打印车的位置和朝向，可以检查“走个正方形”是不是真的回到了原点。
+可以试试“走个正方形再回到起点”“沿着黑线走 10 秒”“扫一下哪边最空，往那边走 50 厘米”“看看前面是什么颜色的墙”。
+每句话执行完会打印车的位置和朝向。
 
 ## 选模型
 
@@ -63,7 +65,7 @@ wyvern-ai chat --car sim --provider ollama
    wyvern-ai calibrate --car http://wyvern-car.local
    ```
 
-   结果保存在当前目录的 `calibration.json`，之后自动读取。
+   结果保存在当前目录的 `calibration.json`，之后自动读取。装了测速码盘的车，`move`/`turn` 由固件闭环完成，可以跳过这一步。
 
 4. 开始控制：
 
@@ -72,6 +74,8 @@ wyvern-ai chat --car sim --provider ollama
    ```
 
    浏览器打开 `http://localhost:8765`，可以打字，也可以点 🎤 说话（Chrome / Edge，支持中文、英文、意大利语）。红色“急停”按钮随时可用。
+
+5. 接了[车载摄像头](../camera/)时加 `--camera http://wyvern-cam.local`，模型就能用 `look` 看画面。
 
 也可以接 Velxio 仿真里的小车：`--car` 填 Velxio IoT Gateway 的地址即可，见 [../docs/velxio-sim.md](../docs/velxio-sim.md)。
 
@@ -82,8 +86,9 @@ wyvern-ai chat --car sim --provider ollama
 | `wyvern-ai chat` | 命令行对话，Ctrl+C 急停，`/reset` 清空对话记忆 |
 | `wyvern-ai web` | 网页界面（`--host 0.0.0.0` 允许手机访问：自动生成访问口令，终端打印带口令的链接；手机上只能打字） |
 | `wyvern-ai say "前进50厘米"` | 执行一句后退出，适合脚本调用 |
-| `wyvern-ai status` | 查看前方距离、轮速 |
-| `wyvern-ai calibrate` | 标定直行速度和转向角速度 |
+| `wyvern-ai status` | 查看固件版本、已装模块、前方距离、电池、里程计 |
+| `wyvern-ai look --out a.jpg` | 用摄像头拍一张存下来 |
+| `wyvern-ai calibrate` | 标定直行速度和转向角速度（没有码盘时需要） |
 
 参数也可以用环境变量设置：
 
@@ -95,20 +100,27 @@ wyvern-ai chat --car sim --provider ollama
 | `WYVERN_AI_MODEL` | `--model` | Claude：`claude-opus-5-5`；本地：`bonsai-2:9b` |
 | `WYVERN_AI_BASE_URL` | `--base-url` | `http://localhost:11434/v1` |
 | `WYVERN_AI_EFFORT` | `--effort` | `low` |
+| `WYVERN_CAMERA_URL` | `--camera` | 空（模拟器自带摄像头；`none` 关闭） |
+| `WYVERN_CAMERA_TOKEN` | | 同 `WYVERN_CAR_TOKEN` |
 | `WYVERN_CALIBRATION` | | `calibration.json` |
 | `WYVERN_WEB_TOKEN` | | 网页访问口令；`--host` 不是本机地址时不设就自动生成 |
 | `WYVERN_WEB_HOSTS` | | 额外允许的主机名（逗号分隔），用电脑名而不是 IP 访问网页时填 |
 
 ## 模型能做的动作
 
-| 工具 | 说明 |
-| --- | --- |
-| `move(distance_cm)` | 直行，负数后退，单次最多 3 米 |
-| `turn(degrees)` | 原地转向，正数右转 |
-| `drive(x, y, speed, duration_ms)` | 底层摇杆控制，用于弧线、慢速 |
-| `stop()` | 停车 |
-| `get_status()` | 前方距离、是否被拦截 |
-| `wait(seconds)` | 原地等待 |
+网关启动后读小车的 `/api/info`，只把这辆车能做的动作交给模型：
+
+| 工具 | 需要 | 说明 |
+| --- | --- | --- |
+| `move(distance_cm, speed)` | | 直行，负数后退，单次最多 3 米；有码盘时固件闭环 |
+| `turn(degrees, speed)` | | 原地转向，正数右转 |
+| `go_to(x, y, speed)` | | 开到坐标点：起点为原点、起点车头方向为 +y、右手边为 +x，单位 cm |
+| `get_pose()` / `reset_pose()` | | 读位置（有码盘用里程计，否则推算）/ 把当前位置设为原点 |
+| `drive(x, y, speed, duration_ms)` | | 底层摇杆控制，用于弧线、慢速 |
+| `stop()` / `get_status()` / `wait(seconds)` | | 停车 / 前方距离、电池等 / 原地等待 |
+| `scan(from_deg, to_deg, step_deg)` | 舵机 | 左右扫描测距，返回最空旷的方向 |
+| `follow_line(seconds, speed)` | 循迹模块 | 沿黑线走，丢线自动停 |
+| `look()` | 摄像头 | 拍照交给模型看（本地模型需要支持看图） |
 
 一句指令内最多 20 次工具调用、累计行驶 60 秒，超过就停车，让模型先问你。
 
@@ -120,13 +132,17 @@ pytest
 ```
 
 测试不访问网络：模型用假客户端代替，小车用模拟器和一个假的固件 HTTP 服务。
+`tests/test_firmware_parity.py` 用 g++ 编译固件头文件，和 `firmware_logic.py` 逐项比对（没有 g++ 时跳过这部分）。
 
 ```
 wyvern_ai/
-├── car.py             # 真车 HTTP 客户端 + 模拟器
-├── motion.py          # 距离/角度 → 限时指令，标定
-├── tools.py           # 给模型的工具定义、执行、安全限额
-├── prompts.py         # 系统提示词
+├── car.py             # 接口定义、真车 HTTP 客户端、CarInfo/CarStatus
+├── sim.py             # 全功能模拟器
+├── firmware_logic.py  # 固件纯逻辑的 Python 移植（混控、避障、循迹），供模拟器使用
+├── camera.py          # ESP32-CAM 客户端、模拟器摄像头
+├── motion.py          # 动作层：闭环/计时、go_to、循迹、扫描、位置估计
+├── tools.py           # 按能力生成工具定义、执行、安全限额
+├── prompts.py         # 按能力生成系统提示词
 ├── providers/
 │   ├── claude.py          # Anthropic 官方 SDK
 │   └── openai_compat.py   # Ollama / LM Studio 等

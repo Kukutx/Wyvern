@@ -27,17 +27,21 @@ class Camera(Protocol):
 
 
 class HttpCamera:
-    """ESP32-CAM：GET {url}/capture 返回一张 JPEG。"""
+    """ESP32-CAM（projects/smart-car/camera）：GET {url}/capture 返回一张 JPEG。口令只放在 X-Token 头里。"""
 
-    def __init__(self, base_url: str, timeout: float = 5.0):
+    def __init__(self, base_url: str, token: str = "", timeout: float = 5.0):
         self.base_url = base_url.rstrip("/")
+        self.token = token
         self.timeout = timeout
 
     def capture(self) -> Image:
+        req = urllib.request.Request(f"{self.base_url}/capture", headers={"X-Token": self.token} if self.token else {})
         try:
-            with urllib.request.urlopen(f"{self.base_url}/capture", timeout=self.timeout) as resp:
+            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
                 data = resp.read()
                 media = resp.headers.get_content_type() or "image/jpeg"
+        except urllib.error.HTTPError as e:
+            raise CarError(f"摄像头返回 HTTP {e.code}" + ("（口令不对？）" if e.code == 401 else "")) from e
         except (urllib.error.URLError, TimeoutError, OSError) as e:
             raise CarError(f"连不上摄像头 {self.base_url}：{e}") from e
         if media not in ("image/jpeg", "image/png") or not data:

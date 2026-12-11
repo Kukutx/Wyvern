@@ -27,6 +27,8 @@ class Settings:
     effort: str = field(default_factory=lambda: os.environ.get("WYVERN_AI_EFFORT", "low"))
     # 摄像头地址（ESP32-CAM，如 http://wyvern-cam.local）；模拟器默认自带摄像头，填 none 关闭
     camera: str = field(default_factory=lambda: os.environ.get("WYVERN_CAMERA_URL", ""))
+    # 摄像头口令，默认与小车口令相同
+    camera_token: str = field(default_factory=lambda: os.environ.get("WYVERN_CAMERA_TOKEN", ""))
     calibration: Path = field(
         default_factory=lambda: Path(os.environ.get("WYVERN_CALIBRATION", "calibration.json"))
     )
@@ -57,7 +59,7 @@ def make_camera(settings: Settings, car: Car) -> Camera | None:
     if settings.camera in ("", "sim") and isinstance(car, SimCar):
         return SimCamera(car)
     if settings.camera and settings.camera != "sim":
-        return HttpCamera(settings.camera)
+        return HttpCamera(settings.camera, settings.camera_token or settings.token)
     return None
 
 
