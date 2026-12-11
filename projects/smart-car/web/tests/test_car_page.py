@@ -138,8 +138,8 @@ def test_obstacle_blocks_and_alerts(fake_car, probe):
     btn = p.page.locator("#dpad [data-dir=up]").bounding_box()
     p.page.mouse.move(btn["x"] + 20, btn["y"] + 20)
     p.page.mouse.down()
-    p.page.wait_for_selector("#distTile.alert", timeout=4000)
-    assert p.page.get_attribute("#distTile", "data-zone") == "bad"
+    # 状态帧里的距离是新测的一次（模拟器带噪声），挡住标志来自上一步，刚好卡在阈值上时两者可能差一帧
+    p.page.wait_for_selector("#distTile.alert[data-zone=bad]", timeout=4000)
     p.page.mouse.up()
 
 

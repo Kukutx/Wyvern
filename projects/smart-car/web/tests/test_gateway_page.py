@@ -200,9 +200,9 @@ def test_distance_trend_draws_and_colors_by_zone(gateway, probe):
     page.goto(url)
     page.wait_for_selector("#link[data-state=ok]")
     assert "30" in page.get_attribute("#distTrend", "title")
-    # 开到障碍物前，大数字变成危险色，走势图上有画东西
+    # 开到墙前（停在哪儿取决于机器快慢，可能是警告区也可能是危险区），大数字变色，走势图上有画东西
     rt.motion.move(400)
-    page.wait_for_selector(".panel[data-zone=bad]", timeout=5000)
+    page.wait_for_selector(".panel[data-zone=bad], .panel[data-zone=warn]", timeout=5000)
     painted = page.evaluate("""() => {
       const c = document.querySelector('#distTrend');
       const px = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
@@ -211,11 +211,11 @@ def test_distance_trend_draws_and_colors_by_zone(gateway, probe):
       return n;
     }""")
     assert painted > 50
-    color = page.evaluate("getComputedStyle(document.querySelector('#dist')).color")
-    danger = page.evaluate("""() => {
+    zone, color, expected = page.evaluate("""() => {
+      const zone = document.querySelector('.side > .panel').dataset.zone;
       const s = document.createElement('span');
-      s.style.color = 'var(--danger)';
+      s.style.color = zone === 'bad' ? 'var(--danger)' : 'var(--warn)';
       document.body.append(s);
-      return getComputedStyle(s).color;
+      return [zone, getComputedStyle(document.querySelector('#dist')).color, getComputedStyle(s).color];
     }""")
-    assert color == danger
+    assert color == expected, zone

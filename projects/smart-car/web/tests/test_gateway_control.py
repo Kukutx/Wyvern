@@ -268,6 +268,13 @@ def test_desktop_layout_gives_map_its_own_column_on_wide_screens(gateway, probe,
         assert box[".chat"]["x"] < box["#driveCard"]["x"] < box["#mapCard"]["x"]
         assert abs(box["#mapCard"]["y"] - box[first]["y"]) < 2           # 地图和状态卡顶端对齐
         assert box["#map"]["width"] >= 420
+        # 左列卡片紧挨着排，地图再高也不会把它们撑开
+        gaps = page.evaluate("""() => {
+          const els = ['.side > .panel:first-child', '#camCard', '#driveCard', '#reset']
+            .map(s => document.querySelector(s)).filter(e => !e.hidden).map(e => e.getBoundingClientRect());
+          return els.slice(1).map((r, i) => r.top - els[i].bottom);
+        }""")
+        assert gaps and all(abs(g - 12) < 1.5 for g in gaps), gaps
         assert box[".chat"]["width"] >= 400
     else:
         assert box["#mapCard"]["x"] == box["#driveCard"]["x"]    # 两栏：侧栏里上下排

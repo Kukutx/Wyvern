@@ -22,6 +22,7 @@ let gridKey = '';                // 上次渲染的栅格（内容没变就不�
 let cursor = null;               // 键盘操作地图时的十字光标（地图坐标）
 let shownPose = null;            // 画出来的小车位置：两次状态之间平滑过渡
 let poseAnim = 0;
+let mapOnScreen = true;
 let mapTimer = 0;
 
 const maxPoints = () => +info.max_path_points || 20;
@@ -124,7 +125,7 @@ function animatePose() {
   cancelAnimationFrame(poseAnim);
   const to = lastPose;
   const from = shownPose;
-  if (!from || reducedMotion.matches || $('#mapCard').hidden || document.hidden ||
+  if (!from || reducedMotion.matches || $('#mapCard').hidden || document.hidden || !mapOnScreen ||
       Math.hypot(to.x - from.x, to.y - from.y) > 80) {
     shownPose = to;
     return;
@@ -213,7 +214,7 @@ function tag(ctx, g, x, y, text, color, lift = 0) {
 }
 
 function drawMap() {
-  if ($('#mapCard').hidden || !canvas.clientWidth) return;
+  if ($('#mapCard').hidden || !canvas.clientWidth || !mapOnScreen) return;
   const pose = shownPose || lastPose;     // 画车用动画中的位置
   const g = geometry();
   const { X, Y, dpr, W, scale } = g;
@@ -629,5 +630,12 @@ hooks.status.push(s => {
 hooks.info.push(() => { view = null; loadMap(); renderRoute(); });
 hooks.theme.push(() => { cssCache = null; renderGrid(true); drawMap(); });
 hooks.lang.push(() => { renderPlaces(); renderRoute(); drawMap(); });   // 画布上的物体名也换语言
-hooks.reset.push(() => { trail = []; view = null; shownPose = null; drawMap(); });
+hooks.reset.push(() => { cancelAnimationFrame(poseAnim); trail = []; view = null; shownPose = null; drawMap(); });
 if (window.ResizeObserver) new ResizeObserver(() => drawMap()).observe(canvas);
+// 地图滚出屏幕（手机上常在下面）时不画、不做动画，回到屏幕里再补画一次
+if (window.IntersectionObserver) {
+  new IntersectionObserver(es => {
+    mapOnScreen = es[es.length - 1].isIntersecting;
+    if (mapOnScreen) drawMap();
+  }).observe(canvas);
+}

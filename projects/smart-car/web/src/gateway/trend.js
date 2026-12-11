@@ -1,12 +1,15 @@
 // ---------- 前方距离走势 ----------
-// 状态卡里的小折线：最近 30 秒的超声波读数。线用次要色，当前值的点按距离区间着色（和大数字一致），
-// 虚线是避障阈值。读数断了（离线、页面隐藏）就断开，不把两段连起来。
+// 状态卡里的小折线：最近 30 秒的超声波读数。线用次要色；当前值的点平时用强调色，
+// 近了和大数字一样变成警告色、危险色；虚线是避障阈值。
+// 两次读数隔得太久（离线）就断开不连；读数停了以后当前值的点也去掉，免得把旧读数当成现在的。
+// 间隔上限要大于轮询最慢的情况：页面隐藏时 3 秒一次，单次请求最长 4 秒。
 const TREND_WINDOW_MS = 30000;
-const TREND_GAP_MS = 2500;
+const TREND_GAP_MS = 5000;
 const TREND_FULL_CM = 200;          // 纵轴上限，更远的读数贴着顶画
 const trendCanvas = $('#distTrend');
 let trendPts = [];                  // [时间, 距离或 null]
 let trendCss = null;
+let trendStale = 0;
 const trendCol = n => (trendCss || (trendCss = getComputedStyle(document.documentElement))).getPropertyValue(n).trim();
 
 function drawTrend() {
@@ -47,9 +50,9 @@ function drawTrend() {
   });
   ctx.stroke();
   const last = trendPts[trendPts.length - 1];
-  if (last && last[1] != null) {
+  if (last && last[1] != null && now - last[0] < TREND_GAP_MS) {
     const d = last[1];
-    ctx.fillStyle = trendCol(d < obst ? '--danger' : d < obst * 2.5 ? '--warn' : '--ok');
+    ctx.fillStyle = trendCol(d < obst ? '--danger' : d < obst * 2.5 ? '--warn' : '--accent');
     ctx.strokeStyle = trendCol('--surface');
     ctx.lineWidth = 2 * dpr;
     ctx.beginPath();
@@ -65,6 +68,8 @@ hooks.status.push(s => {
   trendPts.push([now, typeof d === 'number' && isFinite(d) ? d : null]);
   while (trendPts.length && now - trendPts[0][0] > TREND_WINDOW_MS + TREND_GAP_MS) trendPts.shift();
   drawTrend();
+  clearTimeout(trendStale);
+  trendStale = setTimeout(drawTrend, TREND_GAP_MS + 100);
 });
 hooks.theme.push(() => { trendCss = null; drawTrend(); });
 hooks.lang.push(() => { trendCanvas.title = t('distTrend'); });

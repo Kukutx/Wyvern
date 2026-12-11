@@ -89,9 +89,10 @@
 @media (min-width: 1180px) {
   #app:has(#mapCard:not([hidden])) { max-width: 1600px; }
   .main:has(#mapCard:not([hidden])) { grid-template-columns: minmax(400px, 1fr) minmax(0, 960px); }
-  .side:has(> #mapCard:not([hidden])) { display: grid; grid-template-columns: 300px minmax(0, 1fr); align-content: start; align-items: start; gap: 12px; }
+  .side:has(> #mapCard:not([hidden])) { display: grid; grid-template-columns: 300px minmax(0, 1fr); grid-template-rows: repeat(4, auto) minmax(0, 1fr); align-content: start; align-items: start; gap: 12px; }
   .side:has(> #mapCard:not([hidden])) > * { grid-column: 1; }
-  .side > #mapCard:not([hidden], .expanded) { grid-column: 2; grid-row: 1 / span 5; position: sticky; top: 0; }
+  /* 左列最多 4 张卡（状态、摄像头、手动驾驶、新对话），地图跨全部行；比左列高出的部分落在最后一行，左列卡片之间不留空 */
+  .side > #mapCard:not([hidden], .expanded) { grid-column: 2; grid-row: 1 / -1; position: sticky; top: 0; }
   #mapCard:not(.expanded) #map { width: min(100%, max(280px, calc(100dvh - 340px))); margin-inline: auto; }
 }
 .panel { padding: 12px 14px; }
