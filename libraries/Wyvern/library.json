@@ -19,6 +19,9 @@
   "frameworks": "*",
   "platforms": "*",
   "headers": "Wyvern.h",
+  "build": {
+    "libLDFMode": "chain+"
+  },
   "export": {
     "exclude": ["test", "ci", "fuzz", "platformio.ini", ".pio"]
   }

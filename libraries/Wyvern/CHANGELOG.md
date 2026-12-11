@@ -31,6 +31,7 @@
 - `QuadratureDecoder::errors()` 计满后停在 65535，不回绕。
 - `ticksForDistance` / `ticksForSpin`：输入极大、无穷时 float 转 long 越界（未定义行为），现在取 32 位上限；NaN 返回 0。
 - `StepPlanner`：`setMaxSpeed` 限制在 0.001~1000000 步/秒，避免步距放不进 32 位；加速度极小时 `stop()` 的刹车距离取上限。
+- PlatformIO：`library.json` 设 `libLDFMode: chain+`。默认的 `chain` 模式不判断 `#if`，会把 `wyvern_settings.h` 里只给 ESP32 用的 `<Preferences.h>` 也当成依赖；Uno R4 Minima 上因此编译了核心自带、只适用于 R4 WiFi 的 Preferences 和 WiFiS3，报 `D24` 未定义。
 
 ## 0.1.0（2026-12-11）
 

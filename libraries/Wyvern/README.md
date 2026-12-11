@@ -13,6 +13,8 @@ lib_deps =
 
 路径相对 `platformio.ini` 所在目录；按 `projects/<项目>/firmware/` 的约定就是上面这样。用 `symlink://` 而不是复制，库改了项目立即生效。
 
+`library.json` 把本库的依赖扫描设成 `chain+`，PlatformIO 会按 `#if` 判断该带哪个存储库（ESP32 用 Preferences，其他板用 EEPROM），不用在项目里另外设 `lib_ldf_mode`。默认的 `chain` 模式不看条件编译，在 Uno R4 Minima 上会把核心为 R4 WiFi 写的 Preferences 和 WiFiS3 一起拉进来编译，然后报错。
+
 **Arduino IDE**：运行一次 `python tools/link_arduino_libs.py`，它把 `libraries/` 下的库链接进 Arduino 的库目录（Windows 用目录联接，不需要管理员权限）。之后在草图里：
 
 ```cpp
