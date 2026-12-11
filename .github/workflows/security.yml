@@ -43,7 +43,7 @@ jobs:
           category: /language:${{ matrix.language }}
 
   secrets:
-    name: 密钥扫描（gitleaks，全部历史）
+    name: 密钥扫描（gitleaks）
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
@@ -62,7 +62,17 @@ jobs:
           grep " $tgz\$" checksums.txt | sha256sum -c -
           tar xzf "$tgz" gitleaks
       - name: 扫描
-        run: ./gitleaks git --redact --verbose --exit-code 1 .
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        # PR 只扫本 PR 带来的提交（别的分支有问题不连累这个 PR）；push 扫当前分支全部历史；每周定时扫所有分支
+        run: |
+          case "$EVENT" in
+            pull_request) range="${BASE_SHA}..HEAD" ;;
+            schedule) range="--all" ;;
+            *) range="HEAD" ;;
+          esac
+          ./gitleaks git --redact --verbose --exit-code 1 --log-opts="$range" .
 
   dependency-review:
     name: 依赖审查（PR 新增的依赖有无已知漏洞）

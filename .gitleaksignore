@@ -1,3 +1,13 @@
 # gitleaks 误报的指纹（提交:文件:规则:行）。只放确认过的假口令，真泄露必须轮换密钥并清理历史。
 # 测试用的假口令，后续提交已在该行加 gitleaks:allow
 6db283f24f288050208dce7bb6a194a5fc98cbe8:projects/smart-car/firmware/test/test_protocol/test_main.cpp:generic-api-key:117
+
+# projects/smart-car/web/tests 里网页测试用的假口令（abcdef123456、tok-123456789），已发布的提交只能按指纹忽略；
+# 新代码里的假口令请在同一行写 gitleaks:allow
+4f6e358be74f85650bfddc2749e77e67cfba3d06:projects/smart-car/web/tests/test_car_page.py:generic-api-key:174
+4f6e358be74f85650bfddc2749e77e67cfba3d06:projects/smart-car/web/tests/test_gateway_page.py:generic-api-key:92
+aaa0edda525b9a8f17a39e9739cc5c55b51d4e45:projects/smart-car/web/tests/test_car_page.py:generic-api-key:174
+aaa0edda525b9a8f17a39e9739cc5c55b51d4e45:projects/smart-car/web/tests/test_car_page.py:generic-api-key:182
+aaa0edda525b9a8f17a39e9739cc5c55b51d4e45:projects/smart-car/web/tests/test_car_page.py:generic-api-key:190
+aaa0edda525b9a8f17a39e9739cc5c55b51d4e45:projects/smart-car/web/tests/test_gateway_page.py:generic-api-key:92
+aaa0edda525b9a8f17a39e9739cc5c55b51d4e45:projects/smart-car/web/tests/test_gateway_page.py:generic-api-key:98
