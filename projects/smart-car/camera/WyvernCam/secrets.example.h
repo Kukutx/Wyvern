@@ -4,4 +4,5 @@
 
 #define HOME_WIFI_SSID "你家的 WiFi 名"
 #define HOME_WIFI_PASS "WiFi 密码"
+#define OTA_PASSWORD   ""   // 可选：无线升级口令，至少 8 位；留空不开启
 #define CAM_TOKEN      ""   // 建议与小车的 API_TOKEN 设成一样，网关默认用同一个口令
