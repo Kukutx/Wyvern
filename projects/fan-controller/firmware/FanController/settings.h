@@ -4,6 +4,7 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include <wyvern_crc.h>  // CRC-16/CCITT-FALSE
 
 #include "fan.h"
 
@@ -20,18 +21,6 @@ struct Settings {
 
 inline bool valid(const Settings& s) { return fan::validCurve(s.curve) && s.minDuty <= fan::kMaxMinDuty; }
 
-// CRC-16/CCITT-FALSE
-inline uint16_t crc16(const uint8_t* data, size_t n) {
-  uint16_t crc = 0xFFFF;
-  for (size_t i = 0; i < n; ++i) {
-    crc = static_cast<uint16_t>(crc ^ (data[i] << 8));
-    for (int b = 0; b < 8; ++b) {
-      crc = (crc & 0x8000) ? static_cast<uint16_t>((crc << 1) ^ 0x1021) : static_cast<uint16_t>(crc << 1);
-    }
-  }
-  return crc;
-}
-
 inline void encode(const Settings& s, uint8_t out[kSize]) {
   out[0] = kVersion;
   out[1] = s.minDuty;
@@ -41,7 +30,7 @@ inline void encode(const Settings& s, uint8_t out[kSize]) {
     out[3 + 2 * i] = used ? static_cast<uint8_t>(s.curve.pts[i].tempC) : 0;
     out[4 + 2 * i] = used ? s.curve.pts[i].duty : 0;
   }
-  const uint16_t crc = crc16(out, kSize - 2);
+  const uint16_t crc = wyvern::crc16Ccitt(out, kSize - 2);
   out[kSize - 2] = static_cast<uint8_t>(crc & 0xFF);
   out[kSize - 1] = static_cast<uint8_t>(crc >> 8);
 }
@@ -50,7 +39,7 @@ inline void encode(const Settings& s, uint8_t out[kSize]) {
 inline bool decode(const uint8_t* in, size_t n, Settings& out) {
   if (n < kSize || in[0] != kVersion) return false;
   const uint16_t crc = static_cast<uint16_t>(in[kSize - 2] | (in[kSize - 1] << 8));
-  if (crc != crc16(in, kSize - 2)) return false;
+  if (crc != wyvern::crc16Ccitt(in, kSize - 2)) return false;
   Settings s = {};
   s.minDuty = in[1];
   s.curve.count = in[2];

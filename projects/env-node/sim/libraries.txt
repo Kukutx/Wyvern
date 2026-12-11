@@ -1,5 +1,5 @@
 # Velxio 网页版要安装的 Arduino 库（Library Manager 里的名字），一行一个。
-# 仿真用 DHT22，所以不需要 BME280 的库。
+# 仿真用 DHT22（Velxio 没有 BME280）。
 DHT sensor library
 Adafruit Unified Sensor
 PubSubClient

@@ -45,7 +45,7 @@
 2. 拔掉电池，用 USB 线连接开发板。点状态栏的 → 上传，或在终端运行 `pio run -t upload`。
 3. `pio device monitor` 打开串口，看到 `READY` 即启动成功。30 秒调试窗口内输入 `help` 查看命令。
 
-也可以用 Arduino IDE 打开 `firmware/BleBeacon/BleBeacon.ino`：开发板选 ESP32C3 Dev Module，在库管理器里装 Adafruit BME280 Library 和 DHT sensor library（会提示一并安装 Adafruit Unified Sensor 和 Adafruit BusIO，都装上）。需要 ESP32 Arduino 核心 4.0 或更新，旧版本的蓝牙库接口不同。
+也可以用 Arduino IDE 打开 `firmware/BleBeacon/BleBeacon.ino`：开发板选 ESP32C3 Dev Module，在库管理器里装 DHT sensor library（会提示一并安装 Adafruit Unified Sensor，装上）。BME280 用共享库里的驱动，不用另装。需要 ESP32 Arduino 核心 4.0 或更新，旧版本的蓝牙库接口不同。另外在仓库根目录运行一次 `python tools/link_arduino_libs.py`，把共享库 Wyvern 链接进 Arduino 的库目录。
 
 ## 接入 Home Assistant
 

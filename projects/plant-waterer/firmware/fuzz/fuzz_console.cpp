@@ -10,6 +10,8 @@
 
 #include <string>
 
+#include <wyvern_text.h>
+
 #include "console.h"
 #include "settings.h"
 
@@ -46,11 +48,10 @@ long fieldOf(const plant::Settings& s, const char* key) {
 extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
   plant::Settings s = plant::defaults();
   CHECK(plant::valid(s));
-  plant::LineBuffer<SERIAL_LINE_MAX> lines;
+  wyvern::LineReader<SERIAL_LINE_MAX> lines;
 
   for (size_t i = 0; i < size; ++i) {
-    if (!lines.feed(static_cast<char>(data[i]))) continue;
-    if (lines.overflowed()) continue;
+    if (!lines.feed(static_cast<char>(data[i]))) continue;  // 超长的行不算一行
     const char* line = lines.line();
     CHECK(strlen(line) < SERIAL_LINE_MAX);
 

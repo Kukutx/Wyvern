@@ -1,7 +1,8 @@
 // wyvern_text.h、wyvern_cli.h、wyvern_config.h、wyvern_settings.h（记录解码）、wyvern_json.h 的模糊测试（libFuzzer）：
 // 任意字节都不能越界或触发未定义行为；解析的接受 / 拒绝结果和值要与一份按文法逐字符写的参考实现一致；
 // JSON 输出要能被一个严格的 JSON 解析器读回，缓冲区小时输出是完整结果的前缀；
-// 参数表写入成功时值在范围内、格式化后能原样读回，失败时一个字节都不改。
+// 参数表写入成功时值在范围内、格式化后能原样读回，失败时一个字节都不改；
+// LineReader 只在超长的行结束时报 TooLong，splitWords 拆出的词和参考实现一致。
 //
 // 运行：python tools/native_fuzz.py libraries/Wyvern -k text --time 60
 
@@ -190,17 +191,51 @@ void fuzzLineReader(const uint8_t* data, size_t size) {
   std::string segment;  // 自上一个换行以来收到的字节
   for (size_t i = 0; i < size; ++i) {
     char c = static_cast<char>(data[i]);
-    bool got = r.feed(c);
+    wyvern::LineResult res = r.push(c);
+    bool got = res == wyvern::LineResult::Line;
     if (c == '\n' || c == '\r') {
       bool fits = !segment.empty() && segment.size() <= N - 1;
       CHECK(got == fits);
+      CHECK((res == wyvern::LineResult::TooLong) == (segment.size() > N - 1));
       if (got) CHECK(memcmp(r.line(), segment.data(), segment.size()) == 0 && r.line()[segment.size()] == '\0');
       if (!segment.empty()) CHECK(r.overflowed() == (segment.size() > N - 1));
       segment.clear();
     } else {
-      CHECK(!got);
+      CHECK(res == wyvern::LineResult::None);
       segment += c;
     }
+  }
+}
+
+// ---------- splitWords ----------
+// 参考：按空白切开，比较时把两边都转成小写
+void fuzzSplitWords(const std::string& s, size_t maxWords) {
+  std::vector<std::string> tokens;
+  std::string cur;
+  for (char c : s) {
+    if (c == ' ' || c == '\t' || c == '\r' || c == '\n') {
+      if (!cur.empty()) tokens.push_back(cur);
+      cur.clear();
+    } else {
+      cur += c;
+    }
+  }
+  if (!cur.empty()) tokens.push_back(cur);
+
+  wyvern::Word w[8];
+  size_t n = wyvern::splitWords(s.c_str(), w, maxWords);
+  CHECK(n == (tokens.size() > maxWords ? maxWords + 1 : tokens.size()));
+  for (size_t i = 0; i < n && i < maxWords; ++i) {
+    CHECK(w[i].p >= s.c_str() && w[i].p + w[i].n <= s.c_str() + s.size());
+    CHECK(std::string(w[i].p, w[i].n) == tokens[i]);
+    std::string lower = tokens[i];
+    for (char& ch : lower) {
+      if (ch >= 'A' && ch <= 'Z') ch = static_cast<char>(ch - 'A' + 'a');
+    }
+    CHECK(w[i].is(lower.c_str()));
+    CHECK(!w[i].is((lower + "x").c_str()));                      // 更长不算
+    CHECK(!w[i].is(lower.substr(0, lower.size() - 1).c_str()));  // 前缀不算
+    CHECK(w[i].is(tokens[0].c_str()) == (lower == tokens[0]));   // 比较对象原样当作小写词
   }
 }
 
@@ -578,6 +613,7 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
   fuzzArgs(s);
   fuzzDispatch(s);
   fuzzConfig(s);
+  fuzzSplitWords(s, maxCount - 1);
   fuzzLineReader<2>(data + 1, size - 1);
   fuzzLineReader<16>(data + 1, size - 1);
   fuzzSettings(data + 1, size - 1);

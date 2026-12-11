@@ -12,6 +12,7 @@ on:
       - ".github/actions/firmware/**"
       - "tools/ci/**"
       - "tools/sim/**"
+      - "libraries/Wyvern/**"
   pull_request:
     paths:
       - "projects/fan-controller/**"
@@ -19,6 +20,7 @@ on:
       - ".github/actions/firmware/**"
       - "tools/ci/**"
       - "tools/sim/**"
+      - "libraries/Wyvern/**"
   workflow_dispatch:
 
 permissions:

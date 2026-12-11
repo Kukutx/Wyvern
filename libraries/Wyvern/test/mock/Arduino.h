@@ -7,9 +7,12 @@
 //   MOCK_ARCH_STM32       STM32duino 的 analogWriteFrequency / analogWriteResolution
 //   MOCK_ARCH_ESP8266     ESP8266 的 analogWriteFreq / analogWriteRange
 //   MOCK_ARCH_MBED        Arduino mbed 核心（Pico）：每个引脚一个 mbed::PwmOut，中断模式是 PinStatus 枚举
+//   MOCK_ARCH_RP2040      Earle Philhower 的 arduino-pico 核心：analogWriteFreq / analogWriteRange（全局），
+//                         中断模式是 PinStatus 枚举，rp2040 对象（看门狗）
 //   （都不定义）          AVR（Uno）：analogWrite 固定 8 位，cli/abs/min/max 等是宏
-// 各平台的看门狗头文件（avr/wdt.h、esp_task_wdt.h、Esp.h、IWatchdog.h、drivers/Watchdog.h）另有模拟，
-// 共用 mock_watchdog.h 里的状态。
+// 各平台的看门狗头文件（avr/wdt.h、esp_task_wdt.h、Esp.h、IWatchdog.h、drivers/Watchdog.h、RP2040Support.h、
+// hardware/watchdog.h）另有模拟，共用 mock_watchdog.h 里的状态。
+// Serial、Serial1、Serial2、SoftwareSerial.h 只为编译示例，不收不发；测试串口协议时自己继承 Stream。
 
 #include <math.h>
 #include <stddef.h>
@@ -23,8 +26,10 @@
 #define ARDUINO_ARCH_ESP32 1
 #define ESP_ARDUINO_VERSION_MAJOR MOCK_ESP32_CORE
 #define CONFIG_ESP_TASK_WDT_CHECK_IDLE_TASK_CPU0 1  // Arduino 核心的 sdkconfig：只看 CPU0 的空闲任务
+#define CONFIG_IDF_TARGET_ESP32 1                   // 按经典款 ESP32（esp32dev）建模，sdkconfig.h 里定义
 #elif defined(MOCK_ARCH_STM32)
 #define ARDUINO_ARCH_STM32 1
+#define STM32_CORE_VERSION_MAJOR (0x03U)  // CI 固定的 ststm32 20.1.0 带 STM32duino 3.1.0
 #elif defined(MOCK_ARCH_ESP8266)
 #define ARDUINO_ARCH_ESP8266 1
 #elif defined(MOCK_ARCH_MBED)
@@ -32,9 +37,12 @@
 #define ARDUINO_ARCH_RP2040 1  // Pico 的 mbed 核心两个都定义
 #define DEVICE_WATCHDOG 1      // 真核心由 variants/<板>/defines.txt 在命令行定义
 #define DEVICE_RESET_REASON 1
+#elif defined(MOCK_ARCH_RP2040)
+#define ARDUINO_ARCH_RP2040 1  // arduino-pico 核心只定义这一个（不定义 ARDUINO_ARCH_MBED）
 #endif
 
-#if !defined(MOCK_ESP32_CORE) && !defined(MOCK_ARCH_STM32) && !defined(MOCK_ARCH_ESP8266) && !defined(MOCK_ARCH_MBED)
+#if !defined(MOCK_ESP32_CORE) && !defined(MOCK_ARCH_STM32) && !defined(MOCK_ARCH_ESP8266) && \
+    !defined(MOCK_ARCH_MBED) && !defined(MOCK_ARCH_RP2040)
 #define MOCK_ARCH_AVR 1
 // 通用平台按 AVR（Uno）模拟：架构宏，以及 AVR 的 Arduino.h 定义的这几个宏——
 // 库和示例里用了这些名字（比如变量叫 cli）在这里就会编译失败
@@ -44,6 +52,14 @@
 #define abs(x) ((x) > 0 ? (x) : -(x))
 #define min(a, b) ((a) < (b) ? (a) : (b))
 #define max(a, b) ((a) > (b) ? (a) : (b))
+#define constrain(amt, low, high) ((amt) < (low) ? (low) : ((amt) > (high) ? (high) : (amt)))
+#define round(x) ((x) >= 0 ? (long)((x) + 0.5) : (long)((x) - 0.5))
+#define radians(deg) ((deg) * 0.017453292519943295)
+#define degrees(rad) ((rad) * 57.29577951308232)
+#define sq(x) ((x) * (x))
+#define lowByte(w) ((uint8_t)((w) & 0xff))
+#define highByte(w) ((uint8_t)((w) >> 8))
+#define bit(b) (1UL << (b))
 #endif
 
 #define HIGH 0x1
@@ -51,9 +67,9 @@
 #define INPUT 0x0
 #define OUTPUT 0x1
 #define INPUT_PULLUP 0x2
-#if defined(MOCK_ARCH_STM32) || defined(MOCK_ARCH_MBED)
-// STM32duino 2.x、Arduino mbed（Pico）基于 ArduinoCore-API：attachInterrupt 的模式是 PinStatus 枚举，
-// int 不能隐式转换。mock 在这两个平台下照此声明，这类错误在电脑上就能编出来。
+#if defined(MOCK_ARCH_STM32) || defined(MOCK_ARCH_MBED) || defined(MOCK_ARCH_RP2040)
+// STM32duino 2.x、Arduino mbed（Pico）、arduino-pico 基于 ArduinoCore-API：attachInterrupt 的模式是 PinStatus 枚举，
+// int 不能隐式转换。mock 在这几个平台下照此声明，这类错误在电脑上就能编出来。
 enum PinStatus { CHANGE = 1, FALLING = 2, RISING = 3 };
 typedef PinStatus MockIrqMode;
 #else
@@ -93,6 +109,12 @@ struct State {
   // 全局 PWM 设置（STM32 / ESP8266 / 通用）
   uint8_t globalBits;
   uint32_t globalFreq;
+  // tone() / noTone()
+  uint32_t toneHz[kPins];  // 正在发的频率，0 为没在发
+  int toneCalls;
+  int noToneCalls;
+  int noToneIdle;   // 对没在发声的引脚调用 noTone 的次数（ESP32 会打印错误）
+  int toneChannel;  // ESP32 核心 2.x 的 setToneChannel()
   // 测试可以接管引脚：模拟外部器件（比如拉住 SDA 的 I2C 从机）
   int (*readHook)(uint8_t pin);                 // 非空时 digitalRead 返回它的结果
   void (*modeHook)(uint8_t pin, uint8_t mode);  // 非空时 pinMode 之后调用
@@ -259,7 +281,7 @@ inline void analogWrite(uint8_t pin, int value) {
   if (pwm == nullptr) pwm = new mbed::PwmOut(pin);  // 和核心一样不释放
   pwm->write(static_cast<float>(value) / static_cast<float>((1 << mock::mbedWriteResolution()) - 1));
 }
-#elif defined(MOCK_ARCH_ESP8266)
+#elif defined(MOCK_ARCH_ESP8266) || defined(MOCK_ARCH_RP2040)
 inline void analogWriteFreq(uint32_t freq) { mock::state().globalFreq = freq; }
 inline void analogWriteRange(uint32_t range) {
   uint8_t bits = 0;
@@ -273,6 +295,21 @@ inline void analogWrite(uint8_t pin, int value) {
   mock::state().freq[pin] = mock::state().globalFreq;
 }
 #endif
+#endif
+
+// ---------- tone ----------
+inline void tone(uint8_t pin, unsigned int hz, unsigned long duration = 0) {
+  (void)duration;
+  mock::state().toneHz[pin] = hz;
+  mock::state().toneCalls++;
+}
+inline void noTone(uint8_t pin) {
+  if (mock::state().toneHz[pin] == 0) mock::state().noToneIdle++;
+  mock::state().toneHz[pin] = 0;
+  mock::state().noToneCalls++;
+}
+#if defined(MOCK_ESP32_CORE) && MOCK_ESP32_CORE == 2
+inline void setToneChannel(uint8_t channel = 0) { mock::state().toneChannel = channel; }
 #endif
 
 // ---------- 编译示例用的最小 Serial / ADC ----------
@@ -342,6 +379,47 @@ struct FakeSerial : Print {
 };
 }  // namespace mock
 static mock::FakeSerial Serial __attribute__((unused));
+
+// Arduino 的 Stream：硬件串口、软件串口、网络客户端的共同基类（ModbusMaster 按它收发）
+class Stream : public Print {
+ public:
+  virtual ~Stream() {}
+  virtual int available() = 0;
+  virtual int read() = 0;
+  virtual size_t write(uint8_t b) = 0;
+  virtual size_t write(const uint8_t* p, size_t n) {
+    size_t k = 0;
+    while (n--) k += write(*p++);
+    return k;
+  }
+  virtual void flush() {}
+};
+
+// 示例用到的其他硬件串口：只为编译，不收不发。构造和 begin() 的参数按各核心的写法
+#define SERIAL_8N1 0x800001c
+class HardwareSerial : public Stream {
+ public:
+  HardwareSerial() {}
+  void begin(unsigned long) {}
+#if defined(MOCK_ESP32_CORE)
+  void begin(unsigned long, uint32_t, int8_t, int8_t) {}  // ESP32：格式、RX、TX 引脚
+#endif
+  int available() override { return 0; }
+  int read() override { return -1; }
+  using Stream::write;
+  size_t write(uint8_t) override { return 1; }
+};
+#if defined(MOCK_ARCH_STM32)
+// STM32duino 3.x：HardwareSerial 是 ArduinoCore-API 的抽象基类，具体的串口类是 Uart，按 RX、TX 引脚选 USART
+class Uart : public HardwareSerial {
+ public:
+  Uart(uint32_t, uint32_t) {}
+};
+#endif
+static HardwareSerial Serial1 __attribute__((unused));
+#if defined(MOCK_ESP32_CORE)
+static HardwareSerial Serial2 __attribute__((unused));
+#endif
 inline int analogRead(uint8_t pin) { return mock::state().level[pin]; }
 #if defined(MOCK_ESP32_CORE)
 // ESP32 核心带校准的读法；模拟层直接把 level 当毫伏
@@ -350,4 +428,6 @@ inline uint32_t analogReadMilliVolts(uint8_t pin) { return static_cast<uint32_t>
 
 #if defined(MOCK_ARCH_ESP8266)
 #include "Esp.h"  // 真核心的 Arduino.h 也包含它：ESP 对象（看门狗、复位原因）
+#elif defined(MOCK_ARCH_RP2040)
+#include "RP2040Support.h"  // 真核心的 Arduino.h 也包含它：rp2040 对象
 #endif

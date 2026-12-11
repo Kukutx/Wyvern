@@ -1,4 +1,5 @@
-// app.h（串口命令、行缓冲、状态灯、运行时间）的单元测试：pio test -e native
+// app.h（串口命令、状态灯）的单元测试：pio test -e native
+// 按行读取、开机秒数这些来自共享库的部件由库自己的单测覆盖，这里只测本项目的逻辑。
 #include <unity.h>
 
 #include "app.h"
@@ -75,25 +76,6 @@ static void test_parse_rejects_bad_args() {
   TEST_ASSERT_EQUAL(static_cast<int>(Cmd::Unknown), cmdOf("a b c d e f g h"));
 }
 
-static void feed(app::LineBuffer<8>& buf, const char* s, int* completed) {
-  for (; *s != '\0'; ++s) {
-    if (buf.feed(*s)) ++*completed;
-  }
-}
-
-static void test_line_buffer() {
-  app::LineBuffer<8> buf;
-  int done = 0;
-  feed(buf, "save\r\n", &done);  // \r\n 只算一行
-  TEST_ASSERT_EQUAL(1, done);
-  TEST_ASSERT_EQUAL_STRING("save", buf.line());
-  feed(buf, "0123456789\n", &done);  // 超过 7 个字符，整行丢弃
-  TEST_ASSERT_EQUAL(1, done);
-  feed(buf, "help\n", &done);  // 之后的行不受影响
-  TEST_ASSERT_EQUAL(2, done);
-  TEST_ASSERT_EQUAL_STRING("help", buf.line());
-}
-
 static void test_led() {
   TEST_ASSERT_TRUE(app::ledOn(0, false, 1000, 60));
   TEST_ASSERT_FALSE(app::ledOn(60, false, 1000, 60));
@@ -105,26 +87,12 @@ static void test_led() {
   TEST_ASSERT_TRUE(app::ledOn(250, true, 1000, 60));
 }
 
-static void test_uptime_survives_millis_wraparound() {
-  app::Uptime up;
-  TEST_ASSERT_EQUAL_UINT32(0, up.update(999));
-  TEST_ASSERT_EQUAL_UINT32(1, up.update(1000));
-  uint32_t now = 1000;
-  for (uint32_t i = 0; i < 50UL * 24 * 360; ++i) {  // 每次 10 秒，共 50 天，跨过 millis() 回绕
-    now += 10000UL;
-    up.update(now);
-  }
-  TEST_ASSERT_EQUAL_UINT32(1 + 50UL * 86400UL, up.seconds());
-}
-
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_parse_simple_commands);
   RUN_TEST(test_parse_numbers);
   RUN_TEST(test_parse_curve);
   RUN_TEST(test_parse_rejects_bad_args);
-  RUN_TEST(test_line_buffer);
   RUN_TEST(test_led);
-  RUN_TEST(test_uptime_survives_millis_wraparound);
   return UNITY_END();
 }

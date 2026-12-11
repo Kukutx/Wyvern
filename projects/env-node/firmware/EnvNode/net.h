@@ -2,13 +2,15 @@
 // Wi-Fi：连路由器（失败按指数退避重试），开机一段时间连不上就开热点兜底，连上后自动关热点。
 // 热点开着时带一个 DNS 服务器，把所有域名解析到本机，手机连上热点会自动弹出设置页（web.h）。
 // 连上后启动 mDNS（http://<节点 ID>.local/）和无线升级（设置了 OTA_PASSWORD 时）。
+// 无线升级用共享库的 wyvern_ota.h（和智能小车同一份）：口令连续输错就暂停、设备空闲才开端口、
+// 新固件稳定运行 30 秒才确认，之前重启自动回到旧固件。
 
 #include <Arduino.h>
 #include <DNSServer.h>
 #include <ESPmDNS.h>
 #include <WiFi.h>
 #if !WYVERN_SIM
-#include <ArduinoOTA.h>
+#include <wyvern_ota.h>  // 定义了全局符号，整个程序只能有这一处包含（net.h 只被 EnvNode.ino 包含）
 #endif
 
 #include "config.h"
@@ -23,7 +25,7 @@ inline const char* pass() { return WYVERN_SIM ? "" : node::state().cfg.pass; }
 inline bool haveSta() { return ssid()[0] != '\0'; }
 
 struct Link {
-  env::Backoff retry{WIFI_RETRY_MIN_MS, WIFI_RETRY_MAX_MS};
+  wyvern::Backoff retry{WIFI_RETRY_MIN_MS, WIFI_RETRY_MAX_MS};
   uint32_t downSinceMs = 0;
   uint32_t lastTryMs = 0;
   bool connected = false;
@@ -76,15 +78,9 @@ inline void startServices() {
     Serial.printf("[net] 局域网地址 http://%s.local/\n", host);
   }
 #if !WYVERN_SIM
-  if (!l.ota && OTA_PASSWORD[0] != '\0') {
-    ArduinoOTA.setHostname(host);
-    ArduinoOTA.setPassword(OTA_PASSWORD);
-    ArduinoOTA.onStart([]() { Serial.println("[ota] 开始无线升级"); });
-    ArduinoOTA.onError([](ota_error_t e) { Serial.printf("[ota] 升级失败，错误 %u\n", static_cast<unsigned>(e)); });
-    ArduinoOTA.begin();
-    l.ota = true;
-    Serial.println("[ota] 无线升级已开启");
-  }
+  // 在 mDNS 之后开启：OTA 服务登记在 mDNS 里，Arduino IDE 的“网络端口”和 espota 靠它找到设备。
+  // 节点升级时没有要先停的执行器，所以不需要 onStart / onAbort
+  if (!l.ota && l.mdns && OTA_PASSWORD[0] != '\0') l.ota = wyvern::ota::begin(host, OTA_PASSWORD, nullptr, nullptr);
 #endif
 }
 
@@ -134,7 +130,7 @@ inline void loop() {
   if (up || l.ap) startServices();
 
 #if !WYVERN_SIM
-  if (l.ota) ArduinoOTA.handle();
+  wyvern::ota::handle();  // 每轮都调用，没设口令也要：它负责确认刚升级的固件
 #endif
 }
 

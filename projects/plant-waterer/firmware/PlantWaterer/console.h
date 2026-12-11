@@ -1,5 +1,5 @@
 #pragma once
-// 串口命令解析与按行读取。纯逻辑，可在电脑上测试。
+// 串口命令解析。纯逻辑，可在电脑上测试。按行读取用共享库的 wyvern::LineReader。
 
 #include <ctype.h>
 #include <stddef.h>
@@ -73,39 +73,5 @@ inline Command parseCommand(const char* line) {
   }
   return c;
 }
-
-// 从串口逐字节拼一行。收到 \r 或 \n 时 feed() 返回 true，line() 是这一行。
-// 超长的行整行丢弃（返回 true 但 overflowed() 为 true）。
-template <size_t N>
-class LineBuffer {
-  static_assert(N >= 2, "LineBuffer 至少要 2 字节");
-
- public:
-  bool feed(char c) {
-    if (c == '\r' || c == '\n') {
-      if (len_ == 0 && !overflow_) return false;  // 空行，或 \r\n 的第二个字符
-      buf_[len_] = '\0';
-      doneOverflow_ = overflow_;
-      len_ = 0;
-      overflow_ = false;
-      return true;
-    }
-    if (len_ + 1 < N) {
-      buf_[len_++] = c;
-    } else {
-      overflow_ = true;
-    }
-    return false;
-  }
-
-  const char* line() const { return buf_; }
-  bool overflowed() const { return doneOverflow_; }
-
- private:
-  char buf_[N] = {0};
-  size_t len_ = 0;
-  bool overflow_ = false;
-  bool doneOverflow_ = false;
-};
 
 }  // namespace plant

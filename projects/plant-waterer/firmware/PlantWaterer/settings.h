@@ -5,6 +5,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
+#include <wyvern_crc.h>
 
 #include "config.h"
 #include "soil.h"
@@ -31,20 +32,8 @@ struct Settings {
 
 static_assert(sizeof(Settings) == 18, "Settings 布局变了，记得提高 kSettingsVersion");
 
-// CRC-16/CCITT-FALSE
-inline uint16_t crc16(const uint8_t* data, size_t n) {
-  uint16_t crc = 0xFFFF;
-  for (size_t i = 0; i < n; ++i) {
-    crc = static_cast<uint16_t>(crc ^ (data[i] << 8));
-    for (int b = 0; b < 8; ++b) {
-      crc = (crc & 0x8000) ? static_cast<uint16_t>((crc << 1) ^ 0x1021) : static_cast<uint16_t>(crc << 1);
-    }
-  }
-  return crc;
-}
-
 inline uint16_t settingsCrc(const Settings& s) {
-  return crc16(reinterpret_cast<const uint8_t*>(&s), offsetof(Settings, crc));
+  return wyvern::crc16Ccitt(&s, offsetof(Settings, crc));  // CRC-16/CCITT-FALSE
 }
 
 inline void seal(Settings& s) {

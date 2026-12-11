@@ -43,6 +43,12 @@ MATH = """#pragma once
 namespace demo {
 
 // 累加器
+// 第二行
+//
+//   demo::Adder a(1);
+//   a.add(2);
+//
+// 示例后面的说明。
 class Adder {
  public:
   explicit Adder(int start = 0) : sum_(start) {}
@@ -124,7 +130,8 @@ def test_renders_public_api_with_comments(tmp_path):
     assert "数学小工具。第二行接着第一行。" in text
     assert "```cpp\ndemo::Adder a;\na.add(1);\n```" in text
     assert "- 第一项第一项的续行" in text
-    assert "### `class Adder`\n\n累加器" in text
+    adder_doc = "累加器第二行\n\n```cpp\ndemo::Adder a(1);\na.add(2);\n```\n\n示例后面的说明。"
+    assert f"### `class Adder`\n\n{adder_doc}\n\n" in text  # 类的说明可以带示例代码
     assert "- `explicit Adder(int start = 0)`" in text  # 初始化列表去掉
     assert "- `int add(int x)`：加上 x，返回新的和" in text
     assert "- `int sum() const`：当前的和" in text
@@ -170,3 +177,82 @@ def test_check_mode(tmp_path):
     assert gen.main([str(lib), "--check"]) == 0
     (lib / "src" / "demo_hw.h").write_text(HW.replace("读引脚", "读一个引脚"), encoding="utf-8")
     assert gen.main([str(lib), "--check"]) == 1  # 注释改了，文档过期
+
+
+STANDALONE_UMBRELLA = UMBRELLA.replace(
+    "//     demo_hw.h     引脚\n",
+    "//     demo_hw.h     引脚\n//   单独包含（只能被一个源文件包含）\n//     demo_ota.h    无线升级\n",
+)
+
+OTA = """#pragma once
+// 无线升级。
+
+namespace demo {
+namespace ota {
+// 口令退避
+class Backoff {
+ public:
+  bool locked() const { return false; }
+};
+namespace detail {
+inline int state() { return 0; }
+}  // namespace detail
+inline bool begin() { return detail::state() == 0; }
+}  // namespace ota
+}  // namespace demo
+"""
+
+
+def test_standalone_header_is_documented_but_not_included(tmp_path):
+    lib = make_lib(tmp_path, {"Demo.h": STANDALONE_UMBRELLA, "demo_ota.h": OTA})
+    (lib / "README.md").write_text("`demo_math.h`、`demo_hw.h`、`demo_ota.h`；示例 `Blink`\n", encoding="utf-8")
+    text, problems = gen.render(lib)
+    assert problems == []
+    assert "即可全部使用（模块表里“单独包含”的头文件除外）" in text
+    assert "## demo_ota.h\n\n不在 Demo.h 里，用到时单独 `#include <demo_ota.h>`。" in text
+    assert "以下在命名空间 `demo::ota::` 里：\n\n### `class Backoff`" in text
+    assert "- `inline bool begin()`" in text
+    assert "state" not in text  # ota 里的 namespace detail 也不进文档
+    assert "以下在命名空间 `demo::` 里" not in text  # 根命名空间不用注明
+
+
+def test_standalone_header_must_not_be_included(tmp_path):
+    umbrella = STANDALONE_UMBRELLA + '#include "demo_ota.h"\n'
+    lib = make_lib(tmp_path, {"Demo.h": umbrella, "demo_ota.h": OTA})
+    (lib / "README.md").write_text("`demo_math.h`、`demo_hw.h`、`demo_ota.h`；示例 `Blink`\n", encoding="utf-8")
+    _, problems = gen.render(lib)
+    assert problems == ["Demo.h 不该 #include demo_ota.h（模块表里它在“单独包含”一组）"]
+
+
+def test_intro_lists_continuations_and_nesting():
+    comment = [
+        "// 模块说明。",
+        "//",
+        "// - 第一项",
+        "//   第一项的续行",
+        "// - 各平台：",
+        "//   - AVR：第一句",
+        "//     接着说",
+        "//   - ESP32",
+        "// 列表后面的段落。",
+        "//",
+        "// - 列表项",
+        "//",
+        "//   code();",
+    ]
+    assert gen.intro_markdown(comment) == [
+        "模块说明。",
+        "",
+        "- 第一项第一项的续行",
+        "- 各平台：",
+        "  - AVR：第一句接着说",
+        "  - ESP32",
+        "",
+        "列表后面的段落。",
+        "",
+        "- 列表项",
+        "",
+        "```cpp",
+        "code();",
+        "```",
+    ]

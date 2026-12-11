@@ -1,5 +1,6 @@
 #pragma once
-// 节点的纯逻辑：重试退避、传感器健康、按时间桶记录历史、节点 ID、串口命令。
+// 节点的纯逻辑：传感器健康、按时间桶记录历史、节点 ID、串口命令。重试退避用共享库的 wyvern::Backoff，
+// 按行读串口用 wyvern::LineReader。
 // 时间都由调用方传入（毫秒，可回绕），不依赖 Arduino，可在电脑上测试。
 // 计时一律用“从某时刻起经过了多久”（now - since），不存绝对截止点：后者用有符号差值判断，
 // 隔 24.8 天以上才检查时会把“早就到了”当成“还没到”。
@@ -10,42 +11,11 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <wyvern_timing.h>
+
 #include "history.h"
 
 namespace env {
-
-// 指数退避：失败一次，下次尝试的间隔翻倍，直到上限；成功后复位
-class Backoff {
- public:
-  Backoff(uint32_t minMs, uint32_t maxMs) : min_(minMs), max_(maxMs), delay_(minMs) {}
-
-  bool due(uint32_t now) const { return !waiting_ || now - since_ >= lastWait_; }
-
-  void fail(uint32_t now) {
-    since_ = now;
-    waiting_ = true;
-    lastWait_ = delay_;
-    delay_ = delay_ > max_ / 2 ? max_ : delay_ * 2;
-  }
-
-  void reset() {
-    delay_ = min_;
-    waiting_ = false;
-  }
-
-  // 最近一次失败后要等的时间（用于日志）
-  uint32_t waitMs() const { return lastWait_; }
-  // 再失败一次时要等的时间
-  uint32_t nextDelayMs() const { return delay_; }
-
- private:
-  uint32_t min_;
-  uint32_t max_;
-  uint32_t delay_;
-  uint32_t since_ = 0;
-  uint32_t lastWait_ = 0;
-  bool waiting_ = false;
-};
 
 // 连续失败 limit 次判为故障，一次成功即恢复
 class Health {
@@ -202,39 +172,5 @@ inline Command parseCommand(const char* line) {
   if (strcmp(word, "reboot") == 0) return Command{Cmd::Reboot, -1};
   return Command{Cmd::Unknown, -1};
 }
-
-// 从串口逐字节拼一行。收到 \r 或 \n 时 feed() 返回 true，line() 是这一行。
-// 超长的行整行丢弃（返回 true 但 overflowed() 为 true）。
-template <size_t N>
-class LineBuffer {
-  static_assert(N >= 2, "LineBuffer 至少要 2 字节");
-
- public:
-  bool feed(char c) {
-    if (c == '\r' || c == '\n') {
-      if (len_ == 0 && !overflow_) return false;  // 空行，或 \r\n 的第二个字符
-      buf_[len_] = '\0';
-      done_overflow_ = overflow_;
-      len_ = 0;
-      overflow_ = false;
-      return true;
-    }
-    if (len_ + 1 < N) {
-      buf_[len_++] = c;
-    } else {
-      overflow_ = true;
-    }
-    return false;
-  }
-
-  const char* line() const { return buf_; }
-  bool overflowed() const { return done_overflow_; }
-
- private:
-  char buf_[N] = {0};
-  size_t len_ = 0;
-  bool overflow_ = false;
-  bool done_overflow_ = false;
-};
 
 }  // namespace env

@@ -247,6 +247,29 @@ void test_json_bool_and_null_values() {
   TEST_ASSERT_EQUAL_STRING("[true,false,null]", j.c_str());
 }
 
+// 传 float 走专门的重载（调用处没有隐式提升，-Wdouble-promotion 不报警告），结果和传 double 一样；
+// 整数带小数位数时仍按 double 处理，不会有重载歧义
+void test_float_arguments_match_double() {
+  const float samples[] = {0.1f, -2.675f, 1234.5678f, 3.4e38f, 1e-7f, 0.0f};
+  for (float f : samples) {
+    for (uint8_t d = 0; d <= 9; d += 3) {
+      char a[48], b[48];
+      size_t na = formatFixed(a, sizeof(a), f, d);
+      size_t nb = formatFixed(b, sizeof(b), static_cast<double>(f), d);
+      TEST_ASSERT_EQUAL(nb, na);
+      TEST_ASSERT_EQUAL_STRING(b, a);
+    }
+  }
+  char buf[96];
+  JsonWriter j(buf, sizeof(buf));
+  const float half = 1.5f;
+  j.beginArray().value(half).value(half, 0).value(5, 1).value(5).value(2.5).end();
+  TEST_ASSERT_EQUAL_STRING("[1.50,2,5.0,5,2.50]", j.c_str());
+  JsonWriter o(buf, sizeof(buf));
+  o.beginObject().field("t", 21.25f, 1).field("u", 0.5f).field("n", 3, 1).end();
+  TEST_ASSERT_EQUAL_STRING("{\"t\":21.3,\"u\":0.50,\"n\":3.0}", o.c_str());
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_format_fixed_rounding_and_sign);
@@ -262,5 +285,6 @@ int main() {
   RUN_TEST(test_json_misuse_is_reported);
   RUN_TEST(test_json_reset_and_external_buffer);
   RUN_TEST(test_json_bool_and_null_values);
+  RUN_TEST(test_float_arguments_match_double);
   return UNITY_END();
 }

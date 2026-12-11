@@ -54,6 +54,7 @@ python tools/wyvern.py new motion-light --board nano --title "感应夜灯"
 - `firmware/platformio.ini`：三个环境，`nano`（真板）、`sim`（仿真，打开 `WYVERN_SIM`）、`native`（电脑上跑单元测试）。
 - `firmware/MotionLight/`：`MotionLight.ino` 主程序，`config.h` 放引脚和参数，`app.h` 放串口命令解析、心跳灯这类纯逻辑。
 - `test/`、`fuzz/`：单元测试和模糊测试的样例。
+- 共享库 [libraries/Wyvern](../libraries/Wyvern/)：按行读串口、开机秒数这类通用部件来自这里，`platformio.ini` 已经引用。写新功能前先翻一下它的[接口说明](../libraries/Wyvern/API.md)，按键、滤波、迟滞、定时这些不用自己再写。
 - `sim/`：Velxio 仿真工程，`docs/wiring.md`、`hardware/bom.csv`、`README.md`、`ROADMAP.md`。
 - `.github/workflows/motion-light.yml`：CI；根目录三份 README 的项目表各加了一行。
 
