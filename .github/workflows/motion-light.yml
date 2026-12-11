@@ -36,7 +36,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: ./.github/actions/firmware
+      - uses: $/.github/actions/firmware  # 同仓库写法：取正在运行的这次提交里的复合动作
         with:
           project: projects/motion-light
           envs: nano
