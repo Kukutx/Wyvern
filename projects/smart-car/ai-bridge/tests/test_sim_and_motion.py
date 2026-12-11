@@ -1,6 +1,6 @@
 import pytest
 
-from wyvern_ai.car import CarError, CarStatus, SimCar
+from wyvern_ai.car import CarError, CarStatus
 
 
 def test_sim_initial_distance_to_wall(sim):

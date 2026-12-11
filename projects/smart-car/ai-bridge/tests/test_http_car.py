@@ -52,7 +52,7 @@ def test_http_car_roundtrip():
 
 
 def test_http_car_token_and_errors():
-    server, seen = fake_firmware(token="s3cret")
+    server, _seen = fake_firmware(token="s3cret")
     url = f"http://127.0.0.1:{server.server_address[1]}"
     try:
         with pytest.raises(CarError, match="401"):

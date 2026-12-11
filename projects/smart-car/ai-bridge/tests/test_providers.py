@@ -5,6 +5,9 @@ from types import SimpleNamespace as NS
 
 import pytest
 
+from wyvern_ai.guard import RateLimiter
+from wyvern_ai.providers import claude as claude_mod
+from wyvern_ai.providers import openai_compat as openai_mod
 from wyvern_ai.providers.claude import ClaudeProvider, claude_tools
 from wyvern_ai.providers.openai_compat import OpenAICompatProvider
 
@@ -99,11 +102,6 @@ def test_openai_compat_bad_json_args(toolbox):
 # ---------------------------------------------------------------------------
 # 异常安全、限速、历史上限
 # ---------------------------------------------------------------------------
-
-from wyvern_ai.guard import RateLimiter  # noqa: E402
-from wyvern_ai.providers import claude as claude_mod  # noqa: E402
-from wyvern_ai.providers import openai_compat as openai_mod  # noqa: E402
-
 
 class StopCounter:
     """包一层小车，记录 stop 被调用的次数。"""

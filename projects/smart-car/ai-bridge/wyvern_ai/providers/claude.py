@@ -82,7 +82,7 @@ class ClaudeProvider:
     def _stop_car(self) -> None:
         try:
             self.toolbox.motion.car.stop()
-        except Exception:  # noqa: BLE001 - 停车失败不影响错误提示
+        except Exception:  # 停车失败只记日志，不影响给用户的错误提示
             log.warning("停车指令发送失败", exc_info=True)
 
     def chat(self, user_text: str) -> str:

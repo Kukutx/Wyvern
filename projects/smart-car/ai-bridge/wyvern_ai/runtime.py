@@ -54,7 +54,11 @@ def make_provider(settings: Settings, toolbox: Toolbox):
 
         return ClaudeProvider(toolbox, model=settings.model or DEFAULT_MODEL, effort=settings.effort)
     if settings.provider in ("openai", "ollama", "local"):
-        from .providers.openai_compat import DEFAULT_BASE_URL, DEFAULT_MODEL, OpenAICompatProvider
+        from .providers.openai_compat import (
+            DEFAULT_BASE_URL,
+            DEFAULT_MODEL,
+            OpenAICompatProvider,
+        )
 
         return OpenAICompatProvider(
             toolbox,

@@ -57,7 +57,7 @@ class OpenAICompatProvider:
     def _stop_car(self) -> None:
         try:
             self.toolbox.motion.car.stop()
-        except Exception:  # noqa: BLE001 - 停车失败不影响错误提示
+        except Exception:  # 停车失败只记日志，不影响给用户的错误提示
             log.warning("停车指令发送失败", exc_info=True)
 
     def chat(self, user_text: str) -> str:
@@ -93,7 +93,7 @@ class OpenAICompatProvider:
                 return "模型服务返回了空回复，已停车。"
             msg = resp.choices[0].message
             # 只认 function 类型的工具调用；自定义类型（custom tool）不在白名单里
-            calls = [tc for tc in (msg.tool_calls or []) if getattr(tc, "function", None) is not None]
+            calls: list[Any] = [tc for tc in (msg.tool_calls or []) if getattr(tc, "function", None) is not None]
             entry: dict[str, Any] = {"role": "assistant", "content": msg.content or ""}
             if calls:
                 entry["tool_calls"] = [

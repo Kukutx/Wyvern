@@ -30,7 +30,7 @@ class CarStatus:
     ip: str = ""
 
     @classmethod
-    def from_json(cls, data: dict) -> "CarStatus":
+    def from_json(cls, data: dict) -> CarStatus:
         d = data.get("d", -1)
         return cls(
             left=int(data.get("l", 0)),
