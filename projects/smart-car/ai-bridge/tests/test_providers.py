@@ -5,8 +5,10 @@ from types import SimpleNamespace as NS
 
 import pytest
 
+from wyvern_ai.camera import SimCamera
 from wyvern_ai.providers.claude import ClaudeProvider, claude_tools
 from wyvern_ai.providers.openai_compat import OpenAICompatProvider
+from wyvern_ai.tools import Toolbox, build_specs
 
 
 class FakeAnthropic:
@@ -30,7 +32,8 @@ def text(t):
 
 def test_claude_loop_runs_tools_and_returns_text(toolbox, sim):
     client = FakeAnthropic([
-        NS(stop_reason="tool_use", content=[tool_use("t1", "move", distance_cm=30), tool_use("t2", "turn", degrees=90)]),
+        NS(stop_reason="tool_use",
+           content=[tool_use("t1", "move", distance_cm=30), tool_use("t2", "turn", degrees=90)]),
         NS(stop_reason="end_turn", content=[text("已前进约 30 厘米并右转。")]),
     ])
     p = ClaudeProvider(toolbox, client=client)
@@ -56,7 +59,35 @@ def test_claude_refusal_stops_car(toolbox):
 
 
 def test_claude_tools_strict():
-    assert all(t["strict"] for t in claude_tools())
+    assert all(t["strict"] for t in claude_tools(build_specs(sim_info())))
+
+
+def sim_info():
+    from wyvern_ai.sim import SimCar
+
+    return SimCar().info()
+
+
+def test_claude_sends_capability_tools_and_prompt(toolbox, basic_toolbox):
+    for tb, expect_scan in ((toolbox, True), (basic_toolbox, False)):
+        client = FakeAnthropic([NS(stop_reason="end_turn", content=[text("好")])])
+        ClaudeProvider(tb, client=client).chat("你能做什么")
+        names = {t["name"] for t in client.calls[0]["tools"]}
+        assert ("scan" in names) is expect_scan
+        assert ("scan" in client.calls[0]["system"]) is expect_scan
+
+
+def test_claude_look_sends_image(motion, sim):
+    tb = Toolbox(motion, camera=SimCamera(sim))
+    client = FakeAnthropic([
+        NS(stop_reason="tool_use", content=[tool_use("t1", "look")]),
+        NS(stop_reason="end_turn", content=[text("前面是一面蓝色的墙。")]),
+    ])
+    assert ClaudeProvider(tb, client=client).chat("前面有什么") == "前面是一面蓝色的墙。"
+    block = client.calls[1]["messages"][-1]["content"][0]
+    assert block["type"] == "tool_result"
+    kinds = [c["type"] for c in block["content"]]
+    assert kinds == ["text", "image"] and block["content"][1]["source"]["media_type"] == "image/png"
 
 
 class FakeOpenAI:
@@ -84,6 +115,19 @@ def test_openai_compat_loop(toolbox, sim):
     assert sim.pose()["y"] == pytest.approx(-30, abs=1.5)
     msgs = client.calls[1]["messages"]
     assert msgs[-1]["role"] == "tool" and msgs[-1]["tool_call_id"] == "c1"
+
+
+def test_openai_compat_look_appends_image(motion, sim):
+    tb = Toolbox(motion, camera=SimCamera(sim))
+    client = FakeOpenAI([
+        NS(content="", tool_calls=[tc("c1", "look", {})]),
+        NS(content="看到一面墙。", tool_calls=None),
+    ])
+    assert OpenAICompatProvider(tb, client=client).chat("看看前面") == "看到一面墙。"
+    msgs = client.calls[1]["messages"]
+    assert msgs[-2]["role"] == "tool"
+    assert msgs[-1]["role"] == "user"
+    assert msgs[-1]["content"][1]["image_url"]["url"].startswith("data:image/png;base64,")
 
 
 def test_openai_compat_bad_json_args(toolbox):
