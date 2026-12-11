@@ -31,3 +31,8 @@ repos:
         entry: secrets.h 只放本地，复制 secrets.example.h 自行填写
         language: fail
         files: (^|/)secrets\.h$
+      - id: no-sdkconfig
+        name: ESP-IDF 的 sdkconfig 不能提交（里面有 menuconfig 填的 WiFi 密码和口令）
+        entry: 只提交 sdkconfig.defaults；sdkconfig 由 idf.py 生成
+        language: fail
+        files: (^|/)sdkconfig(\.old)?$
