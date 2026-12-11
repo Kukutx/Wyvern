@@ -191,3 +191,31 @@ def test_switching_language_keeps_live_steps(gateway, probe):
     rt.provider.gate.set()
     p.page.wait_for_selector(".msg.ai")
     assert p.errors == [], p.errors
+
+
+def test_distance_trend_draws_and_colors_by_zone(gateway, probe):
+    rt, url = gateway(SlowProvider)
+    p = probe(viewport={"width": 1280, "height": 800})
+    page = p.page
+    page.goto(url)
+    page.wait_for_selector("#link[data-state=ok]")
+    assert "30" in page.get_attribute("#distTrend", "title")
+    # 开到障碍物前，大数字变成危险色，走势图上有画东西
+    rt.motion.move(400)
+    page.wait_for_selector(".panel[data-zone=bad]", timeout=5000)
+    painted = page.evaluate("""() => {
+      const c = document.querySelector('#distTrend');
+      const px = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+      let n = 0;
+      for (let i = 3; i < px.length; i += 4) if (px[i]) n++;
+      return n;
+    }""")
+    assert painted > 50
+    color = page.evaluate("getComputedStyle(document.querySelector('#dist')).color")
+    danger = page.evaluate("""() => {
+      const s = document.createElement('span');
+      s.style.color = 'var(--danger)';
+      document.body.append(s);
+      return getComputedStyle(s).color;
+    }""")
+    assert color == danger

@@ -13,7 +13,6 @@
 const TOKEN_KEY = 'wyvern.gateway.token';
 const LOG_KEY = 'wyvern.gateway.log';
 const LOG_MAX = 120;
-const DIST_FULL_CM = 200;
 
 const S = createStore(STORE_KEY, {
   lang: { def: 'auto', values: ['auto', 'zh', 'en', 'it'] },
@@ -362,7 +361,6 @@ function renderStatus(s) {
   const d = c.distance_cm;
   const panel = $('.panel');
   $('#dist').textContent = d == null ? '--' : Math.round(d);
-  $('#distBar').style.width = (d == null ? 0 : clamp(d / DIST_FULL_CM, 0, 1) * 100) + '%';
   const obst = +info.obstacle_cm || 20;
   panel.dataset.zone = d == null ? '' : d < obst ? 'bad' : d < obst * 2.5 ? 'warn' : 'ok';
   $('#moving').hidden = !c.moving;

@@ -798,5 +798,10 @@
     "zh": "内墙",
     "en": "Inner wall",
     "it": "Parete interna"
+  },
+  "distTrend": {
+    "zh": "最近 30 秒的前方距离，虚线是避障距离",
+    "en": "Distance ahead over the last 30 s; the dashed line is the stop distance",
+    "it": "Distanza frontale negli ultimi 30 s; la linea tratteggiata è la distanza di arresto"
   }
 }
