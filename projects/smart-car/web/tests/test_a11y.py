@@ -1,8 +1,9 @@
 """无障碍扫描：用 axe-core 检查两个页面（深浅色、五种强调色、告警和错误状态都打开）。
 
-需要 axe-core 的 axe.min.js，用环境变量 WYVERN_AXE 指向它，没有就跳过：
-    npm install --prefix /tmp/axe axe-core@4.14.1
-    WYVERN_AXE=/tmp/axe/node_modules/axe-core/axe.min.js pytest -q web/tests/test_a11y.py
+需要 axe-core 的 axe.min.js（版本由 web/package-lock.json 固定），没有就跳过：
+    npm ci --prefix web --ignore-scripts
+    pytest -q web/tests/test_a11y.py
+也可以用环境变量 WYVERN_AXE 指向别处的 axe.min.js。
 """
 
 from __future__ import annotations
@@ -12,8 +13,8 @@ from pathlib import Path
 
 import pytest
 
-AXE_PATH = os.environ.get("WYVERN_AXE", "")
-pytestmark = pytest.mark.skipif(not Path(AXE_PATH or "/nonexistent").is_file(), reason="没设 WYVERN_AXE")
+AXE_PATH = os.environ.get("WYVERN_AXE") or str(Path(__file__).resolve().parents[1] / "node_modules/axe-core/axe.min.js")
+pytestmark = pytest.mark.skipif(not Path(AXE_PATH).is_file(), reason="没装 axe-core（npm ci --prefix web）")
 
 THEMES = ("dark", "light")
 ACCENTS = ("teal", "blue", "violet", "amber", "pink")

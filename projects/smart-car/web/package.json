@@ -1,0 +1,8 @@
+{
+  "name": "wyvern-smart-car-web-tests",
+  "private": true,
+  "description": "只给 web/tests 的无障碍扫描用：axe-core 固定版本，CI 用 npm ci 按锁文件安装",
+  "devDependencies": {
+    "axe-core": "4.14.1"
+  }
+}

@@ -78,11 +78,11 @@ pytest -q projects/smart-car/web/tests
 
 包括构建检查（产物一致、文案三语齐全且占位符一致、体积预算、gzip 能解开）和浏览器测试（连接、操控、停车只发一次、循迹开始/续期/丢线/推摇杆结束、HTTP 回退、四种布局、键盘、避障拦截、设置保存、三语、口令、403、可访问名称、横屏不溢出、网关页 CSP 下无报错、实时步骤、输入法回车、急停、地图点选和拖动画路线并实际开过去、执行中停车、去记住的地点、触屏按住画线与直接拖滚动、按住方向键行驶松开即停、输入框里打字不会开车、实时画面、手机上单列滚动）。本机已有 Chromium 时可以设 `WYVERN_CHROMIUM=/path/to/chrome` 跳过下载。
 
-无障碍扫描（axe-core）检查两个页面在深浅色、五种强调色、告警和错误状态下的对比度、按钮名称、缩放等，没装 axe-core 时自动跳过：
+无障碍扫描（axe-core）检查两个页面在深浅色、五种强调色、告警和错误状态下的对比度、按钮名称、缩放等，没装 axe-core 时自动跳过。axe-core 的版本由 `web/package-lock.json` 固定（Dependabot 每周检查更新），CI 用 `npm ci` 按锁文件安装：
 
 ```bash
-npm install --prefix /tmp/axe axe-core@4.14.1
-WYVERN_AXE=/tmp/axe/node_modules/axe-core/axe.min.js pytest -q projects/smart-car/web/tests/test_a11y.py
+npm ci --prefix projects/smart-car/web --ignore-scripts
+pytest -q projects/smart-car/web/tests/test_a11y.py
 ```
 
 配色都在 `src/shared/base.css`，按 WCAG AA 校过（正文 4.5:1）。`--danger` 用于文字和指示色，白字按钮用 `--danger-bg`；加新颜色时跑一遍上面的扫描。
