@@ -109,7 +109,7 @@ Arduino IDE 靠这一行找到本库，所以即使只用其中一部分，也�
 | ESP32 | 任务看门狗 TWDT，订阅调用 `begin()` 的任务 | 核心 2.x 按秒取整，3.x 按毫秒；全局设置，超时会复位芯片 | `end()` 退订当前任务 | 支持 |
 | ESP8266 | 核心自带的软件看门狗 | 固定约 3.2 秒 | 不能 | 支持 |
 | STM32 | `IWatchdog` 库 | 最长约 26 到 32 秒 | 不能 | 支持 |
-| RP2040（Earle Philhower 核心） | `rp2040.wdt_begin` | 最长约 8.3 秒 | 不能 | 不支持 |
+| RP2040（Earle Philhower 核心） | `rp2040.wdt_begin` | 最长约 8.3 秒（RP2350 约 16.7 秒） | 不能 | 支持 |
 | Arduino mbed 核心 | `mbed::Watchdog` | 上限由芯片决定（RP2040 约 8.3 秒） | 取决于芯片 | 芯片支持时可以（Pico 可以） |
 | Arduino Uno R4 | `WDT` 库 | 最长约 5.6 秒，只能设置一次 | 不能 | 不支持 |
 
@@ -121,19 +121,19 @@ Arduino IDE 靠这一行找到本库，所以即使只用其中一部分，也�
 
 ```bash
 cd libraries/Wyvern
-pio test                 # 纯逻辑 + 硬件层（模拟 Arduino），6 种模拟平台各跑一遍
+pio test                 # 纯逻辑 + 硬件层（模拟 Arduino），7 种模拟平台各跑一遍
 ```
 
 不装 PlatformIO 也能跑，CI 用的就是这种方式（开 ASan/UBSan 和 `-Werror`，`platformio.ini` 里的警告选项照样生效）：
 
 ```bash
-python tools/native_test.py libraries/Wyvern --all-envs               # 6 种模拟平台
+python tools/native_test.py libraries/Wyvern --all-envs               # 7 种模拟平台
 python tools/native_test.py libraries/Wyvern --all-envs --flag=-m32   # 32 位 long，和 ESP32、ARM 一致（需要 g++-multilib）
 ```
 
 模糊测试在 `fuzz/` 下（libFuzzer + ASan/UBSan，CI 自动发现）：`python tools/native_fuzz.py libraries/Wyvern --time 60`。解析器对照一份按文法逐字符写的参考实现；JSON 输出用严格的解析器读回；运动控制检查输出有限、在限幅内，步进规划无论中途怎么改指令最后都停在目标上。
 
-硬件层的测试用 `test/mock/Arduino.h` 模拟引脚、PWM 和中断，同一份 `test_hw` 分别按 AVR、ESP32 2.x、ESP32 3.x、STM32、ESP8266、Arduino mbed 编译运行，覆盖各平台的条件编译分支。真板交叉编译由 CI 完成：`ci/platformio.ini` 列出的每块开发板都会编译一遍全部示例，各示例的 RAM / Flash 占用写在运行摘要里。
+硬件层的测试用 `test/mock/Arduino.h` 模拟引脚、PWM 和中断，同一份 `test_hw` 分别按 AVR、ESP32 2.x、ESP32 3.x、STM32、ESP8266、Arduino mbed、arduino-pico 编译运行，覆盖各平台的条件编译分支。真板交叉编译由 CI 完成：`ci/platformio.ini` 列出的每块开发板都会编译一遍全部示例，各示例的 RAM / Flash 占用写在运行摘要里。
 
 ## 版本
 

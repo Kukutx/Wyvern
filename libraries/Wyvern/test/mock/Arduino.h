@@ -7,8 +7,11 @@
 //   MOCK_ARCH_STM32       STM32duino 的 analogWriteFrequency / analogWriteResolution
 //   MOCK_ARCH_ESP8266     ESP8266 的 analogWriteFreq / analogWriteRange
 //   MOCK_ARCH_MBED        Arduino mbed 核心（Pico）：每个引脚一个 mbed::PwmOut，中断模式是 PinStatus 枚举
+//   MOCK_ARCH_RP2040      Earle Philhower 的 arduino-pico 核心：analogWriteFreq / analogWriteRange（全局），
+//                         中断模式是 PinStatus 枚举，rp2040 对象（看门狗）
 //   （都不定义）          AVR（Uno）：analogWrite 固定 8 位，cli/abs/min/max 等是宏
-// 各平台的看门狗头文件（avr/wdt.h、esp_task_wdt.h、Esp.h、IWatchdog.h、drivers/Watchdog.h）另有模拟，
+// 各平台的看门狗头文件（avr/wdt.h、esp_task_wdt.h、Esp.h、IWatchdog.h、drivers/Watchdog.h、RP2040Support.h、
+// hardware/watchdog.h）另有模拟，
 // 共用 mock_watchdog.h 里的状态。
 
 #include <math.h>
@@ -32,9 +35,12 @@
 #define ARDUINO_ARCH_RP2040 1  // Pico 的 mbed 核心两个都定义
 #define DEVICE_WATCHDOG 1      // 真核心由 variants/<板>/defines.txt 在命令行定义
 #define DEVICE_RESET_REASON 1
+#elif defined(MOCK_ARCH_RP2040)
+#define ARDUINO_ARCH_RP2040 1  // arduino-pico 核心只定义这一个（不定义 ARDUINO_ARCH_MBED）
 #endif
 
-#if !defined(MOCK_ESP32_CORE) && !defined(MOCK_ARCH_STM32) && !defined(MOCK_ARCH_ESP8266) && !defined(MOCK_ARCH_MBED)
+#if !defined(MOCK_ESP32_CORE) && !defined(MOCK_ARCH_STM32) && !defined(MOCK_ARCH_ESP8266) && \
+    !defined(MOCK_ARCH_MBED) && !defined(MOCK_ARCH_RP2040)
 #define MOCK_ARCH_AVR 1
 // 通用平台按 AVR（Uno）模拟：架构宏，以及 AVR 的 Arduino.h 定义的这几个宏——
 // 库和示例里用了这些名字（比如变量叫 cli）在这里就会编译失败
@@ -51,9 +57,9 @@
 #define INPUT 0x0
 #define OUTPUT 0x1
 #define INPUT_PULLUP 0x2
-#if defined(MOCK_ARCH_STM32) || defined(MOCK_ARCH_MBED)
-// STM32duino 2.x、Arduino mbed（Pico）基于 ArduinoCore-API：attachInterrupt 的模式是 PinStatus 枚举，
-// int 不能隐式转换。mock 在这两个平台下照此声明，这类错误在电脑上就能编出来。
+#if defined(MOCK_ARCH_STM32) || defined(MOCK_ARCH_MBED) || defined(MOCK_ARCH_RP2040)
+// STM32duino 2.x、Arduino mbed（Pico）、arduino-pico 基于 ArduinoCore-API：attachInterrupt 的模式是 PinStatus 枚举，
+// int 不能隐式转换。mock 在这几个平台下照此声明，这类错误在电脑上就能编出来。
 enum PinStatus { CHANGE = 1, FALLING = 2, RISING = 3 };
 typedef PinStatus MockIrqMode;
 #else
@@ -259,7 +265,7 @@ inline void analogWrite(uint8_t pin, int value) {
   if (pwm == nullptr) pwm = new mbed::PwmOut(pin);  // 和核心一样不释放
   pwm->write(static_cast<float>(value) / static_cast<float>((1 << mock::mbedWriteResolution()) - 1));
 }
-#elif defined(MOCK_ARCH_ESP8266)
+#elif defined(MOCK_ARCH_ESP8266) || defined(MOCK_ARCH_RP2040)
 inline void analogWriteFreq(uint32_t freq) { mock::state().globalFreq = freq; }
 inline void analogWriteRange(uint32_t range) {
   uint8_t bits = 0;
@@ -350,4 +356,6 @@ inline uint32_t analogReadMilliVolts(uint8_t pin) { return static_cast<uint32_t>
 
 #if defined(MOCK_ARCH_ESP8266)
 #include "Esp.h"  // 真核心的 Arduino.h 也包含它：ESP 对象（看门狗、复位原因）
+#elif defined(MOCK_ARCH_RP2040)
+#include "RP2040Support.h"  // 真核心的 Arduino.h 也包含它：rp2040 对象
 #endif

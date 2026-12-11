@@ -1109,7 +1109,7 @@ void loop() {
 - ESP32：任务看门狗（TWDT），订阅调用 begin() 的任务。核心 2.x 按秒取整，3.x 按毫秒。超时是全局设置，对已订阅的空闲任务也生效。end() 只退订当前任务。
 - ESP8266：核心一直开着软件看门狗，约 3.2 秒，不能改；begin() 只是确认它开着。
 - STM32：IWatchdog 独立看门狗，最长约 26 到 32 秒（取决于 LSI 频率），开启后不能关闭。
-- RP2040（arduino-pico 核心）：最长约 8.3 秒，开启后不能关闭；causedLastReset() 总是 false。
+- RP2040（arduino-pico 核心）：最长约 8.3 秒（RP2350 约 16.7 秒），开启后不能关闭。
 - Arduino mbed 核心（Pico、Nano 33 BLE 等）：mbed::Watchdog，上限由芯片决定，能否关闭也由芯片决定。
 - Arduino Uno R4：WDT 库，最长约 5.6 秒，开启后不能关闭，也不能再改超时；causedLastReset() 总是 false。
 - 其他平台：begin() 返回 false。
@@ -1122,7 +1122,7 @@ void loop() {
 - `uint32_t timeoutMs() const`：实际生效的超时（毫秒）；没开启时为 0
 - `bool running() const`
 - `static bool supported()`：这个平台有没有看门狗实现
-- `static bool causedLastReset()`：上次复位是不是看门狗引起的（ESP32、ESP8266、STM32、mbed 核心里支持的芯片；其他平台返回 false）
+- `static bool causedLastReset()`：上次复位是不是看门狗引起的（ESP32、ESP8266、STM32、RP2040、mbed 核心里支持的芯片；其他平台返回 false）
 
 ## wyvern_i2c.h
 

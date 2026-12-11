@@ -487,7 +487,7 @@ static const Cfg kDefaults = {0, 25, "car"};
 static int storageWrites() {
 #if defined(MOCK_ESP32_CORE)
   return mock::nvsWrites();
-#elif defined(MOCK_ARCH_STM32) || defined(MOCK_ARCH_ESP8266)
+#elif defined(MOCK_ARCH_STM32) || defined(MOCK_ARCH_ESP8266) || defined(MOCK_ARCH_RP2040)
   return mock::eeprom().commits;
 #else
   return mock::eeprom().byteWrites;
@@ -508,7 +508,7 @@ void test_settings_no_storage_on_mbed() {
 void test_settings_roundtrip_and_no_redundant_writes() {
   Settings<Cfg> s(1, 16);
   TEST_ASSERT_TRUE(s.begin());
-#if defined(MOCK_ARCH_ESP8266)
+#if defined(MOCK_ARCH_ESP8266) || defined(MOCK_ARCH_RP2040)
   TEST_ASSERT_EQUAL(16 + Settings<Cfg>::kRecordSize, mock::eeprom().length);  // 按需申请模拟 EEPROM
 #endif
   Cfg c;
@@ -558,7 +558,7 @@ void test_settings_detects_corruption_and_fits_eeprom() {
   mock::eeprom().data[9] ^= 0x01;  // 数据区翻转一位：比如写到一半断电
   Cfg out;
   TEST_ASSERT_EQUAL((int)SettingsStatus::BadCrc, (int)s.load(out, kDefaults));
-#if !defined(MOCK_ARCH_ESP8266)
+#if !defined(MOCK_ARCH_ESP8266) && !defined(MOCK_ARCH_RP2040)
   Settings<Cfg> tooFar(1, 1020);  // 超出 1KB 的 EEPROM
   TEST_ASSERT_FALSE(tooFar.begin());
   TEST_ASSERT_FALSE(tooFar.save(c));
@@ -617,9 +617,10 @@ void test_watchdog_begin_feed_and_platform_timeouts() {
   TEST_ASSERT_EQUAL_UINT32(IWDG_TIMEOUT_MAX / 1000u, wdt.timeoutMs());
   TEST_ASSERT_TRUE(wdt.begin(4294967u));  // ms 换成 µs 会超出 32 位
   TEST_ASSERT_EQUAL_UINT32(IWDG_TIMEOUT_MAX / 1000u, wdt.timeoutMs());
-#elif defined(MOCK_ARCH_MBED)
+#elif defined(MOCK_ARCH_MBED) || defined(MOCK_ARCH_RP2040)
   TEST_ASSERT_TRUE(wdt.begin(20000));
   TEST_ASSERT_EQUAL_UINT32(8388, wdt.timeoutMs());
+  TEST_ASSERT_EQUAL_UINT32(8388, mock::watchdog().timeoutMs);
 #endif
 }
 

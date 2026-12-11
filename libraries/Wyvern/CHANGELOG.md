@@ -6,6 +6,11 @@
 
 新增
 - `wyvern_ota.h`：ESP32 无线升级，原来是智能小车固件和摄像头固件各一份相同的 `ota.h`，现在两者都用库里这一份，单测和模糊测试也一起搬进库。口令连错 5 次关端口（1 分钟起翻倍，最长 1 小时），设备空闲 3 秒才开端口，新固件稳定 30 秒才确认、之前重启自动回滚。它覆盖了核心的弱符号 `verifyRollbackLater()`，所以不放进 `Wyvern.h`，整个程序只能有一个源文件包含。
+- `Watchdog::causedLastReset()` 支持 RP2040（arduino-pico 核心），用 pico-sdk 的 `watchdog_enable_caused_reboot()`，软件重启不算。
+
+测试与 CI
+- 模拟层新增 arduino-pico 核心（`MOCK_ARCH_RP2040`，环境 `native_rp2040`）：`PwmOut`、`Settings`、`Watchdog` 在这个核心上的分支第一次有单测。
+- 示例的真板编译加上 Pico 的 arduino-pico 核心（`pico_earle`，平台固定到和项目模板相同的提交）。之前 CI 只编译 Pico 的 mbed 核心，项目模板默认的 arduino-pico 核心上的代码从没编译过。
 
 工具
 - `tools/gen_lib_api.py`：模块表里分组名含“单独包含”的头文件不要求、也不允许被 `Wyvern.h` 包含，接口文档里注明要单独 `#include`；嵌套命名空间（如 `wyvern::ota`）里的声明前面注明所在命名空间。
