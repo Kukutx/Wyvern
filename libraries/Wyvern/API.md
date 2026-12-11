@@ -22,6 +22,7 @@
 - [wyvern_log.h](#wyvern_logh)：Logger 分级日志（带时间戳、可截断）、RateLimiter 限频
 - [wyvern_cli.h](#wyvern_clih)：CommandLine 串口命令表、参数严格解析
 - [wyvern_scheduler.h](#wyvern_schedulerh)：Scheduler 多个周期任务（可增删、暂停、改周期）
+- [wyvern_json.h](#wyvern_jsonh)：JsonWriter / JsonBuffer 定长缓冲区拼 JSON、formatFixed 不靠 printf 格式化小数
 
 **纯逻辑 + 硬件封装（逻辑部分可在电脑上测试，Arduino 下多出右边的类）**
 
@@ -309,7 +310,7 @@ logger.info("wifi", "已连接，IP %s", ip);       // [  12.345] I wifi: 已连
 logger.debug("pid", "err=%d", err);              // 级别低于 Info，不输出，也不做格式化
 ```
 
-格式化用 vsnprintf，单条超过缓冲区（默认 128 字节）的部分截掉。AVR（Uno 等）的 printf 不支持 %f，浮点数先乘倍数转成整数再打。
+格式化用 vsnprintf，单条超过缓冲区（默认 128 字节）的部分截掉。AVR（Uno 等）的 printf 不支持 %f，浮点数先用 formatFixed（wyvern_json.h）转成文本，再用 %s 打。
 
 RateLimiter 用来压住刷屏的消息：同一类消息每 periodMs 最多放行一次，并记下中间省略了多少条。
 
@@ -419,6 +420,63 @@ void loop() { tasks.run(millis()); }
 - `uint8_t run(uint32_t now)`：执行所有到期的任务，返回本次执行了几个
 - `uint32_t maxLateMs() const`
 - `void resetStats()`
+
+## wyvern_json.h
+
+JSON 输出：在定长缓冲区里拼 JSON（JsonWriter / JsonBuffer），自动加逗号、转义字符串；小数用 formatFixed 自己格式化，不靠 printf（AVR 的 printf 不支持 %f），NaN 和无穷写成 null。不依赖 Arduino，不分配堆内存。
+
+```cpp
+wyvern::JsonBuffer<256> j;
+j.beginObject();
+j.field("l", left).field("r", right);
+j.field("d", distanceCm, 1);                         // 1 位小数
+j.field("ip", ip);                                   // 字符串，自动转义
+j.beginArray("odo").value(x, 1).value(y, 1).end();
+j.end();
+if (j.ok()) server.send(200, "application/json", j.c_str());
+```
+
+缓冲区不够、括号没配对、对象里缺键名时 ok() 返回 false，不会把半截 JSON 当成完整结果发出去；overflowed() 区分是不是缓冲区太小。字符串按字节原样写出（UTF-8 中文直接写），只转义引号、反斜杠和控制字符，不检查 UTF-8 是否合法。char 和 uint8_t 按数字写。
+
+- `inline size_t formatFixed(char* out, size_t cap, double v, uint8_t decimals)`：把 v 写成 decimals 位小数的十进制文本（四舍五入，最多 9 位小数），写结尾 '\0'，返回长度（不含 '\0'）。v 是 NaN 或无穷、或 cap 放不下时返回 0，out 不变。不用 printf，AVR 上也能用（那里的 printf 不支持 %f）。乘上 10^decimals 后放不进 64 位整数（double 只有 32 位的平台如 AVR 是 32 位）时改用科学计数法，如 3.40e38（尾数最多 8 位小数）。
+
+### `class JsonWriter`
+
+往调用方给的缓冲区里写 JSON。所有写入函数返回 *this，可以连着写。出错（缓冲区满、结构不对）之后的写入一律忽略，最后看 ok()。
+
+- `static const uint8_t kMaxDepth = 16`
+- `JsonWriter(char* buf, size_t cap)`
+- `void reset()`：清空，重新开始写
+- `JsonWriter& beginObject()`
+- `JsonWriter& beginArray()`
+- `JsonWriter& beginObject(const char* k)`
+- `JsonWriter& beginArray(const char* k)`
+- `JsonWriter& end()`：结束最内层的对象或数组
+- `JsonWriter& key(const char* k)`：对象里的键名；下一个写入的值属于它
+- `JsonWriter& value(const char* s)`：字符串；nullptr 写 null
+- `JsonWriter& value(bool b)`
+- `JsonWriter& value(int v)`
+- `JsonWriter& value(long v)`
+- `JsonWriter& value(long long v)`
+- `JsonWriter& value(unsigned v)`
+- `JsonWriter& value(unsigned long v)`
+- `JsonWriter& value(unsigned long long v)`
+- `JsonWriter& value(double v, uint8_t decimals = 2)`：小数，decimals 位（最多 9）；NaN、无穷写 null
+- `JsonWriter& null()`
+- `template <typename T> JsonWriter& field(const char* k, T v)`：key(k).value(v) 的简写
+- `JsonWriter& field(const char* k, double v, uint8_t decimals)`
+- `bool ok() const`：写完一个完整的 JSON 值、中途没有出错
+- `bool overflowed() const`：缓冲区不够（结果被截断）
+- `bool failed() const`：出错了：缓冲区不够或用法不对（之后的写入都被忽略）
+- `const char* c_str() const`：始终以 '\0' 结尾；出错时是截断的半截，不要当 JSON 用
+- `size_t length() const`
+- `size_t capacity() const`
+
+### `template <size_t N> class JsonBuffer : public JsonWriter`
+
+自带 N 字节缓冲区的 JsonWriter（含结尾 '\0'，最多写 N-1 个字符）。不能复制：复制出来的对象会指向原来的缓冲区。
+
+- `JsonBuffer()`
 
 ## wyvern_button.h
 

@@ -13,12 +13,13 @@
 - `wyvern_cli.h`：`CommandLine` 串口命令表、`parseLongArg` / `parseFloatArg`。
 - `wyvern_scheduler.h`：`Scheduler` 多个周期任务。
 - `wyvern_settings.h`：`crc32`、设置记录编解码，`Settings` 掉电保存（ESP32 用 NVS；AVR、ESP8266、STM32、RP2040 用 EEPROM 库）。
+- `wyvern_json.h`：`JsonWriter` / `JsonBuffer` 在定长缓冲区里拼 JSON，`formatFixed` 不用 printf 格式化小数。
 - `PwmOut`、`ServoOut` 支持 Arduino mbed 核心（Pico、Nano RP2040 Connect、Nano 33 BLE、Portenta）：每个引脚单独设频率。
 - `HcSr04::end()`：解除中断、释放中断槽位。
 - `LineReader::line()` 增加可写版本，可直接交给 `CommandLine::dispatch` 就地拆分。
-- 示例 `KnobDimmer`、`StepperCommands`、`NtcThermometer`、`PersistentConfig`。
+- 示例 `KnobDimmer`、`StepperCommands`、`NtcThermometer`、`PersistentConfig`、`JsonTelemetry`。
 - `API.md`：从头文件注释生成的接口文档。
-- 模糊测试 `fuzz/fuzz_text.cpp`（解析、命令行、按行读）、`fuzz/fuzz_motion.cpp`（步进规划、PID、滤波、混控、闭环、解码、按键），CI 自动发现。
+- 模糊测试 `fuzz/fuzz_text.cpp`（解析、命令行、按行读、设置记录、JSON 输出）、`fuzz/fuzz_motion.cpp`（步进规划、PID、滤波、混控、闭环、解码、按键），CI 自动发现。
 
 修复
 - `mapRange`：32 位 long 的板子上大区间（如 0..4095 → 0..1000000）中间结果溢出；现在任何 32 位输入都不会溢出。

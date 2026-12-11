@@ -6,7 +6,7 @@
 //   logger.debug("pid", "err=%d", err);              // 级别低于 Info，不输出，也不做格式化
 //
 // 格式化用 vsnprintf，单条超过缓冲区（默认 128 字节）的部分截掉。AVR（Uno 等）的 printf 不支持 %f，
-// 浮点数先乘倍数转成整数再打。
+// 浮点数先用 formatFixed（wyvern_json.h）转成文本，再用 %s 打。
 //
 // RateLimiter 用来压住刷屏的消息：同一类消息每 periodMs 最多放行一次，并记下中间省略了多少条。
 

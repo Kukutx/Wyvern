@@ -5,7 +5,7 @@
   - 每个头文件开头的注释是模块说明，缩进的注释行（"//   wyvern::Every tick(100);"）是示例代码；
   - namespace wyvern 里的公开声明（函数、类、结构体、枚举、typedef、public 成员）逐条列出，
     紧挨在声明上方的注释、或同一行末尾的注释作为说明；
-  - namespace detail、private / protected 成员、函数体内部不进文档；
+  - namespace detail、private / protected 成员、= delete 的函数、函数体内部不进文档；
   - #if defined(ARDUINO) 里的声明标注“需要 Arduino”。
 头文件开头注释的写法：普通注释是段落；缩进 3 格以上的是示例代码；缩进后以“- ”开头的是列表项，
 更深缩进的下一行是它的续行。
@@ -33,6 +33,8 @@ REPO = Path(__file__).resolve().parent.parent
 
 ATTR_MACRO = re.compile(r"^[A-Z][A-Z0-9_]*\([^()]*\)\s*")  # 如 WYVERN_PRINTF_FMT(3, 4)
 ACCESS = re.compile(r"^(public|private|protected)\s*:$")
+DELETED = re.compile(r"\)\s*(const\s*)?=\s*delete\s*;")
+OPERATOR = re.compile(r"\boperator\b")  # operator= 的等号在参数表前面，单靠“= 之前有没有括号”认不出是函数
 CLASS_HEAD = re.compile(r"^(?:class|struct)\s+(\w+)")
 ENUM_HEAD = re.compile(r"^enum\s+(?:class\s+)?(\w+)")
 NAMESPACE_HEAD = re.compile(r"^namespace\s+(\w+)\s*\{")
@@ -353,9 +355,14 @@ def parse_header(path: Path) -> Module:
                 elif text.startswith(("typedef", "using ")):
                     add(Item("typedef", clean_signature(text), doc, arduino))
                     new_scope = None
-                elif "(" in text.split("=")[0] or text.startswith(("explicit", "inline", "template")):
+                elif (
+                    "(" in text.split("=")[0]
+                    or OPERATOR.search(text)
+                    or text.startswith(("explicit", "inline", "template"))
+                ):
                     sig = (template_prefix + " " if template_prefix else "") + clean_signature(text)
-                    add(Item("function", sig, doc, arduino))
+                    if not DELETED.search(text):  # = delete 的函数不是接口
+                        add(Item("function", sig, doc, arduino))
                     new_scope = Scope("body", depth + 1, documented=False)
                 elif text.startswith(("const ", "constexpr ", "static const")) and current().kind == "namespace":
                     add(Item("constant", clean_signature(text), doc, arduino))

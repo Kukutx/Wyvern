@@ -1,5 +1,5 @@
 // NTC 热敏电阻测温 + 温控输出：超过 kOnC 打开风扇（继电器 / MOS 管），降到 kOffC 以下关闭。
-// 演示 ntcResistance / ntcCelsiusBeta、Ema 滤波、Hysteresis 迟滞、RateLimiter 压住重复告警、Logger。
+// 演示 ntcResistance / ntcCelsiusBeta、Ema 滤波、Hysteresis 迟滞、RateLimiter 压住重复告警、Logger、formatFixed。
 // 接线：VCC → 10kΩ → kNtcPin → 10k NTC（B3950）→ GND。ESP32 的 ADC 线性度一般，要求高时换外置 ADC。
 
 #include <Wyvern.h>
@@ -32,11 +32,11 @@ wyvern::Every sample(50), report(1000);
 wyvern::RateLimiter sensorAlarm(10000);
 wyvern::Logger<Print> logger(Serial);
 
-// AVR 的 printf 不支持 %f：乘 10 转成整数，再拆成整数和小数部分
+// AVR 的 printf 不支持 %f：先用 formatFixed 转成文本
 void logTemperature(float c) {
-  long t10 = static_cast<long>(c * 10.0f + (c >= 0.0f ? 0.5f : -0.5f));
-  long mag = t10 < 0 ? -t10 : t10;
-  logger.info("ntc", "%s%ld.%ld °C  风扇%s", t10 < 0 ? "-" : "", mag / 10, mag % 10, fan.state() ? "开" : "关");
+  char t[16] = "?";
+  wyvern::formatFixed(t, sizeof(t), c, 1);
+  logger.info("ntc", "%s °C  风扇%s", t, fan.state() ? "开" : "关");
 }
 
 void setup() {

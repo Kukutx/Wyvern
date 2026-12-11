@@ -20,6 +20,7 @@
 //     wyvern_log.h         Logger 分级日志（带时间戳、可截断）、RateLimiter 限频
 //     wyvern_cli.h         CommandLine 串口命令表、参数严格解析
 //     wyvern_scheduler.h   Scheduler 多个周期任务（可增删、暂停、改周期）
+//     wyvern_json.h        JsonWriter / JsonBuffer 定长缓冲区拼 JSON、formatFixed 不靠 printf 格式化小数
 //   纯逻辑 + 硬件封装（逻辑部分可在电脑上测试，Arduino 下多出右边的类）
 //     wyvern_button.h      ButtonLogic 单击 / 双击 / 长按 / 连发      → Button
 //     wyvern_quadrature.h  QuadratureDecoder 正交解码                 → RotaryEncoder（中断或轮询）
@@ -43,6 +44,7 @@
 #include "wyvern_diff_drive.h"
 #include "wyvern_drive_goal.h"
 #include "wyvern_filter.h"
+#include "wyvern_json.h"
 #include "wyvern_line_follow.h"
 #include "wyvern_log.h"
 #include "wyvern_numeric.h"

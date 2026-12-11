@@ -22,7 +22,6 @@
 
 // 共享库放第一行：Arduino IDE 靠草图里的头文件找库（先运行 tools/link_arduino_libs.py 链接到草图库目录）
 #include <Wyvern.h>
-#include <stdarg.h>
 #include <WiFi.h>
 #include <WebServer.h>
 #include <ESPmDNS.h>
@@ -88,7 +87,7 @@ uint32_t leaseMs = 0;
 Mode mode = Mode::Manual;
 struct LineRun {
   int speed = 50;
-  uint32_t untilMs = 0;
+  wyvern::Lease window;       // 本次循迹允许的时长
   uint32_t lostSince = 0;
   int8_t lastSide = 0;
   const char* result = "";   // run / done / lost / cancel
@@ -111,7 +110,7 @@ struct Scan {
   bool busy = false;
   int from = -60, step = 20;
   uint8_t n = 0, idx = 0;
-  uint32_t nextMs = 0;
+  wyvern::Lease settle;  // 舵机转到下一个角度后等它稳定
   int16_t angle[32];
   float cm[32];
 } scan;
@@ -194,64 +193,68 @@ int cruiseDuty(int speedPct) {
 }
 
 // ---------- JSON ----------
-struct JsonBuf {
-  char buf[420];
-  size_t n = 0;
-  void add(const char* fmt, ...) {
-    if (n >= sizeof(buf)) return;
-    va_list ap;
-    va_start(ap, fmt);
-    int w = vsnprintf(buf + n, sizeof(buf) - n, fmt, ap);
-    va_end(ap);
-    if (w > 0) n += (size_t)w;
-  }
-};
+// 最长的输出是 32 个点的扫描结果（约 400 字节）；状态在全部模块打开、闭环和循迹同时进行时约 300 字节
+typedef wyvern::JsonBuffer<448> Json;
+
+// 缓冲区按最长的情况留了余量；万一不够，返回一个合法的错误对象，而不是半截 JSON
+String jsonText(const wyvern::JsonWriter& j) {
+  return j.ok() ? String(j.c_str()) : String("{\"error\":\"json overflow\"}");
+}
 
 // 基础字段（一直有）：l/r 左右轮占空比；d 正前方距离 cm（-1 未测到）；b 是否因障碍拦截了前进；
 //   rem 当前手动指令剩余 ms；ip 家庭网络 IP；mode manual/line
 // 可选字段：goal 闭环动作 {k,st,p(‰)}；odo [x_cm,y_cm,heading]；bat 伏数与 batl 分级；
 //   line 循迹 {st,s(传感器位)}；scan 扫描中为 1
 String statusJson() {
-  JsonBuf j;
-  j.add("{\"l\":%d,\"r\":%d,\"d\":%.1f,\"b\":%d,\"rem\":%u,\"ip\":\"%s\",\"mode\":\"%s\"",
-        output.left, output.right, frontCm, blocked ? 1 : 0, (unsigned)remainingMs(),
-        WiFi.status() == WL_CONNECTED ? WiFi.localIP().toString().c_str() : "",
-        mode == Mode::Line ? "line" : "manual");
+  Json j;
+  j.beginObject();
+  j.field("l", output.left).field("r", output.right).field("d", frontCm, 1).field("b", blocked ? 1 : 0);
+  j.field("rem", remainingMs());
+  j.field("ip", WiFi.status() == WL_CONNECTED ? WiFi.localIP().toString().c_str() : "");
+  j.field("mode", mode == Mode::Line ? "line" : "manual");
   if (goal.kind() != wyvern::DriveGoal::None) {
     long tl, tr;
     readTicks(tl, tr);
-    j.add(",\"goal\":{\"k\":\"%s\",\"st\":\"%s\",\"p\":%d}",
-          goal.kind() == wyvern::DriveGoal::Straight ? "move" : "turn", wyvern::DriveGoal::stateName(goal.state()),
-          goal.progressPermille(tl, tr));
+    j.beginObject("goal");
+    j.field("k", goal.kind() == wyvern::DriveGoal::Straight ? "move" : "turn");
+    j.field("st", wyvern::DriveGoal::stateName(goal.state())).field("p", goal.progressPermille(tl, tr));
+    j.end();
   }
 #if ENABLE_ENCODERS
-  j.add(",\"odo\":[%.1f,%.1f,%.1f]", pose.x, pose.y, pose.heading);
+  j.beginArray("odo").value(pose.x, 1).value(pose.y, 1).value(pose.heading, 1).end();
 #endif
 #if ENABLE_BATTERY
-  j.add(",\"bat\":%.2f,\"batl\":\"%s\"", batV, wyvern::batteryLevelName(batLevel));
+  j.field("bat", batV, 2).field("batl", wyvern::batteryLevelName(batLevel));
 #endif
 #if ENABLE_LINE
-  if (lineRun.result[0]) j.add(",\"line\":{\"st\":\"%s\",\"s\":%u}", lineRun.result, lineRun.sensors);
+  if (lineRun.result[0]) j.beginObject("line").field("st", lineRun.result).field("s", lineRun.sensors).end();
 #endif
-  if (scan.busy) j.add(",\"scan\":1");
-  j.add("}");
-  return String(j.buf);
+  if (scan.busy) j.field("scan", 1);
+  j.end();
+  return jsonText(j);
 }
 
-// 固件能力与参数，AI 网关据此决定给模型哪些工具、用什么限值
+// 固件能力与参数，AI 网关据此决定给模型哪些工具、用什么限值。
+// 开关写成 0/1 而不是 true/false：语音固件按 "encoders":1 这样的文本匹配
 String infoJson() {
-  JsonBuf j;
-  j.add("{\"fw\":\"%s\",\"sim\":%d,", FW_VERSION, CAR_SIM_MODE);
-  j.add("\"features\":{\"ultrasonic\":%d,\"encoders\":%d,\"battery\":%d,\"servo\":%d,\"line\":%d,\"ws\":%d},",
-        ENABLE_ULTRASONIC, ENABLE_ENCODERS, ENABLE_BATTERY, ENABLE_SERVO && ENABLE_ULTRASONIC, ENABLE_LINE,
-        !CAR_SIM_MODE);
-  j.add("\"limits\":{\"api_max_ms\":%d,\"failsafe_ms\":%d,\"obstacle_cm\":%d,\"sonar_max_cm\":%d,"
-        "\"goal_lease_ms\":%d,\"goal_max_cm\":%d,\"goal_max_deg\":%d,\"line_max_ms\":%d,\"servo_max_deg\":%d},",
-        API_MAX_MS, FAILSAFE_MS, OBSTACLE_CM, SONAR_MAX_CM, GOAL_LEASE_MS, GOAL_MAX_CM, GOAL_MAX_DEG, LINE_MAX_MS,
-        SERVO_MAX_DEG);
-  j.add("\"geometry\":{\"wheel_mm\":%.1f,\"track_mm\":%.1f,\"ticks_per_rev\":%d}}",
-        WHEEL_DIAMETER_MM, TRACK_WIDTH_MM, ENC_TICKS_PER_REV);
-  return String(j.buf);
+  Json j;
+  j.beginObject().field("fw", FW_VERSION).field("sim", CAR_SIM_MODE);
+  j.beginObject("features");
+  j.field("ultrasonic", ENABLE_ULTRASONIC).field("encoders", ENABLE_ENCODERS).field("battery", ENABLE_BATTERY);
+  j.field("servo", ENABLE_SERVO && ENABLE_ULTRASONIC ? 1 : 0).field("line", ENABLE_LINE);
+  j.field("ws", CAR_SIM_MODE ? 0 : 1);
+  j.end();
+  j.beginObject("limits");
+  j.field("api_max_ms", API_MAX_MS).field("failsafe_ms", FAILSAFE_MS).field("obstacle_cm", OBSTACLE_CM);
+  j.field("sonar_max_cm", SONAR_MAX_CM).field("goal_lease_ms", GOAL_LEASE_MS).field("goal_max_cm", GOAL_MAX_CM);
+  j.field("goal_max_deg", GOAL_MAX_DEG).field("line_max_ms", LINE_MAX_MS).field("servo_max_deg", SERVO_MAX_DEG);
+  j.end();
+  j.beginObject("geometry");
+  j.field("wheel_mm", WHEEL_DIAMETER_MM, 1).field("track_mm", TRACK_WIDTH_MM, 1);
+  j.field("ticks_per_rev", ENC_TICKS_PER_REV);
+  j.end();
+  j.end();
+  return jsonText(j);
 }
 
 // ---------- HTTP ----------
@@ -309,11 +312,14 @@ bool guard() {
 
 void sendStatus() { http.send(200, "application/json", statusJson()); }
 
-void sendError(int code, const char* msg) {
-  char buf[96];
-  snprintf(buf, sizeof(buf), "{\"error\":\"%s\"}", msg);
-  http.send(code, "application/json", buf);
+// {"error": msg}，msg 里的引号等字符会被转义
+String errorJson(const char* msg) {
+  wyvern::JsonBuffer<128> j;
+  j.beginObject().field("error", msg).end();
+  return jsonText(j);
 }
+
+void sendError(int code, const char* msg) { http.send(code, "application/json", errorJson(msg)); }
 
 // 查询参数严格解析：没带时用默认值；带了但格式不对或超范围时回 400 并返回 false，调用方直接 return。
 bool argInt(const char* name, long lo, long hi, long fallback, int& out) {
@@ -437,7 +443,7 @@ void handleApiLine() {
   setCommand(0, 0, cmd.speed, true, 0);
   mode = Mode::Line;
   lineRun.speed = wyvern::clamp(speed, 20, 100);
-  lineRun.untilMs = millis() + (uint32_t)ms;
+  lineRun.window.grant(millis(), (uint32_t)ms);
   lineRun.lostSince = 0;
   lineRun.lastSide = 0;
   lineRun.result = "run";
@@ -468,7 +474,7 @@ void handleApiScan() {
   scan.idx = 0;
   scan.busy = true;
   servoWrite(from);
-  scan.nextMs = millis() + SERVO_SETTLE_MS * 3;  // 第一次转动幅度大，多等一会
+  scan.settle.grant(millis(), SERVO_SETTLE_MS * 3);  // 第一次转动幅度大，多等一会
   sendStatus();
 #else
   sendError(501, "servo disabled");
@@ -476,12 +482,12 @@ void handleApiScan() {
 }
 
 void handleApiScanResult() {
-  JsonBuf j;
-  j.add("{\"busy\":%d,\"pts\":[", scan.busy ? 1 : 0);
+  Json j;
+  j.beginObject().field("busy", scan.busy ? 1 : 0).beginArray("pts");
   uint8_t done = scan.busy ? scan.idx : scan.n;
-  for (uint8_t i = 0; i < done; i++) j.add("%s[%d,%.1f]", i ? "," : "", scan.angle[i], scan.cm[i]);
-  j.add("]}");
-  http.send(200, "application/json", j.buf);
+  for (uint8_t i = 0; i < done; i++) j.beginArray().value(scan.angle[i]).value(scan.cm[i], 1).end();
+  j.end().end();
+  http.send(200, "application/json", jsonText(j));
 }
 
 // ---------- 串口指令（仿真和调试用）----------
@@ -671,9 +677,7 @@ void setup() {
         } else {
           authed &= ~bit;
           Serial.printf("[ws] 客户端 %u 被拒绝：%s\n", num, auth::message(a));
-          char msg[96];
-          snprintf(msg, sizeof(msg), "{\"error\":\"%s\"}", auth::message(a));
-          ws.sendTXT(num, msg);
+          ws.sendTXT(num, errorJson(auth::message(a)).c_str());
           ws.disconnect(num);
         }
         break;
@@ -735,13 +739,13 @@ void updateBattery(uint32_t now) {
 
 void updateScan(uint32_t now) {
 #if ENABLE_SERVO && ENABLE_ULTRASONIC
-  if (!scan.busy || (int32_t)(now - scan.nextMs) < 0) return;
+  if (!scan.busy || scan.settle.active(now)) return;
   scan.angle[scan.idx] = (int16_t)servoAngle;
   scan.cm[scan.idx] = sonar.measureNow();
   scan.idx++;
   if (scan.idx < scan.n) {
     servoWrite(scan.from + scan.idx * scan.step);
-    scan.nextMs = now + SERVO_SETTLE_MS;
+    scan.settle.grant(now, SERVO_SETTLE_MS);
   } else {
     scan.busy = false;
     centerServo();
@@ -753,7 +757,7 @@ void updateScan(uint32_t now) {
 
 wyvern::Wheels lineTarget(uint32_t now) {
 #if ENABLE_LINE
-  if ((int32_t)(now - lineRun.untilMs) >= 0) {
+  if (!lineRun.window.active(now)) {
     mode = Mode::Manual;
     lineRun.result = "done";
     return wyvern::Wheels{0, 0};

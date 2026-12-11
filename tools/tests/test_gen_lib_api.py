@@ -54,6 +54,8 @@ class Adder {
   }
   int sum() const { return sum_; }  // 当前的和
   static const int kMax = 100;
+  Adder(const Adder&) = delete;
+  Adder& operator=(const Adder&) = delete;
 
   enum Mode : uint8_t {
     Fast,  // 快
@@ -131,6 +133,7 @@ def test_renders_public_api_with_comments(tmp_path):
     assert "- `Red`" in text and "- `Green`" in text
     assert "- `const int kLimit = 3`：上限" in text
     assert "hidden" not in text  # private
+    assert "Adder(const Adder&)" not in text and "operator=" not in text  # = delete
     assert "secret" not in text  # namespace detail
     assert "- `inline int readPin(int pin)`（需要 Arduino）：读引脚" in text
     assert "- `inline int portable()`\n" in text

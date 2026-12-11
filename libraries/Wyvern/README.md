@@ -41,6 +41,7 @@ Arduino IDE 靠这一行找到本库，所以即使只用其中一部分，也�
 | `wyvern_scheduler.h` | `Scheduler`：多个周期任务，可增删、暂停、改周期，记录最大延迟 | 否 |
 | `wyvern_log.h` | `Logger` 分级日志（时间戳、单条定长缓冲，超长截断）、`RateLimiter` 限频 | 否 |
 | `wyvern_cli.h` | `CommandLine` 串口命令表（就地拆分参数）、`parseLongArg` / `parseFloatArg` 严格解析 | 否 |
+| `wyvern_json.h` | `JsonBuffer` 定长缓冲区拼 JSON（自动逗号、转义，溢出可检测，NaN 写 `null`）；`formatFixed` 不靠 printf 格式化小数，AVR 也能用 | 否 |
 | `wyvern_button.h` | `ButtonLogic` 单击 / 双击 / 长按 / 连发；`Button` 读引脚 | 逻辑部分否 |
 | `wyvern_quadrature.h` | `QuadratureDecoder` 查表正交解码（抖动不计数）；`RotaryEncoder` 旋钮 / 电机编码器，中断或轮询 | 逻辑部分否 |
 | `wyvern_stepper.h` | `StepPlanner` 梯形加减速、正好停在目标；`Stepper` 接 step/dir 驱动板或四线单极电机 | 逻辑部分否 |
@@ -49,7 +50,7 @@ Arduino IDE 靠这一行找到本库，所以即使只用其中一部分，也�
 | `wyvern_hbridge.h` | `HBridgeMotor`：TB6612 / L298N（PWM + 方向）和 DRV8833 / L9110S（双 PWM） | 是 |
 | `wyvern_hcsr04.h` | `HcSr04`：中断方式非阻塞测距，引脚不支持中断时退回 `pulseIn` | 是 |
 | `wyvern_pulse_counter.h` | `PulseCounter`：码盘、霍尔、流量计计数，可消抖 | 是 |
-| `wyvern_servo.h` | `ServoOut`：50Hz 舵机输出（ESP32、STM32、ESP8266、RP2040） | 是 |
+| `wyvern_servo.h` | `ServoOut`：50Hz 舵机输出（ESP32、STM32、ESP8266、RP2040、Arduino mbed） | 是 |
 
 完整接口见 [API.md](API.md)（由 `python tools/gen_lib_api.py` 从头文件注释生成，CI 检查它和代码一致）。
 
@@ -68,6 +69,7 @@ Arduino IDE 靠这一行找到本库，所以即使只用其中一部分，也�
 - `StepperCommands`：串口命令控制步进电机（28BYJ-48 + ULN2003，或 A4988 / DRV8825）
 - `NtcThermometer`：热敏电阻测温，迟滞控制风扇，传感器断线告警限频
 - `PersistentConfig`：串口命令修改设置，掉电保存
+- `JsonTelemetry`：每秒从串口输出一行 JSON，电脑端直接解析
 
 ## 各平台说明
 

@@ -1,5 +1,6 @@
-// wyvern_text.h、wyvern_cli.h、wyvern_settings.h（记录解码）的模糊测试（libFuzzer）：任意字节都不能越界或触发未定义行为，
-// 接受 / 拒绝的结果和解析出的值要与一份按文法逐字符写的参考实现一致。
+// wyvern_text.h、wyvern_cli.h、wyvern_settings.h（记录解码）、wyvern_json.h 的模糊测试（libFuzzer）：
+// 任意字节都不能越界或触发未定义行为；解析的接受 / 拒绝结果和值要与一份按文法逐字符写的参考实现一致；
+// JSON 输出要能被一个严格的 JSON 解析器读回，缓冲区小时输出是完整结果的前缀。
 //
 // 运行：python tools/native_fuzz.py libraries/Wyvern -k text --time 60
 
@@ -14,6 +15,7 @@
 #include <vector>
 
 #include "wyvern_cli.h"
+#include "wyvern_json.h"
 #include "wyvern_settings.h"
 #include "wyvern_text.h"
 
@@ -215,6 +217,275 @@ void fuzzSettings(const uint8_t* data, size_t size) {
   }
 }
 
+// ---------- JSON 输出 ----------
+// 严格的 JSON 解析（RFC 8259），只用来检查输出；字符串解码后放进 strings
+struct JsonChecker {
+  const char* p;
+  std::vector<std::string> strings;
+
+  bool lit(const char* w) {
+    size_t n = strlen(w);
+    if (strncmp(p, w, n) != 0) return false;
+    p += n;
+    return true;
+  }
+  static int hex(char c) {
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    return -1;
+  }
+  bool str() {
+    if (*p++ != '"') return false;
+    std::string out;
+    for (;;) {
+      unsigned char c = static_cast<unsigned char>(*p++);
+      if (c == '"') break;
+      if (c < 0x20) return false;  // 包括提前遇到 '\0'
+      if (c != '\\') {
+        out += static_cast<char>(c);
+        continue;
+      }
+      char e = *p++;
+      switch (e) {
+        case '"':
+        case '\\':
+        case '/':
+          out += e;
+          break;
+        case 'b':
+          out += '\b';
+          break;
+        case 'f':
+          out += '\f';
+          break;
+        case 'n':
+          out += '\n';
+          break;
+        case 'r':
+          out += '\r';
+          break;
+        case 't':
+          out += '\t';
+          break;
+        case 'u': {
+          int v = 0;
+          for (int i = 0; i < 4; ++i) {
+            int h = hex(*p++);
+            if (h < 0) return false;
+            v = v * 16 + h;
+          }
+          if (v >= 0x80) return false;  // 本库只会把控制字符写成 \u00XX
+          out += static_cast<char>(v);
+          break;
+        }
+        default:
+          return false;
+      }
+    }
+    strings.push_back(out);
+    return true;
+  }
+  bool num() {
+    lit("-");
+    if (*p == '0') {
+      ++p;
+    } else if (*p >= '1' && *p <= '9') {
+      while (digit(*p)) ++p;
+    } else {
+      return false;
+    }
+    if (*p == '.') {
+      ++p;
+      if (!digit(*p)) return false;
+      while (digit(*p)) ++p;
+    }
+    if (*p == 'e' || *p == 'E') {
+      ++p;
+      if (*p == '+' || *p == '-') ++p;
+      if (!digit(*p)) return false;
+      while (digit(*p)) ++p;
+    }
+    return true;
+  }
+  bool value(int depth) {
+    if (depth > wyvern::JsonWriter::kMaxDepth) return false;
+    switch (*p) {
+      case '{':
+        ++p;
+        if (lit("}")) return true;
+        do {
+          if (!str() || !lit(":") || !value(depth + 1)) return false;
+        } while (lit(","));
+        return lit("}");
+      case '[':
+        ++p;
+        if (lit("]")) return true;
+        do {
+          if (!value(depth + 1)) return false;
+        } while (lit(","));
+        return lit("]");
+      case '"':
+        return str();
+      case 't':
+        return lit("true");
+      case 'f':
+        return lit("false");
+      case 'n':
+        return lit("null");
+      default:
+        return num();
+    }
+  }
+  bool document(const char* s) {
+    p = s;
+    return value(0) && *p == '\0';
+  }
+};
+
+double doubleFrom(const uint8_t* b) {
+  uint64_t bits = 0;
+  for (int i = 0; i < 8; ++i) bits = (bits << 8) | b[i];
+  double d;
+  memcpy(&d, &bits, sizeof(d));
+  return d;
+}
+
+// formatFixed：有限值的结果符合数字文法，读回来误差在最后一位的半个单位内（科学计数法按相对误差）
+void checkFixed(double v, uint8_t decimals) {
+  char buf[48];
+  size_t n = wyvern::formatFixed(buf, sizeof(buf), v, decimals);
+  if (!isfinite(v)) {
+    CHECK(n == 0);
+    return;
+  }
+  CHECK(n > 0 && n == strlen(buf));
+  JsonChecker c;
+  CHECK(c.document(buf));
+  const char* dot = strchr(buf, '.');
+  const char* e = strchr(buf, 'e');
+  uint8_t d = decimals > 9 ? 9 : decimals;
+  if (e == nullptr) {
+    CHECK(d == 0 ? dot == nullptr : (dot != nullptr && strlen(dot + 1) == d));
+    double back = strtod(buf, nullptr);
+    CHECK(fabs(back - v) <= 0.5 * pow(10.0, -d) * 1.000001 + fabs(v) * 1e-15);
+  } else {
+    double back = strtod(buf, nullptr);
+    if (isfinite(back)) CHECK(fabs(back - v) <= fabs(v) * 0.5 * pow(10.0, -(d > 8 ? 8 : d)) * 1.000001);
+  }
+  // 放不下时返回 0、不写缓冲区
+  char small[48];
+  memset(small, 'x', sizeof(small));
+  CHECK(wyvern::formatFixed(small, n, v, decimals) == 0);
+  CHECK(small[0] == 'x');
+}
+
+// 一串操作同时写进一个小缓冲区和一个足够大的缓冲区：
+// 小的没溢出时两者结果完全一样，溢出时小的是大的前缀；完整的输出能被严格解析器读回，写进去的字符串原样读出
+void fuzzJson(const uint8_t* data, size_t size) {
+  if (size < 1) return;
+  static char big[1 << 16];
+  static char small[300];
+  size_t cap = 1 + data[0] % sizeof(small);
+  wyvern::JsonWriter a(big, sizeof(big));
+  wyvern::JsonWriter b(small, cap);
+  std::vector<std::string> written;
+  size_t i = 1;
+  auto takeString = [&]() {
+    size_t len = i < size ? data[i++] % 12 : 0;
+    std::string str;
+    for (; len > 0 && i < size; --len) {
+      char ch = static_cast<char>(data[i++]);
+      if (ch == '\0') ch = '0';  // C 字符串里不能有 '\0'
+      str += ch;
+    }
+    return str;
+  };
+  while (i < size) {
+    uint8_t op = data[i++];
+    switch (op % 10) {
+      case 0:
+        a.beginObject();
+        b.beginObject();
+        break;
+      case 1:
+        a.beginArray();
+        b.beginArray();
+        break;
+      case 2:
+        a.end();
+        b.end();
+        break;
+      case 3: {
+        std::string k = takeString();
+        if (!a.failed()) written.push_back(k);
+        a.key(k.c_str());
+        b.key(k.c_str());
+        break;
+      }
+      case 4: {
+        std::string v = takeString();
+        if (!a.failed()) written.push_back(v);
+        a.value(v.c_str());
+        b.value(v.c_str());
+        break;
+      }
+      case 5: {
+        long long v = 0;
+        for (int k = 0; k < 8 && i < size; ++k)
+          v = static_cast<long long>((static_cast<unsigned long long>(v) << 8) | data[i++]);
+        if (op & 0x80) {
+          a.value(static_cast<unsigned long long>(v));
+          b.value(static_cast<unsigned long long>(v));
+        } else if (op & 0x40) {
+          a.value(static_cast<int>(v));
+          b.value(static_cast<int>(v));
+        } else {
+          a.value(v);
+          b.value(v);
+        }
+        break;
+      }
+      case 6: {
+        if (i + 9 > size) return;
+        double v = doubleFrom(data + i);
+        uint8_t decimals = data[i + 8] % 12;
+        i += 9;
+        checkFixed(v, decimals);
+        a.value(v, decimals);
+        b.value(v, decimals);
+        break;
+      }
+      case 7:
+        a.null();
+        b.null();
+        break;
+      case 8:
+        a.value((op & 0x80) != 0);
+        b.value((op & 0x80) != 0);
+        break;
+      default:
+        a.value(static_cast<const char*>(nullptr));
+        b.value(static_cast<const char*>(nullptr));
+    }
+    CHECK(a.failed() == (b.failed() && !b.overflowed()) || b.overflowed());
+  }
+  CHECK(!a.overflowed());
+  CHECK(strlen(a.c_str()) == a.length() && strlen(b.c_str()) == b.length());
+  CHECK(b.length() <= b.capacity() && b.capacity() == cap - 1);
+  if (b.overflowed()) {
+    CHECK(strncmp(a.c_str(), b.c_str(), b.length()) == 0);
+  } else {
+    CHECK(strcmp(a.c_str(), b.c_str()) == 0);
+    CHECK(a.ok() == b.ok());
+  }
+  if (a.ok()) {
+    JsonChecker c;
+    CHECK(c.document(a.c_str()));
+    CHECK(c.strings == written);
+  }
+}
+
 }  // namespace
 
 extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
@@ -230,5 +501,6 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
   fuzzLineReader<2>(data + 1, size - 1);
   fuzzLineReader<16>(data + 1, size - 1);
   fuzzSettings(data + 1, size - 1);
+  fuzzJson(data + 1, size - 1);
   return 0;
 }
