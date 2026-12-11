@@ -88,6 +88,7 @@ The full rules are in [CONTRIBUTING.md](CONTRIBUTING.md) (Chinese).
 | [Wiring and BOM rules](docs/wiring-and-bom.md) | How to document wiring and parts; power, logic levels, grounding |
 | [Firmware conventions](docs/firmware-guide.md) | Layout, non-blocking loop, configuration and secrets, logging, serial commands, tests |
 | [Velxio simulation](docs/velxio.md) | Simulating in the browser, writing simulation tests, running them in CI |
+| [Troubleshooting](docs/troubleshooting.md) | By symptom: upload errors, boot loops, garbled serial output, sensors not detected, motor problems, Wi-Fi, build errors |
 
 ## Board presets
 

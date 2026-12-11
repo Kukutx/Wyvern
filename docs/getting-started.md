@@ -106,6 +106,8 @@ python tools/wyvern.py check
 
 ## 常见问题
 
+这里只列装工具和第一次烧录时的问题，其余按现象查 [故障排查](troubleshooting.md)。
+
 - **`pio` 不是内部或外部命令**：在 VS Code 的 PlatformIO 终端里运行，或按上文把 PlatformIO 加进 PATH。
 - **上传时报端口被占用**：关掉其他串口监视器（Arduino IDE、另一个终端里的 `pio device monitor`）。
 - **串口全是乱码**：波特率不对，项目统一用 115200。ESP32 开机时会以 74880 打印一段 ROM 信息，这一段乱码是正常的。

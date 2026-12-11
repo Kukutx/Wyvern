@@ -86,6 +86,7 @@ Wyvern/
 | [接线与物料清单规范](docs/wiring-and-bom.md) | 接线表和 BOM 的写法，供电、电平、共地等常见电气问题 |
 | [固件约定](docs/firmware-guide.md) | 目录结构、非阻塞主循环、配置与密钥、日志、串口命令、单元测试 |
 | [Velxio 仿真](docs/velxio.md) | 在浏览器里仿真、编写仿真测试、在 CI 里自动仿真 |
+| [故障排查](docs/troubleshooting.md) | 按现象查：上传失败、反复重启、串口乱码、传感器读不到、电机异常、连不上 Wi-Fi、编译失败 |
 | [贡献指南](CONTRIBUTING.md) | 新项目流程、提交信息、PR 检查清单 |
 
 ## 开发板预设

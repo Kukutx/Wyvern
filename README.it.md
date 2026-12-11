@@ -88,6 +88,7 @@ Le regole complete sono in [CONTRIBUTING.md](CONTRIBUTING.md) (in cinese).
 | [Collegamenti e distinta componenti](docs/wiring-and-bom.md) | Come documentare collegamenti e componenti; alimentazione, livelli logici, massa comune |
 | [Convenzioni per il firmware](docs/firmware-guide.md) | Struttura, loop non bloccante, configurazione e segreti, log, comandi seriali, test |
 | [Simulazione con Velxio](docs/velxio.md) | Simulare nel browser, scrivere test di simulazione, eseguirli in CI |
+| [Risoluzione dei problemi](docs/troubleshooting.md) | Per sintomo: errori di caricamento, riavvii continui, seriale illeggibile, sensori non rilevati, motori, Wi-Fi, errori di compilazione |
 
 ## Preset delle schede
 
