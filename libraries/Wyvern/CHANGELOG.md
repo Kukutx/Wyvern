@@ -11,6 +11,10 @@
 - `wyvern_tone.h`：`TonePlayer` 不阻塞地按时长推进音符（停顿、重复、循环、打断），`Buzzer` 无源或有源蜂鸣器；ESP32 核心 2.x 上给 `tone()` 另分一个 LEDC 通道，不和 `PwmOut` 冲突。示例 `KeypadCode` 加了按键音和开锁、报错、锁定的提示音。
 - `wyvern_modbus.h`：Modbus RTU 主站。`ModbusRtu` 组帧、逐字节收回复、校验 CRC 和回显、超时（纯逻辑）；`ModbusMaster` 接任何 `Stream`（硬件或软件串口），自动控制 RS485 模块的 DE 脚、守 3.5 个字符的帧间隔，发送后不阻塞。支持功能码 01～06、16 和广播写。新示例 `ModbusSensor` 读 RS485 温湿度变送器。
 - `interpolate()`（wyvern_numeric.h）：按折线查表，把非线性读数换算成物理量。
+- `Uptime`（wyvern_timing.h）：开机秒数，按整秒累加，`millis()` 回绕后不归零。原来项目模板和五个示范项目各有一份。
+- `splitWords()` 和 `Word`（wyvern_text.h）：把一行按空白拆成词，指向原串不复制，`Word::is()` 忽略大小写比较；词数超出时返回上限加一，调用方可以回“参数太多”。原来项目模板和五个示范项目各写一遍。
+- `LineReader::push()` 返回 `LineResult`（`None`、`Line`、`TooLong`），超长的行在结束时报一次，固件可以回一句“太长”；`feed()` 不变。
+- `Debouncer::reset()`、`ButtonLogic::reset()`：开机时把当前电平当作稳定状态，上电时已经按着的键不报按下、单击、长按和连发。
 - `Watchdog::causedLastReset()` 支持 RP2040（arduino-pico 核心），用 pico-sdk 的 `watchdog_enable_caused_reboot()`，软件重启不算。
 
 改进

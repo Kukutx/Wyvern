@@ -77,6 +77,32 @@ void test_button_double_click_and_delayed_single() {
   TEST_ASSERT_EQUAL(1, r2.n(ButtonLogic::Released));
 }
 
+void test_button_reset_ignores_key_held_at_boot() {
+  ButtonLogic b(20, 0, 800, 100);
+  b.reset(true, 1000);  // 开机时已经按着
+  Recorder r(b);
+  TEST_ASSERT_TRUE(b.pressed());
+  r.hold(true, 2000);                        // 按满长按门槛也不报
+  TEST_ASSERT_EQUAL(2000u, b.heldMs(3000));  // 从复位时刻算起
+  r.hold(false, 100);                        // 松开不算单击
+  TEST_ASSERT_EQUAL(0, r.n(ButtonLogic::Pressed));
+  TEST_ASSERT_EQUAL(0, r.n(ButtonLogic::LongPress));
+  TEST_ASSERT_EQUAL(0, r.n(ButtonLogic::Repeat));
+  TEST_ASSERT_EQUAL(0, r.n(ButtonLogic::Click));
+  TEST_ASSERT_EQUAL(1, r.n(ButtonLogic::Released));
+  r.hold(true, 100);  // 之后的按键照常识别
+  r.hold(false, 100);
+  TEST_ASSERT_EQUAL(1, r.n(ButtonLogic::Click));
+
+  ButtonLogic d(10, 300, 800);  // 复位清掉还没报的单击
+  Recorder r2(d);
+  r2.hold(true, 50);
+  r2.hold(false, 50);
+  d.reset(false, r2.t);
+  r2.hold(false, 400);
+  TEST_ASSERT_EQUAL(0, r2.n(ButtonLogic::Click));
+}
+
 void test_button_long_press_and_repeat() {
   ButtonLogic b(10, 300, 500, 100);
   Recorder r(b);
@@ -725,6 +751,7 @@ int main() {
   RUN_TEST(test_button_bounce_is_filtered);
   RUN_TEST(test_button_double_click_and_delayed_single);
   RUN_TEST(test_button_long_press_and_repeat);
+  RUN_TEST(test_button_reset_ignores_key_held_at_boot);
   RUN_TEST(test_quadrature_directions_and_errors);
   RUN_TEST(test_stepper_trapezoid_reaches_target);
   RUN_TEST(test_stepper_short_move_is_triangle_and_symmetric);

@@ -121,6 +121,39 @@ void test_debouncer() {
   TEST_ASSERT_FALSE(b.state());
 }
 
+void test_debouncer_reset_takes_level_without_edge() {
+  Debouncer b(2000);
+  b.reset(true);  // 开机时浮球已经在“有水”位置
+  TEST_ASSERT_TRUE(b.state());
+  TEST_ASSERT_FALSE(b.rose());
+  TEST_ASSERT_FALSE(b.update(true, 0));  // 不会再报一次“变成有水”
+  TEST_ASSERT_FALSE(b.update(false, 100));
+  TEST_ASSERT_FALSE(b.update(false, 2099));
+  TEST_ASSERT_TRUE(b.update(false, 2100));
+  TEST_ASSERT_TRUE(b.fell());
+  b.update(true, 2200);  // 变化中途复位：候选状态一起清掉
+  b.reset(false);
+  TEST_ASSERT_FALSE(b.update(false, 5000));
+  TEST_ASSERT_FALSE(b.state());
+}
+
+void test_uptime_counts_whole_seconds_across_wrap() {
+  Uptime up;
+  TEST_ASSERT_EQUAL_UINT32(0, up.update(999));
+  TEST_ASSERT_EQUAL_UINT32(1, up.update(1000));
+  TEST_ASSERT_EQUAL_UINT32(3, up.update(3999));  // 余下的 999 ms 留到下次
+  TEST_ASSERT_EQUAL_UINT32(4, up.update(4000));
+  TEST_ASSERT_EQUAL_UINT32(4, up.seconds());
+  // 从 4 秒走到 millis() 回绕前后，每次间隔不到 49 天都能接上
+  uint32_t now = 4000;
+  for (int i = 0; i < 4; i++) {
+    now += 1500000000UL;  // 约 17 天
+    up.update(now);
+  }
+  TEST_ASSERT_EQUAL_UINT32(6000004UL, up.seconds());  // 回绕后不归零
+  TEST_ASSERT_EQUAL_UINT32(1705036704UL, now);        // millis() 已经回绕过一次
+}
+
 void test_blinker() {
   Blinker slow = Blinker::slow();
   TEST_ASSERT_TRUE(slow.level(0));
@@ -232,6 +265,57 @@ void test_line_reader_overflow_drops_whole_line() {
   const char* t = "12345\r\n";
   for (const char* c = t; *c; c++) r2.feed(*c);
   TEST_ASSERT_TRUE(r2.overflowed());  // "\r\n" 的第二个换行不覆盖标志
+}
+
+void test_line_reader_push_reports_too_long_once() {
+  LineReader<4> r;
+  const char* t = "abc\r\n12345\r\n\nok\n";
+  LineResult got[32];
+  size_t n = 0;
+  for (const char* c = t; *c; c++) {
+    LineResult x = r.push(*c);
+    if (x != LineResult::None) got[n++] = x;
+    if (x == LineResult::Line && n == 1) TEST_ASSERT_EQUAL_STRING("abc", r.line());
+  }
+  TEST_ASSERT_EQUAL(3, n);  // abc、超长的一行（只报一次）、ok；空行和 "\r\n" 的第二个换行不报
+  TEST_ASSERT_TRUE(got[0] == LineResult::Line);
+  TEST_ASSERT_TRUE(got[1] == LineResult::TooLong);
+  TEST_ASSERT_TRUE(got[2] == LineResult::Line);
+  TEST_ASSERT_EQUAL_STRING("ok", r.line());
+  TEST_ASSERT_FALSE(r.overflowed());
+  TEST_ASSERT_TRUE(r.push('x') == LineResult::None);
+  TEST_ASSERT_TRUE(r.push('y') == LineResult::None);
+  TEST_ASSERT_TRUE(r.push('z') == LineResult::None);
+  TEST_ASSERT_TRUE(r.push('!') == LineResult::None);  // 刚好放不下：到换行才报
+  TEST_ASSERT_TRUE(r.push('\n') == LineResult::TooLong);
+  TEST_ASSERT_TRUE(r.overflowed());
+  TEST_ASSERT_EQUAL_STRING("", r.line());
+}
+
+void test_split_words() {
+  Word w[3];
+  TEST_ASSERT_EQUAL(0, splitWords("", w, 3));
+  TEST_ASSERT_EQUAL(0, splitWords(" \t\r\n", w, 3));
+  TEST_ASSERT_EQUAL(2, splitWords("  LED\tOn \r", w, 3));
+  TEST_ASSERT_EQUAL(3, w[0].n);
+  TEST_ASSERT_TRUE(w[0].is("led"));
+  TEST_ASSERT_TRUE(w[1].is("on"));
+  TEST_ASSERT_FALSE(w[1].is("o"));    // 前缀不算
+  TEST_ASSERT_FALSE(w[1].is("one"));  // 更长也不算
+  TEST_ASSERT_FALSE(w[0].is("LED"));  // 比较对象要写成小写
+  TEST_ASSERT_FALSE(w[0].is("lfd"));
+  TEST_ASSERT_EQUAL(4, splitWords("curve 1 2 3 4", w, 3));  // 超过 3 个：返回 4，前 3 个照样填好
+  TEST_ASSERT_TRUE(w[0].is("curve"));
+  TEST_ASSERT_TRUE(w[2].is("2"));
+  TEST_ASSERT_EQUAL(1, splitWords("x", w, 1));
+  TEST_ASSERT_EQUAL(2, splitWords("x y", w, 1));
+  TEST_ASSERT_EQUAL(1, splitWords("x y", w, 0));  // 0 个也能用来数“有没有词”
+  const char* line = "a  bb";
+  splitWords(line, w, 3);
+  TEST_ASSERT_TRUE(w[1].p == line + 3);  // 指向原串，不复制
+  TEST_ASSERT_EQUAL(2, w[1].n);
+  Word ch = {"\xC3\x89", 2};  // 非 ASCII 原样比较
+  TEST_ASSERT_TRUE(ch.is("\xC3\x89"));
 }
 
 void test_parse_ints() {
@@ -734,6 +818,8 @@ int main() {
   RUN_TEST(test_every_survives_millis_wrap);
   RUN_TEST(test_lease);
   RUN_TEST(test_debouncer);
+  RUN_TEST(test_debouncer_reset_takes_level_without_edge);
+  RUN_TEST(test_uptime_counts_whole_seconds_across_wrap);
   RUN_TEST(test_blinker);
   RUN_TEST(test_tone_player_sequence_and_timing);
   RUN_TEST(test_tone_player_repeat_loop_stop_and_restart);
@@ -748,6 +834,8 @@ int main() {
   RUN_TEST(test_pid_derivative_on_measurement);
   RUN_TEST(test_line_reader);
   RUN_TEST(test_line_reader_overflow_drops_whole_line);
+  RUN_TEST(test_line_reader_push_reports_too_long_once);
+  RUN_TEST(test_split_words);
   RUN_TEST(test_parse_ints);
   RUN_TEST(test_running_stats);
   RUN_TEST(test_battery);

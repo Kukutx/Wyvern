@@ -1,6 +1,6 @@
 // 控制与运动相关纯逻辑的模糊测试（libFuzzer）：参数和输入序列都由模糊器给出，
 // 检查输出始终有限、在限幅内，步进规划走到目标正好停下，解码、按键事件和开关保护与参考模型一致，
-// 折线查表的结果落在相邻两点之间，音符播放器任意时刻的输出和按公式算出的一致。
+// 折线查表的结果落在相邻两点之间，音符播放器任意时刻的输出和按公式算出的一致，开机秒数不倒退、不丢秒。
 //
 // 运行：python tools/native_fuzz.py libraries/Wyvern -k motion --time 60
 
@@ -23,6 +23,7 @@
 #include "wyvern_quadrature.h"
 #include "wyvern_relay.h"
 #include "wyvern_stepper.h"
+#include "wyvern_timing.h"
 #include "wyvern_tone.h"
 
 #define CHECK(cond)                                                            \
@@ -319,8 +320,26 @@ void fuzzButton(FuzzInput& fdp) {
   ButtonLogic btn(fdp.ConsumeIntegralInRange<uint16_t>(0, 50), dc, lp, rep);
   uint32_t now = fdp.ConsumeIntegral<uint32_t>();
   bool down = false, longFired = false;
+  bool heldAtReset = false;  // reset() 时按着：直到下一次 Pressed 都不报长按、连发、单击
+  if (fdp.ConsumeBool()) {
+    heldAtReset = fdp.ConsumeBool();
+    btn.reset(heldAtReset, now);
+    CHECK(btn.pressed() == heldAtReset);
+    longFired = true;
+  }
+  // 同一条时间线顺带检查 Uptime：秒数只增不减，和 64 位累计的毫秒数相差不到 1 秒
+  Uptime up;
+  uint32_t s0 = up.update(now);
+  uint64_t elapsed = 0;
   while (fdp.remaining_bytes() > 0) {
-    now += fdp.ConsumeIntegralInRange<uint32_t>(0, 400);
+    uint32_t step =
+        fdp.ConsumeBool() ? fdp.ConsumeIntegralInRange<uint32_t>(0, 400) : fdp.ConsumeIntegral<uint32_t>() >> 2;
+    now += step;
+    elapsed += step;
+    uint32_t s = up.update(now);
+    CHECK(s >= s0 && up.seconds() == s);
+    CHECK(static_cast<uint64_t>(s - s0) * 1000 <= elapsed + 999);
+    CHECK(elapsed < static_cast<uint64_t>(s - s0 + 1) * 1000 + 999);
     bool wasDown = btn.pressed();
     ButtonLogic::Event e = btn.update(fdp.ConsumeBool(), now);
     bool isDown = btn.pressed();
@@ -328,6 +347,7 @@ void fuzzButton(FuzzInput& fdp) {
       case ButtonLogic::Pressed:
         CHECK(!wasDown && isDown);
         longFired = false;
+        heldAtReset = false;
         break;
       case ButtonLogic::Released:
       case ButtonLogic::DoubleClick:
@@ -342,7 +362,7 @@ void fuzzButton(FuzzInput& fdp) {
         longFired = true;
         break;
       case ButtonLogic::Repeat:
-        CHECK(rep > 0 && isDown && longFired);
+        CHECK(rep > 0 && isDown && longFired && !heldAtReset);
         break;
       case ButtonLogic::None:
         CHECK(wasDown == isDown);  // 状态变化一定伴随事件

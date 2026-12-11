@@ -9,10 +9,10 @@
 **纯逻辑（不依赖 Arduino，可在电脑上测试）**
 
 - [wyvern_numeric.h](#wyvern_numerich)：clamp、死区、斜坡、区间映射、interpolate 折线查表
-- [wyvern_timing.h](#wyvern_timingh)：Every 周期任务、Lease 指令有效期、Debouncer 消抖、Blinker 闪灯
+- [wyvern_timing.h](#wyvern_timingh)：Every 周期任务、Lease 指令有效期、Debouncer 消抖、Blinker 闪灯、Uptime 开机秒数
 - [wyvern_filter.h](#wyvern_filterh)：Ema 滑动平均、MedianFilter 中值滤波、Hysteresis 迟滞比较、RunningStats 统计
 - [wyvern_pid.h](#wyvern_pidh)：Pid 控制器
-- [wyvern_text.h](#wyvern_texth)：LineReader 按行读串口、parseInts 解析逗号分隔整数
+- [wyvern_text.h](#wyvern_texth)：LineReader 按行读串口、splitWords 拆词、parseInts 解析逗号分隔整数
 - [wyvern_diff_drive.h](#wyvern_diff_driveh)：两轮差速：摇杆混控、障碍拦截、斜坡
 - [wyvern_drive_goal.h](#wyvern_drive_goalh)：DriveGoal：码盘闭环走准距离 / 角度
 - [wyvern_odometry.h](#wyvern_odometryh)：Pose 里程计、脉冲与距离 / 角度换算
@@ -79,7 +79,7 @@
 
 ## wyvern_timing.h
 
-非阻塞定时：周期任务（Every）、带有效期的指令（Lease）、按键消抖（Debouncer）、状态灯闪烁（Blinker）。时间由调用方传入（通常是 millis()），不依赖 Arduino，可在电脑上单测。全部用 uint32_t 减法比较，millis() 约 49.7 天回绕一次也不会出错。
+非阻塞定时：周期任务（Every）、带有效期的指令（Lease）、按键消抖（Debouncer）、状态灯闪烁（Blinker）、开机秒数（Uptime）。时间由调用方传入（通常是 millis()），不依赖 Arduino，可在电脑上单测。全部用 uint32_t 减法比较，millis() 约 49.7 天回绕一次也不会出错。
 
 ### `class Every`
 
@@ -109,6 +109,7 @@
 - `bool state() const`
 - `bool rose() const`：本次 update 由 false 变 true
 - `bool fell() const`：本次 update 由 true 变 false
+- `void reset(bool level)`：直接把 level 当作稳定状态，不报变化。setup() 里用当前读数调用，上电那一刻的电平不算一次按下或松开
 
 ### `class Blinker`
 
@@ -122,6 +123,13 @@
 - `static Blinker slow()`：1 Hz：等待连接
 - `static Blinker fast()`：5 Hz：错误、注意
 - `static Blinker heartbeat()`：两短闪一停：运行中
+
+### `class Uptime`
+
+开机以来的秒数：uptime.update(millis())。millis() 约 49.7 天回绕一次，直接除以 1000 会归零；这里按整秒累加，只要每 49 天内至少调用一次 update()（在 loop() 里每圈调用）就一直正确。
+
+- `uint32_t update(uint32_t now)`
+- `uint32_t seconds() const`
 
 ## wyvern_filter.h
 
@@ -191,18 +199,51 @@ PID 控制器：测速闭环、温控、舵机跟随等通用。
 
 ## wyvern_text.h
 
-文本指令：按行读取串口等字符流（LineReader），解析逗号分隔的整数（parseInts）。不依赖 Arduino：LineReader::poll 接受任何有 available()/read() 的对象（Serial、WiFiClient……）。
+文本指令：按行读取串口等字符流（LineReader），把一行拆成词（splitWords），解析逗号分隔的整数（parseInts）。不依赖 Arduino：LineReader::poll 接受任何有 available()/read() 的对象（Serial、WiFiClient……）。
+
+```cpp
+wyvern::LineReader<48> reader;
+while (Serial.available() > 0) {
+  switch (reader.push(static_cast<char>(Serial.read()))) {
+    case wyvern::LineResult::Line: handle(reader.line()); break;
+    case wyvern::LineResult::TooLong: Serial.println(F("ERR line too long")); break;
+    default: break;
+  }
+}
+
+wyvern::Word w[3];                                // 指向原串，不复制
+size_t n = wyvern::splitWords(line, w, 3);        // 多于 3 个词时返回 4
+if (n == 2 && w[0].is("led") && w[1].is("on")) ...  // 忽略大小写
+```
+
+### `enum class LineResult : uint8_t`
+
+LineReader::push 的结果
+
+- `None`：这一行还没完（空行、"\r\n" 的第二个换行也是 None）
+- `Line`：凑满一行，用 line() 取
+- `TooLong`：一行结束了，但超过缓冲区，整行丢弃。可以借此回一句“太长”
 
 ### `template <size_t N> class LineReader`
 
 定长缓冲区按行读取，不用 String，不分配堆内存。支持 \n、\r、\r\n 结尾；超长的行整行丢弃并置 overflowed()，不会把半截当成指令。
 
-- `bool feed(char c)`：喂一个字符；凑满一行时返回 true，此时用 line() 取（不含换行）
+- `LineResult push(char c)`：喂一个字符，报告这一行是否结束、是否超长
+- `bool feed(char c)`：喂一个字符；凑满一行时返回 true，此时用 line() 取（不含换行）。超长的行返回 false
 - `template <class Stream> bool poll(Stream& s)`：读到一整行就返回 true（其余字符留给下次）；没有完整的行返回 false
 - `const char* line() const`
 - `char* line()`：可写版本：下一次 feed / poll 之前有效，CommandLine::dispatch 可以直接在上面就地拆分
 - `bool overflowed() const`：上一行是否因超长被丢弃
 
+### `struct Word`
+
+一行文字里的一个词：指向原串中的一段，不复制，也不以 '\0' 结尾（用 n 取长度）
+
+- `const char* p`
+- `size_t n`
+- `bool is(const char* lowerWord) const`：和 lowerWord 比较，忽略大小写（只认 ASCII 字母）。lowerWord 要全写成小写，否则永远不相等
+
+- `inline size_t splitWords(const char* line, Word* out, size_t maxWords)`：把 line 按空白（空格、制表符、\r、\n）拆成词，前 maxWords 个写入 out，不改动 line。返回词数；词数超过 maxWords 时返回 maxWords + 1（out 里仍是前 maxWords 个），调用方据此回“参数太多”，也能看第一个词决定报哪条命令的用法
 - `inline int parseInts(const char* s, int* out, int maxCount, char sep = ',')`：解析 "0, 100,70,1" 这类以 sep 分隔的十进制整数，写入 out。字段前后可以有空格或制表符（sep 本身是空格或制表符时，它只当分隔符）。返回解析到的个数；格式不对（空字段、非数字、超过 maxCount 个、数值超出 int 范围）返回 -1。
 
 ## wyvern_diff_drive.h
@@ -791,6 +832,7 @@ void loop() {
 - `Event update(bool down, uint32_t now)`：每次 loop() 调用。一次最多返回一个事件
 - `bool pressed() const`
 - `uint32_t heldMs(uint32_t now) const`：当前这次按住了多久（没按住为 0）
+- `void reset(bool down, uint32_t now = 0)`：把 down 当作当前的稳定状态，清掉未报的单击。setup() 里用当前读数调用：开机时已经按着的键不报 Pressed，也不会在松开时算一次单击或在按满时算长按
 
 #### `enum Event : uint8_t`
 

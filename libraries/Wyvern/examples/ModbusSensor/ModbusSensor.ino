@@ -21,8 +21,13 @@ SoftwareSerial rs485(8, 9);  // RX、TX
 const int kDePin = 7;
 #endif
 #elif defined(ARDUINO_ARCH_ESP32)
-HardwareSerial& rs485 = Serial2;  // RX = 16，TX = 17（在 setup() 里指定）
-const int kDePin = 4;
+// UART1 各型号都有（C3、S2 没有 Serial2），引脚在 setup() 里指定
+HardwareSerial& rs485 = Serial1;
+#if defined(CONFIG_IDF_TARGET_ESP32)
+const int kRxPin = 16, kTxPin = 17, kDePin = 4;
+#else
+const int kRxPin = 6, kTxPin = 7, kDePin = 10;  // C3、S3 等：16、17 可能接着闪存
+#endif
 #elif defined(ARDUINO_ARCH_STM32)
 // USART2：RX = PA3，TX = PA2。STM32duino 3.x 起硬件串口类叫 Uart，2.x 叫 HardwareSerial
 #if STM32_CORE_VERSION_MAJOR >= 3
@@ -44,7 +49,7 @@ uint16_t failures = 0;
 void setup() {
   Serial.begin(115200);
 #if defined(ARDUINO_ARCH_ESP32)
-  rs485.begin(kBaud, SERIAL_8N1, 16, 17);
+  rs485.begin(kBaud, SERIAL_8N1, kRxPin, kTxPin);
 #else
   rs485.begin(kBaud);
 #endif

@@ -30,10 +30,10 @@ Arduino IDE 靠这一行找到本库，所以即使只用其中一部分，也�
 | 头文件 | 内容 | 依赖 Arduino |
 | --- | --- | --- |
 | `wyvern_numeric.h` | `clamp`、`applyDeadzone`、`rampToward`、`mapRange`（结果限幅、不会除以 0）、`interpolate` 折线查表（传感器曲线、电池放电曲线） | 否 |
-| `wyvern_timing.h` | `Every` 周期任务、`Lease` 指令有效期、`Debouncer` 消抖、`Blinker` 闪灯图案 | 否 |
+| `wyvern_timing.h` | `Every` 周期任务、`Lease` 指令有效期、`Debouncer` 消抖、`Blinker` 闪灯图案、`Uptime` 开机秒数（不怕 `millis()` 回绕） | 否 |
 | `wyvern_filter.h` | `Ema` 滑动平均、`MedianFilter` 中值滤波、`Hysteresis` 迟滞比较、`RunningStats` 平均 / 最值 / 标准差（不存样本） | 否 |
 | `wyvern_pid.h` | `Pid`：微分作用在测量值上，积分限幅防饱和 | 否 |
-| `wyvern_text.h` | `LineReader` 按行读串口（定长缓冲）、`parseInts` 解析逗号分隔整数 | 否 |
+| `wyvern_text.h` | `LineReader` 按行读串口（定长缓冲，超长行整行丢弃并报告）、`splitWords` 把一行拆成词（不复制、忽略大小写比较）、`parseInts` 解析逗号分隔整数 | 否 |
 | `wyvern_diff_drive.h` | `arcadeMix` / `tankMix` 摇杆混控、`blockForward` 障碍拦截、轮速斜坡 | 否 |
 | `wyvern_drive_goal.h` | `DriveGoal`：码盘闭环走准距离、角度，带超时和堵转检测 | 否 |
 | `wyvern_odometry.h` | `Pose` 里程计、脉冲与距离 / 角度换算、角度归一 | 否 |

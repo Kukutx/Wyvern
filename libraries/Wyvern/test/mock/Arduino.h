@@ -26,6 +26,7 @@
 #define ARDUINO_ARCH_ESP32 1
 #define ESP_ARDUINO_VERSION_MAJOR MOCK_ESP32_CORE
 #define CONFIG_ESP_TASK_WDT_CHECK_IDLE_TASK_CPU0 1  // Arduino 核心的 sdkconfig：只看 CPU0 的空闲任务
+#define CONFIG_IDF_TARGET_ESP32 1                   // 按经典款 ESP32（esp32dev）建模，sdkconfig.h 里定义
 #elif defined(MOCK_ARCH_STM32)
 #define ARDUINO_ARCH_STM32 1
 #define STM32_CORE_VERSION_MAJOR (0x03U)  // CI 固定的 ststm32 20.1.0 带 STM32duino 3.1.0

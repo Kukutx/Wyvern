@@ -1,6 +1,6 @@
 #pragma once
 // 非阻塞定时：周期任务（Every）、带有效期的指令（Lease）、按键消抖（Debouncer）、
-// 状态灯闪烁（Blinker）。
+// 状态灯闪烁（Blinker）、开机秒数（Uptime）。
 // 时间由调用方传入（通常是 millis()），不依赖 Arduino，可在电脑上单测。
 // 全部用 uint32_t 减法比较，millis() 约 49.7 天回绕一次也不会出错。
 
@@ -93,6 +93,13 @@ class Debouncer {
   bool rose() const { return changed_ && state_; }   // 本次 update 由 false 变 true
   bool fell() const { return changed_ && !state_; }  // 本次 update 由 true 变 false
 
+  // 直接把 level 当作稳定状态，不报变化。setup() 里用当前读数调用，上电那一刻的电平不算一次按下或松开
+  void reset(bool level) {
+    state_ = level;
+    candidate_ = level;
+    changed_ = false;
+  }
+
  private:
   uint16_t stableMs_;
   uint32_t since_ = 0;
@@ -125,6 +132,28 @@ class Blinker {
   uint32_t pattern_ = 0;
   uint8_t length_ = 1;
   uint16_t slotMs_ = 100;
+};
+
+// 开机以来的秒数：uptime.update(millis())。millis() 约 49.7 天回绕一次，直接除以 1000 会归零；
+// 这里按整秒累加，只要每 49 天内至少调用一次 update()（在 loop() 里每圈调用）就一直正确。
+class Uptime {
+ public:
+  uint32_t update(uint32_t now) {
+    const uint32_t kSecond = 1000;
+    uint32_t d = now - last_;
+    if (d >= kSecond) {  // 满 1 秒才做一次除法，余下的毫秒留到下次
+      uint32_t k = d / kSecond;
+      seconds_ += k;
+      last_ += k * kSecond;
+    }
+    return seconds_;
+  }
+
+  uint32_t seconds() const { return seconds_; }
+
+ private:
+  uint32_t last_ = 0;
+  uint32_t seconds_ = 0;
 };
 
 }  // namespace wyvern

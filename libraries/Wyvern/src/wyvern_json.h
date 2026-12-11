@@ -240,7 +240,8 @@ class JsonWriter {
   // float 版本，结果和 double 版本相同
   template <class F>
   detail::IfFloat<F, JsonWriter&> value(F v, uint8_t decimals = 2) {
-    return value(static_cast<double>(v), decimals);
+    value(static_cast<double>(v), decimals);
+    return *this;
   }
   JsonWriter& null() {
     if (!beforeValue()) return *this;
@@ -248,16 +249,22 @@ class JsonWriter {
     return afterValue();
   }
 
-  // key(k).value(v) 的简写
+  // key(k).value(v) 的简写。都返回 *this（不写成 return key(k).value(v)：cppcheck 推不出模板重载的
+  // 返回类型，会误报“返回临时对象的引用”）
   template <typename T>
   JsonWriter& field(const char* k, T v) {
-    return key(k).value(v);
+    key(k).value(v);
+    return *this;
   }
-  JsonWriter& field(const char* k, double v, uint8_t decimals) { return key(k).value(v, decimals); }
+  JsonWriter& field(const char* k, double v, uint8_t decimals) {
+    key(k).value(v, decimals);
+    return *this;
+  }
   // float 版本，结果和 double 版本相同
   template <class F>
   detail::IfFloat<F, JsonWriter&> field(const char* k, F v, uint8_t decimals) {
-    return key(k).value(static_cast<double>(v), decimals);
+    key(k).value(static_cast<double>(v), decimals);
+    return *this;
   }
 
   // 写完一个完整的 JSON 值、中途没有出错
