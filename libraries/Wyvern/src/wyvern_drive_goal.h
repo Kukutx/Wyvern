@@ -59,7 +59,7 @@ class DriveGoal {
     baseL_ = ticksL;
     baseR_ = ticksR;
     startMs_ = now;
-    deadlineMs_ = now + timeoutMs;
+    timeoutMs_ = timeoutMs;
     lastProgress_ = 0;
     lastProgressMs_ = now;
   }
@@ -74,7 +74,7 @@ class DriveGoal {
       state_ = Done;
       return Wheels{0, 0};
     }
-    if (static_cast<int32_t>(now - deadlineMs_) > 0) {
+    if (now - startMs_ > timeoutMs_) {  // 无符号差：millis() 回绕、超时设得再长都不会误判
       state_ = Timeout;
       return Wheels{0, 0};
     }
@@ -92,8 +92,10 @@ class DriveGoal {
       base = p.minDuty + static_cast<int>((duty_ - p.minDuty) * remaining / p.slowTicks);
     }
     if (base < p.minDuty) base = p.minDuty;
-    // 左轮快了（dl > dr）就给左轮减、右轮加
-    int corr = static_cast<int>((dl - dr) * p.kpX10 / 10);
+    // 左轮快了（dl > dr）就给左轮减、右轮加。先限幅再乘，脉冲差再大也不会溢出；
+    // 修正量超过 255 时两轮反正都已打到头，限幅不改变结果
+    long corrL = clamp(dl - dr, -10000L, 10000L) * clamp(p.kpX10, -10000, 10000) / 10;
+    int corr = static_cast<int>(clamp(corrL, -255L, 255L));
     int l = clamp(base - corr, 0, 255);
     int r = clamp(base + corr, 0, 255);
     if (kind_ == Straight) return Wheels{dir_ * l, dir_ * r};
@@ -129,7 +131,7 @@ class DriveGoal {
   long target_ = 0;
   int duty_ = 150;
   long baseL_ = 0, baseR_ = 0;
-  uint32_t startMs_ = 0, deadlineMs_ = 0;
+  uint32_t startMs_ = 0, timeoutMs_ = 0;
   long lastProgress_ = 0;
   uint32_t lastProgressMs_ = 0;
 };

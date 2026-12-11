@@ -23,6 +23,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "wyvern_text.h"
+
 namespace wyvern {
 
 struct Command {
@@ -78,26 +80,25 @@ class CommandLine {
   uint8_t count_;
 };
 
-// 严格解析十进制整数：可带正负号，整串都必须是数字，且在 [lo, hi] 内
+// 严格解析十进制整数：可带正负号，整串都必须是数字（不接受空白），且在 [lo, hi] 内
 inline bool parseLongArg(const char* s, long lo, long hi, long* out) {
-  if (s == nullptr || out == nullptr || *s == '\0') return false;
-  char* end = nullptr;
+  if (s == nullptr || out == nullptr || !detail::isDecimalNumber(s, false)) return false;
   errno = 0;
-  long v = strtol(s, &end, 10);
-  if (errno == ERANGE || end == s || *end != '\0' || v < lo || v > hi) return false;
-  // strtol 会跳过开头的空白，这里不接受
-  if (*s == ' ' || *s == '\t') return false;
+  long v = strtol(s, nullptr, 10);
+  if (errno == ERANGE || v < lo || v > hi) return false;
   *out = v;
   return true;
 }
 
-// 严格解析小数（如 "1.5"、"-0.25"、"3"），在 [lo, hi] 内
+// 严格解析小数（如 "1.5"、"-0.25"、"3"、"1e3"），在 [lo, hi] 内。不接受空白、十六进制、inf、nan，
+// 超出 float 表示范围（如 "1e999"）也算失败
 inline bool parseFloatArg(const char* s, float lo, float hi, float* out) {
-  if (s == nullptr || out == nullptr || *s == '\0' || *s == ' ' || *s == '\t') return false;
-  char* end = nullptr;
-  double v = strtod(s, &end);
-  if (end == s || *end != '\0' || !(v >= lo) || !(v <= hi)) return false;
-  *out = static_cast<float>(v);
+  if (s == nullptr || out == nullptr || !detail::isDecimalNumber(s, true)) return false;
+  double v = strtod(s, nullptr);
+  float f = static_cast<float>(v);
+  if (f - f != 0.0f) return false;  // 溢出成 inf
+  if (!(v >= lo) || !(v <= hi)) return false;
+  *out = f;
   return true;
 }
 

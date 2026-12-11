@@ -114,7 +114,7 @@ struct Scan {
   int16_t angle[32];
   float cm[32];
 } scan;
-uint32_t servoSettleUntil = 0;
+wyvern::Lease servoSettling;  // 云台刚回正、读数还不可信的这段时间
 int servoAngle = 0;  // 云台角度：0 = 正前方，正数向右；没接舵机时一直是 0
 
 // ---------- 硬件小工具 ----------
@@ -148,7 +148,7 @@ void endGoalAndLine(wyvern::DriveGoal::State why) {
 void centerServo() {
   if (servoAngle != 0) {
     servoWrite(0);
-    servoSettleUntil = millis() + SERVO_SETTLE_MS * 2;
+    servoSettling.grant(millis(), SERVO_SETTLE_MS * 2);
   }
 }
 
@@ -777,7 +777,8 @@ void loop() {
 #if ENABLE_ULTRASONIC
   if (!scan.busy) {
     sonar.update(now);
-    bool facingFront = servoAngle == 0 && (int32_t)(now - servoSettleUntil) >= 0;
+    // 用租约而不是“到期时刻”比较：有符号差在舵机久不动（约 24.8 天）后会变号，误判成没回正
+    bool facingFront = servoAngle == 0 && !servoSettling.active(now);
     if (facingFront) frontCm = sonar.cm();
   }
 #endif

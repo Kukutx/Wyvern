@@ -111,6 +111,14 @@ void test_goal_timeout_and_stall() {
   g.start(DriveGoal::Straight, 1, 100, 150, 0, 0, 0xFFFFFF00u, 1000);  // 截止时间跨 millis() 回绕
   g.step(1, 1, 0x10, P);
   TEST_ASSERT_TRUE(g.running());
+
+  DriveGoalParams slow = P;
+  slow.stallMs = 0xFFFFFFFFu;
+  g.start(DriveGoal::Straight, 1, 100, 150, 0, 0, 0, 0x90000000u);  // 超过 2^31 的超时也按字面理解
+  g.step(1, 1, 0x80000010u, slow);
+  TEST_ASSERT_TRUE(g.running());
+  g.step(2, 2, 0x90000001u, slow);
+  TEST_ASSERT_EQUAL(DriveGoal::Timeout, g.state());
 }
 
 void test_goal_cancel_only_running() {

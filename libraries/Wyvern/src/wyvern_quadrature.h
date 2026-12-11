@@ -24,7 +24,7 @@ class QuadratureDecoder {
     static const int8_t kTable[16] = {0, -1, 1, 0, 1, 0, 0, -1, -1, 0, 0, 1, 0, 1, -1, 0};
     uint8_t now = static_cast<uint8_t>((a ? 2u : 0u) | (b ? 1u : 0u));
     uint8_t idx = static_cast<uint8_t>((state_ << 2) | now);
-    if (now != state_ && ((state_ ^ now) == 3u)) errors_++;
+    if ((state_ ^ now) == 3u && errors_ < 0xFFFFu) errors_++;  // 计满后停在最大值，不回绕
     state_ = now;
     return kTable[idx];
   }

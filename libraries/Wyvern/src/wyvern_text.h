@@ -60,7 +60,48 @@ class LineReader {
   bool lastOverflow_ = false;
 };
 
+namespace detail {
+
+inline bool isDecimalDigit(char c) { return c >= '0' && c <= '9'; }
+
+// s 是否以十进制整数开头：可选正负号后紧跟数字。strtol 会自己跳过各种空白（含 \v、\f），
+// 解析前先用它把关，空白在哪里算填充由调用方决定
+inline bool startsWithInteger(const char* s) {
+  if (*s == '+' || *s == '-') s++;
+  return isDecimalDigit(*s);
+}
+
+// 整串是不是一个十进制数：[+-]数字，allowFraction 时还可以有小数和指数（1.5、.5、2.、1e-3）。
+// 不接受空白、十六进制、inf、nan：各平台 strtod 对这些的支持不一致，先按文法检查，结果才一致
+inline bool isDecimalNumber(const char* s, bool allowFraction) {
+  if (*s == '+' || *s == '-') s++;
+  bool digits = false;
+  while (isDecimalDigit(*s)) {
+    s++;
+    digits = true;
+  }
+  if (allowFraction) {
+    if (*s == '.') {
+      s++;
+      while (isDecimalDigit(*s)) {
+        s++;
+        digits = true;
+      }
+    }
+    if (digits && (*s == 'e' || *s == 'E')) {
+      s++;
+      if (*s == '+' || *s == '-') s++;
+      if (!isDecimalDigit(*s)) return false;
+      while (isDecimalDigit(*s)) s++;
+    }
+  }
+  return digits && *s == '\0';
+}
+
+}  // namespace detail
+
 // 解析 "0, 100,70,1" 这类以 sep 分隔的十进制整数，写入 out。
+// 字段前后可以有空格或制表符（sep 本身是空格或制表符时，它只当分隔符）。
 // 返回解析到的个数；格式不对（空字段、非数字、超过 maxCount 个、数值超出 int 范围）返回 -1。
 inline int parseInts(const char* s, int* out, int maxCount, char sep = ',') {
   if (s == NULL || out == NULL || maxCount <= 0) return -1;
@@ -68,6 +109,7 @@ inline int parseInts(const char* s, int* out, int maxCount, char sep = ',') {
   for (;;) {
     while ((*s == ' ' || *s == '\t') && *s != sep) s++;
     if (*s == '\0' && n == 0) return 0;
+    if (!detail::startsWithInteger(s)) return -1;
     char* end = NULL;
     errno = 0;
     long v = strtol(s, &end, 10);

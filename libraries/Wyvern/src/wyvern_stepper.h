@@ -97,6 +97,9 @@ class StepPlanner {
     } else if (remaining < 0 || static_cast<float>(remaining) <= v * v / (2.0f * accel_)) {
       float v2 = v * v - 2.0f * accel_;
       next = v2 > 0.0f ? sqrtf(v2) : 0.0f;
+      // 减到起步速度以下时：还没到目标就按起步速度走完最后几步（否则 v² 只剩一点点时，
+      // 下一步要等几十秒）；目标在身后就直接停下，等一个起步间隔再反向
+      if (next < startSpeed()) next = remaining > 0 ? startSpeed() : 0.0f;
     } else if (v > maxSpeed_) {  // 最高速度被调低了：按加速度降下来
       float v2 = v * v - 2.0f * accel_;
       next = v2 > maxSpeed_ * maxSpeed_ ? sqrtf(v2) : maxSpeed_;
@@ -115,11 +118,13 @@ class StepPlanner {
     return dir;
   }
 
-  uint32_t startIntervalUs() const {
+  // 起步速度：从静止走一步后的速度 √(2a)，不超过最高速度
+  float startSpeed() const {
     float v0 = accel_ > 0.0f ? sqrtf(2.0f * accel_) : maxSpeed_;
-    if (v0 > maxSpeed_) v0 = maxSpeed_;
-    return static_cast<uint32_t>(1000000.0f / v0);
+    return v0 < maxSpeed_ ? v0 : maxSpeed_;
   }
+
+  uint32_t startIntervalUs() const { return static_cast<uint32_t>(1000000.0f / startSpeed()); }
 
   long pos_ = 0;
   long target_ = 0;

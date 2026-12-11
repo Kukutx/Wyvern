@@ -42,13 +42,18 @@ inline int rampToward(int current, int target, int step) {
 }
 
 // 线性映射并限幅到输出区间；输入区间为空时返回 outLo。
-// 与 Arduino 的 map() 不同：结果不会超出输出区间，也不会除以 0。
+// 与 Arduino 的 map() 不同：结果不会超出输出区间，也不会除以 0，中间结果也不会溢出
+// （按 32 位 long 设计：各量的差不超过 2^32，乘积用无符号 64 位算）。
 inline long mapRange(long v, long inLo, long inHi, long outLo, long outHi) {
   if (inHi == inLo) return outLo;
-  long r = outLo + (v - inLo) * (outHi - outLo) / (inHi - inLo);
-  long lo = outLo < outHi ? outLo : outHi;
-  long hi = outLo < outHi ? outHi : outLo;
-  return clamp(r, lo, hi);
+  v = inLo < inHi ? clamp(v, inLo, inHi) : clamp(v, inHi, inLo);  // 先限幅输入，结果相同，乘积更小
+  int64_t dv = static_cast<int64_t>(v) - inLo;
+  int64_t din = static_cast<int64_t>(inHi) - inLo;
+  int64_t dout = static_cast<int64_t>(outHi) - outLo;
+  bool neg = (dv < 0) != (din < 0) ? dout >= 0 : dout < 0;
+  uint64_t mag = static_cast<uint64_t>(dv < 0 ? -dv : dv) * static_cast<uint64_t>(dout < 0 ? -dout : dout) /
+                 static_cast<uint64_t>(din < 0 ? -din : din);  // |dv| <= |din|，所以 mag <= |dout|
+  return static_cast<long>(neg ? outLo - static_cast<int64_t>(mag) : outLo + static_cast<int64_t>(mag));
 }
 
 inline float mapRangef(float v, float inLo, float inHi, float outLo, float outHi) {

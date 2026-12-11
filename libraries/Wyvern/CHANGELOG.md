@@ -16,6 +16,14 @@
 - `LineReader::line()` 增加可写版本，可直接交给 `CommandLine::dispatch` 就地拆分。
 - 示例 `KnobDimmer`、`StepperCommands`、`NtcThermometer`。
 - `API.md`：从头文件注释生成的接口文档。
+- 模糊测试 `fuzz/fuzz_text.cpp`（解析、命令行、按行读）、`fuzz/fuzz_motion.cpp`（步进规划、PID、滤波、混控、闭环、解码、按键），CI 自动发现。
+
+修复
+- `mapRange`：32 位 long 的板子上大区间（如 0..4095 → 0..1000000）中间结果溢出；现在任何 32 位输入都不会溢出。
+- `parseInts`：`strtol` 会跳过 `\v`、`\f` 等空白，分隔符是空格时连续两个空格也被接受；现在只把空格、制表符当填充，空字段一律失败。
+- `parseLongArg` / `parseFloatArg`：开头是换行等空白时会被接受；`parseFloatArg` 接受十六进制和溢出成 inf 的值。现在按文法先检查，各平台结果一致。
+- `DriveGoal`：超时判断改用无符号经过时间，超过 2^31 ms 的超时不再立刻判超时。闭环纠偏先限幅再乘，脉冲差很大时不会溢出（结果不变）。
+- `QuadratureDecoder::errors()` 计满后停在 65535，不回绕。
 
 ## 0.1.0（2026-12-11）
 

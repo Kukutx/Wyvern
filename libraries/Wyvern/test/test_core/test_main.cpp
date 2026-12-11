@@ -47,6 +47,10 @@ void test_ramp_and_map() {
   TEST_ASSERT_EQUAL(0, mapRange(-5, 0, 100, 0, 1024));
   TEST_ASSERT_EQUAL(100, mapRange(0, 0, 1023, 100, 0));  // 反向区间
   TEST_ASSERT_EQUAL(7, mapRange(3, 5, 5, 7, 9));         // 空区间不除以 0
+  // 大区间：32 位 long 上 2048 * 1000000 会溢出，这里不会
+  TEST_ASSERT_EQUAL(500122L, mapRange(2048, 0, 4095, 0, 1000000L));
+  TEST_ASSERT_EQUAL(-2147483647L, mapRange(2147483647L, -2147483647L, 2147483647L, 2147483647L, -2147483647L));
+  TEST_ASSERT_EQUAL(0L, mapRange(0, -2147483647L, 2147483647L, 2147483647L, -2147483647L));
   TEST_ASSERT_FLOAT_WITHIN(1e-4f, 0.25f, mapRangef(1.0f, 0.0f, 4.0f, 0.0f, 1.0f));
 }
 
@@ -234,6 +238,8 @@ void test_parse_ints() {
   TEST_ASSERT_EQUAL(-1, parseInts("1,2,3,4,5", v, 4));  // 太多
   TEST_ASSERT_EQUAL(-1, parseInts("99999999999999999999", v, 4));
   TEST_ASSERT_EQUAL(2, parseInts("3 4", v, 4, ' '));
+  TEST_ASSERT_EQUAL(-1, parseInts("3  4", v, 4, ' '));  // 分隔符是空格时，连续两个就是空字段
+  TEST_ASSERT_EQUAL(-1, parseInts("1,\v2", v, 4));     // 只把空格和制表符当填充
 }
 
 // ---------- battery ----------

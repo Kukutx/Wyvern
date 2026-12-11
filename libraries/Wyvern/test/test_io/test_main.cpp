@@ -319,6 +319,18 @@ void test_cli_parse_args() {
   TEST_ASSERT_FALSE(parseFloatArg("2.5", 0, 2, &f));
   TEST_ASSERT_FALSE(parseFloatArg("nan", 0, 2, &f));
   TEST_ASSERT_FALSE(parseFloatArg("1.0.0", 0, 2, &f));
+  // 各平台 strtol / strtod 宽松程度不同，这些一律不接受
+  TEST_ASSERT_FALSE(parseLongArg("\n5", -100, 100, &v));
+  TEST_ASSERT_FALSE(parseLongArg("+", -100, 100, &v));
+  TEST_ASSERT_FALSE(parseFloatArg("0x1", -100, 100, &f));
+  TEST_ASSERT_FALSE(parseFloatArg("inf", -INFINITY, INFINITY, &f));
+  TEST_ASSERT_FALSE(parseFloatArg("1e999", -INFINITY, INFINITY, &f));
+  TEST_ASSERT_FALSE(parseFloatArg("1e", 0, 2000, &f));
+  TEST_ASSERT_TRUE(parseFloatArg("1e3", 0, 2000, &f));
+  TEST_ASSERT_EQUAL_FLOAT(1000.0f, f);
+  TEST_ASSERT_TRUE(parseFloatArg(".5", 0, 1, &f));
+  TEST_ASSERT_TRUE(parseFloatArg("-2.", -3, 0, &f));
+  TEST_ASSERT_EQUAL_FLOAT(-2.0f, f);
 }
 
 // ---------- 定时任务 ----------

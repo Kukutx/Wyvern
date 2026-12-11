@@ -86,6 +86,8 @@ cd libraries/Wyvern
 pio test                 # 纯逻辑 + 硬件层（模拟 Arduino），5 种模拟平台各跑一遍
 ```
 
+模糊测试在 `fuzz/` 下（libFuzzer + ASan/UBSan，CI 自动发现）：`python tools/native_fuzz.py libraries/Wyvern --time 60`。解析器对照一份按文法逐字符写的参考实现；运动控制检查输出有限、在限幅内，步进规划无论中途怎么改指令最后都停在目标上。
+
 硬件层的测试用 `test/mock/Arduino.h` 模拟引脚、PWM 和中断，同一份 `test_hw` 分别按通用、ESP32 2.x、ESP32 3.x、STM32、ESP8266 编译运行，覆盖各平台的条件编译分支。真板交叉编译由 CI 完成：`ci/platformio.ini` 列出的每块开发板都会编译一遍全部示例。
 
 ## 版本
