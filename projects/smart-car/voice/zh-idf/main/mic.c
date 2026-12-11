@@ -3,6 +3,7 @@
 #include <stdlib.h>
 
 #include "driver/i2s_std.h"
+#include "freertos/FreeRTOS.h"
 
 static i2s_chan_handle_t s_rx;
 static int32_t* s_raw;
