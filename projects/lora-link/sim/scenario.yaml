@@ -1,0 +1,21 @@
+# 仿真里没有 LoRa 模块：节点发出的包回送给本机的网关逻辑，签名、防重放、占空比照常检查。
+# 可用步骤：wait-serial、write-serial、delay、expect-pin、set-control，见 docs/velxio.md。
+name: lora-link 签名、防重放和占空比
+version: 1
+steps:
+  - wait-serial: "READY"
+  # 开机先发一包，网关逻辑验签通过，打印 JSON
+  - wait-serial: "[tx] #0"
+  - wait-serial: "{\"node\":1,\"seq\":0"
+  # 原样重发：占空比还没到，先被拦住
+  - write-serial: "replay\n"
+  - wait-serial: "占空比限制"
+  # 等到可以发：仿真里每包算 200 ms，1% 占空比要等 20 秒；周期 5 秒到了也要等
+  - wait-serial: "[tx] #1"
+  - wait-serial: "{\"node\":1,\"seq\":1"
+  # 序号不变的重发被网关拒收
+  - delay: 20500
+  - write-serial: "replay\n"
+  - wait-serial: "是重复的包"
+  - write-serial: "status\n"
+  - wait-serial: "\"rx_rejected\":1"

@@ -1,0 +1,49 @@
+# 自动浇一轮、再手动浇一次。电位器 soil 代替湿度传感器（数值越大越湿），
+# 蓝色 LED pump 代替水泵（D7）。仿真版的参数：开泵 2 秒、渗透 5 秒，见 config.h。
+name: plant-waterer 浇水
+version: 1
+steps:
+  - wait-serial: "READY"
+  - delay: 1s
+  - expect-pin:                # 土是湿的，不浇
+      part-id: uno
+      pin: "7"
+      expected: 0
+  - set-control:               # 土变干（约 29%，低于开始阈值 35%）
+      part-id: soil
+      control: value
+      value: 300
+  - wait-serial: "[pump]"      # 开泵日志在引脚动作之后打印
+  - expect-pin:
+      part-id: uno
+      pin: "7"
+      expected: 1
+  - set-control:               # 水渗下去了（约 78%）
+      part-id: soil
+      control: value
+      value: 800
+  - wait-serial: "[cycle]"     # 渗透结束，湿度达标，这一轮结束
+  - expect-pin:
+      part-id: uno
+      pin: "7"
+      expected: 0
+  - set-control:               # 短按按键：手动浇一次
+      part-id: btn
+      control: pressed
+      value: 1
+  - delay: 100ms
+  - set-control:
+      part-id: btn
+      control: pressed
+      value: 0
+  - wait-serial: "[pump]"
+  - expect-pin:
+      part-id: uno
+      pin: "7"
+      expected: 1
+  - write-serial: "stop\n"     # 串口命令停止
+  - wait-serial: "[cycle]"
+  - expect-pin:
+      part-id: uno
+      pin: "7"
+      expected: 0

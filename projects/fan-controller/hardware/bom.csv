@@ -1,0 +1,13 @@
+ref,name,qty,spec,optional,note,link
+U1,STM32F411CE Black Pill,1,STM32F411CEU6（Cortex-M4），WeAct 版,no,主控。25 kHz PWM 由硬件定时器产生,
+FAN1,4 针 PWM 风扇,1,12V，Intel 4 针规范（GND、12V、测速、PWM），80–140mm 机箱风扇都行,no,3 针风扇没有 PWM 线，调不了速,
+PS1,12V 电源适配器,1,12V 1A 起，按风扇电流留余量,no,只给风扇供电,
+J1,DC 电源座,1,5.5×2.1mm，配适配器,yes,也可以直接剪线连接,
+J2,4 针风扇插座,1,2.54mm 间距 4 针风扇座（主板同款）,yes,不想剪风扇线时用,
+RT1,NTC 热敏电阻,1,10kΩ，B 值 3950，带引线或金属探头,no,贴在要测温的地方；B 值不同时改 config.h,
+R1,电阻,1,10kΩ 1%,no,NTC 分压（上），精度直接影响温度读数,
+C1,电容,1,100nF 陶瓷,no,并在 NTC 分压点和 GND 之间，滤掉 PWM 带来的干扰,
+R2,电阻,1,10kΩ,no,测速线上拉到 3.3V,
+U2,降压模块,1,12V 转 5V，MP1584 或 LM2596 模块,yes,不接电脑独立运行时给开发板供电,
+ST1,ST-Link V2,1,SWD 下载器,yes,没有时用 USB DFU 烧录，见 README,
+,USB 数据线,1,USB-C，能传数据的线,no,烧录、串口调试和供电,

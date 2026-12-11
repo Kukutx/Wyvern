@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "author": "Wyvern",
+  "editor": "velxio",
+  "parts": [
+    { "type": "board-velxio-esp32", "id": "esp", "top": 0, "left": 0, "attrs": {} },
+    { "type": "wokwi-dht22", "id": "dht", "top": -20, "left": 260, "attrs": { "temperature": "24", "humidity": "40" } }
+  ],
+  "connections": [
+    [ "dht:VCC", "esp:3V3", "red", [] ],
+    [ "dht:GND", "esp:GND", "black", [] ],
+    [ "dht:SDA", "esp:4", "green", [] ]
+  ]
+}

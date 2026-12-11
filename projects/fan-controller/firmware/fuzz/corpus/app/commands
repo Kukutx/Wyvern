@@ -1,0 +1,11 @@
+help
+status
+curve 25:20 35:40 45:70 55:100
+CURVE -5:0 120:100
+fan 50
+fan auto
+minduty 25
+watch on
+save
+curve 30:50 30:60
+fan 101

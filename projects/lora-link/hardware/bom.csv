@@ -1,0 +1,7 @@
+ref,name,qty,spec,optional,note,link
+U1,ESP32 DevKit V1,2,ESP32-WROOM-32,no,一块当节点，一块当网关,
+U2,LoRa 模块,2,SX1276 的 RFM95W（868 MHz 版），或 SX1262 模块,no,买对频段：欧洲 868 MHz，美国 915 MHz；换 SX1262 时用 esp32-sx1262 环境,
+ANT1,天线,2,868 MHz，带 SMA 或 IPEX 接口，或 8.2 cm 单芯导线,no,模块不接天线时不要发射，容易损坏功放,
+U3,BME280 模块,1,I2C，3.3V,yes,节点测温湿度和气压；不接也能跑，只发运行时间,
+,杜邦线或洞洞板,1,,no,模块和开发板之间 SPI 接线要短,
+,USB 数据线,2,能传数据的线,no,烧录、串口和供电,

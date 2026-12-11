@@ -1,0 +1,8 @@
+# 启动冒烟测试：固件打印 READY 即通过。
+# 可用步骤：wait-serial、write-serial、delay、expect-pin、set-control，见 docs/velxio.md。
+name: {{name}} 启动
+version: 1
+steps:
+  - wait-serial: "READY"
+  - write-serial: "status\n"
+  - wait-serial: "\"fw\":"

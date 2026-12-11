@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "author": "Wyvern",
+  "editor": "velxio",
+  "parts": [
+    { "type": "wokwi-arduino-uno", "id": "uno", "top": 0, "left": 0, "attrs": {} },
+    { "type": "wokwi-potentiometer", "id": "soil", "top": 250, "left": 40, "attrs": { "value": "700" } },
+    { "type": "wokwi-pushbutton", "id": "btn", "top": 250, "left": 180, "attrs": { "color": "blue" } },
+    { "type": "wokwi-resistor", "id": "r1", "top": -80, "left": 300, "attrs": { "value": "220" } },
+    { "type": "wokwi-led", "id": "pump", "top": -140, "left": 380, "attrs": { "color": "blue" } },
+    { "type": "wokwi-lcd1602-i2c", "id": "lcd", "top": -160, "left": -40, "attrs": {} }
+  ],
+  "connections": [
+    [ "soil:VCC", "uno:5V", "red", [] ],
+    [ "soil:GND", "uno:GND.1", "black", [] ],
+    [ "soil:SIG", "uno:A0", "green", [] ],
+    [ "btn:1.l", "uno:2", "orange", [] ],
+    [ "btn:2.l", "uno:GND.1", "black", [] ],
+    [ "uno:7", "r1:1", "blue", [] ],
+    [ "r1:2", "pump:A", "blue", [] ],
+    [ "pump:C", "uno:GND.1", "black", [] ],
+    [ "lcd:VCC", "uno:5V", "red", [] ],
+    [ "lcd:GND", "uno:GND.1", "black", [] ],
+    [ "lcd:SDA", "uno:A4", "purple", [] ],
+    [ "lcd:SCL", "uno:A5", "purple", [] ]
+  ]
+}

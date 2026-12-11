@@ -1,0 +1,13 @@
+# 改变模拟 DHT22 的温度，确认固件读到新值并从串口报出来。
+# 第一次采样在 READY 之后 2 秒，之后每 5 秒一次（config.h 的 SAMPLE_PERIOD_MS）。
+name: env-node 读数
+version: 1
+steps:
+  - wait-serial: "READY"
+  - set-control:
+      part-id: dht
+      control: temperature
+      value: 31.5
+  - delay: 6s
+  - write-serial: "status\n"
+  - wait-serial: "\"t\":31.5"

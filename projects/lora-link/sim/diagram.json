@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "author": "Wyvern",
+  "editor": "velxio",
+  "parts": [
+    { "type": "board-velxio-esp32", "id": "esp", "top": 0, "left": 0, "attrs": {} }
+  ],
+  "connections": []
+}

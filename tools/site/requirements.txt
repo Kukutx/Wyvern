@@ -1,0 +1,5 @@
+# 文档站构建依赖（固定版本，升级时改这里，CI 会验证）
+# 2026-12 查：Material for MkDocs 的维护（关键修复和安全更新）到 2027-05-05 为止，
+# 同一团队的后继项目是 Zensical，能直接读现有的 mkdocs.yml。到期前换过去。
+mkdocs==1.6.1
+mkdocs-material==9.8.2
