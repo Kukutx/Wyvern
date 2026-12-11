@@ -55,7 +55,7 @@ DHT22 的接法、摆放位置的建议见 [docs/wiring.md](docs/wiring.md)。�
 2. 复制 `EnvNode/secrets.example.h` 为 `EnvNode/secrets.h`，填写 Wi-Fi 名和密码。要接 MQTT 或开无线升级，也在这里填。这个文件不会进仓库。
 3. 用 DHT22 的话，把 `EnvNode/config.h` 里的 `SENSOR_KIND` 改成 `SENSOR_KIND_DHT22`。
 4. 运行 `pio run -t upload` 上传。一直卡在 `Connecting...` 时按住板子上的 BOOT 键。
-5. `pio device monitor` 打开串口，看到 `READY` 即启动成功。连上 Wi-Fi 后会打印 IP，例如 `[net] connected to "MyWiFi", ip 192.168.1.50`。
+5. `pio device monitor` 打开串口，看到 `READY` 即启动成功。连上 Wi-Fi 后会打印 IP，例如 `[net] 已连接 "MyWiFi"，IP 192.168.1.50，信号 -61 dBm`。
 
 也可以用 Arduino IDE 打开 `firmware/EnvNode/EnvNode.ino`：开发板选 ESP32 Dev Module，在库管理器里装 Adafruit BME280 Library、DHT sensor library、PubSubClient（会提示一并安装 Adafruit Unified Sensor 和 Adafruit BusIO，都装上）。
 
@@ -133,7 +133,7 @@ python tools/wyvern.py sim-pack env-node    # 在仓库根目录运行，打包�
 
 ## 常见问题
 
-- **串口提示 `bme280 not found`**：先查 SDA/SCL 是否接反；再确认模块是 BME280 而不是 BMP280（BMP280 没有湿度，芯片 ID 不同，库会拒绝）。两种模块外观几乎一样，BME280 的芯片是方形，BMP280 是长方形。
+- **串口提示 `找不到 bme280`**：先查 SDA/SCL 是否接反；再确认模块是 BME280 而不是 BMP280（BMP280 没有湿度，芯片 ID 不同，库会拒绝）。两种模块外观几乎一样，BME280 的芯片是方形，BMP280 是长方形。
 - **温度比实际高**：传感器离 ESP32 太近，或者装在不通风的盒子里。见 [docs/wiring.md](docs/wiring.md#摆放)。
 - **一直连不上 Wi-Fi**：ESP32 只支持 2.4GHz；Wi-Fi 名和密码区分大小写；`net` 命令可以看当前状态。
 - **热点连上了但打不开网页**：手机可能因为“这个网络没有互联网”自动切回了移动数据，在提示里选“保持连接”。

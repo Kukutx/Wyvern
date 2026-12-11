@@ -18,6 +18,7 @@ Project documentation is written in Chinese. This README and the [Chinese one](R
 | Project | Board | Description |
 | --- | --- | --- |
 | [env-node](projects/env-node/) | ESP32 + BME280 / DHT22 | Environment node: temperature, humidity and pressure, 24-hour charts in the browser, Prometheus and Home Assistant integration, fallback hotspot |
+| [plant-waterer](projects/plant-waterer/) | Arduino Uno + soil moisture sensor | Plant waterer: waters in short pulses when the soil gets dry, with tank, sensor-fault and daily-limit protection, an LCD, and a free Velxio simulation |
 <!-- projects:end -->
 
 ## Getting started
@@ -37,7 +38,7 @@ Project documentation is written in Chinese. This README and the [Chinese one](R
    python tools/wyvern.py new my-sensor --board esp32 --title "Temperature logger"
    ```
 
-   The generated project already builds, uploads, has unit tests and a CI workflow. Search for `TODO(new-project)` and fill in your own content.
+   The generated project already builds, uploads, has unit tests and a CI workflow. Search for `TODO(new-project)` and fill in your own content, including the project row in the English and Italian README tables.
 
 4. Build, upload and open the serial monitor:
 

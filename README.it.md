@@ -18,6 +18,7 @@ La documentazione dei singoli progetti è in cinese. Questo README e la [version
 | Progetto | Scheda | Descrizione |
 | --- | --- | --- |
 | [env-node](projects/env-node/) | ESP32 + BME280 / DHT22 | Nodo ambientale: temperatura, umidità e pressione, grafici delle ultime 24 ore nel browser, integrazione con Prometheus e Home Assistant, hotspot di riserva |
+| [plant-waterer](projects/plant-waterer/) | Arduino Uno + sensore di umidità del terreno | Irrigatore automatico: annaffia a piccole dosi quando il terreno è secco, con protezione per serbatoio vuoto, guasto del sensore e limite giornaliero, display LCD e simulazione gratuita su Velxio |
 <!-- projects:end -->
 
 ## Per iniziare
@@ -37,7 +38,7 @@ La documentazione dei singoli progetti è in cinese. Questo README e la [version
    python tools/wyvern.py new my-sensor --board esp32 --title "Registratore di temperatura"
    ```
 
-   Il progetto generato compila, si carica sulla scheda e ha già test unitari e workflow di CI. Cerca `TODO(new-project)` e sostituisci i segnaposto con i tuoi contenuti.
+   Il progetto generato compila, si carica sulla scheda e ha già test unitari e workflow di CI. Cerca `TODO(new-project)` e sostituisci i segnaposto con i tuoi contenuti, compresa la riga del progetto nelle tabelle dei README in inglese e in italiano.
 
 4. Compila, carica e apri il monitor seriale:
 

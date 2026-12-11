@@ -70,7 +70,7 @@ inline void announce() {
     }
     char payload[800];
     if (!compose(payload, sizeof(payload), [&](env::TextOut<env::BufferSink>& o) { env::writeHaConfig(o, dev, x); })) {
-      Serial.printf("[mqtt] discovery payload for %s too long\n", x.key);
+      Serial.printf("[mqtt] %s 的自动发现配置太长，跳过\n", x.key);
       continue;
     }
     l.client.publish(topic, payload, true);
@@ -103,7 +103,7 @@ inline void begin() {
   l.client.setBufferSize(1024);  // 默认 256 字节放不下自动发现配置
   l.client.setKeepAlive(30);
   l.client.setSocketTimeout(5);
-  Serial.printf("[mqtt] broker %s:%d, state topic %s\n", MQTT_HOST, MQTT_PORT, l.stateTopic);
+  Serial.printf("[mqtt] 服务器 %s:%d，状态主题 %s\n", MQTT_HOST, MQTT_PORT, l.stateTopic);
 }
 
 inline void loop() {
@@ -117,17 +117,17 @@ inline void loop() {
     return;
   }
   if (!l.client.connected()) {
-    if (s.mqtt) Serial.println("[mqtt] disconnected");
+    if (s.mqtt) Serial.println("[mqtt] 连接断开");
     s.mqtt = false;
     if (!l.retry.due(now)) return;
     if (connect()) {
       s.mqtt = true;
       l.retry.reset();
       l.lastPublishMs = now;
-      Serial.println("[mqtt] connected");
+      Serial.println("[mqtt] 已连接");
     } else {
       l.retry.fail(now);
-      Serial.printf("[mqtt] connect failed (state %d), retry in %lus\n", l.client.state(),
+      Serial.printf("[mqtt] 连接失败（状态 %d），%lu 秒后重试\n", l.client.state(),
                     static_cast<unsigned long>(l.retry.waitMs() / 1000UL));
     }
     return;

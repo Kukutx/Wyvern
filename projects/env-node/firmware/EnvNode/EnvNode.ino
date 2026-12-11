@@ -29,7 +29,7 @@ void ensureSensor(uint32_t now) {
   if (sensorReady || !env::reached(now, nextInitMs)) return;
   nextInitMs = now + SENSOR_REINIT_MS;
   sensorReady = sensors::begin();
-  Serial.printf(sensorReady ? "[sensor] %s ready\n" : "[sensor] %s not found, check wiring\n",
+  Serial.printf(sensorReady ? "[sensor] %s 就绪\n" : "[sensor] 找不到 %s，检查接线\n",
                 sensors::name());
 }
 
@@ -56,30 +56,30 @@ void takeSample(uint32_t now) {
   }
 
   if (node::sensorOk() != wasOk) {
-    Serial.println(node::sensorOk() ? "[sensor] readings OK" : "[sensor] readings failing");
+    Serial.println(node::sensorOk() ? "[sensor] 读数恢复正常" : "[sensor] 连续读取失败");
   }
 }
 
 void printHelp() {
-  Serial.println("commands:");
-  Serial.println("  status       current readings (JSON)");
-  Serial.println("  history [n]  last n history points as CSV (default 10)");
-  Serial.println("  net          Wi-Fi, hotspot and MQTT state");
-  Serial.println("  reboot       restart the board");
+  Serial.println("命令：");
+  Serial.println("  status       当前读数（JSON）");
+  Serial.println("  history [n]  最近 n 个历史点（CSV，默认 10）");
+  Serial.println("  net          Wi-Fi、热点和 MQTT 状态");
+  Serial.println("  reboot       重启");
 }
 
 void printNet() {
   const env::Snapshot snap = node::snapshot();
-  Serial.printf("node %s, ip %s\n", snap.nodeId, snap.ip);
+  Serial.printf("节点 %s，地址 %s\n", snap.nodeId, snap.ip);
   if (net::haveSta()) {
-    Serial.printf("wifi \"%s\": %s", net::ssid(), snap.wifi ? "connected" : "not connected");
-    if (snap.wifi) Serial.printf(", rssi %ld dBm", static_cast<long>(snap.rssi));
+    Serial.printf("Wi-Fi \"%s\"：%s", net::ssid(), snap.wifi ? "已连接" : "未连接");
+    if (snap.wifi) Serial.printf("，信号 %ld dBm", static_cast<long>(snap.rssi));
     Serial.println();
   } else {
-    Serial.println("wifi: not configured");
+    Serial.println("Wi-Fi：未配置（见 secrets.example.h）");
   }
-  Serial.printf("hotspot: %s\n", net::apActive() ? AP_SSID : "off");
-  Serial.printf("mqtt: %s\n", mqtt::enabled() ? (snap.mqtt ? "connected" : "not connected") : "disabled");
+  Serial.printf("热点：%s\n", net::apActive() ? AP_SSID : "关闭");
+  Serial.printf("MQTT：%s\n", mqtt::enabled() ? (snap.mqtt ? "已连接" : "未连接") : "未启用");
 }
 
 void handleLine(const char* line) {
@@ -107,13 +107,13 @@ void handleLine(const char* line) {
       printNet();
       return;
     case env::Cmd::Reboot:
-      Serial.println("rebooting");
+      Serial.println("正在重启");
       Serial.flush();
       ESP.restart();
       return;
     case env::Cmd::Unknown:
     default:
-      Serial.println("unknown command, type help");
+      Serial.println("未知命令，输入 help 查看");
       return;
   }
 }
@@ -128,8 +128,8 @@ void setup() {
   for (int i = 0; i < 6; ++i) mac[i] = static_cast<uint8_t>(efuse >> (8 * i));
   env::makeNodeId(node::state().id, sizeof(node::state().id), NODE_NAME, mac);
 
-  Serial.printf("\n%s %s, node %s, sensor %s%s\n", PROJECT_NAME, FW_VERSION, node::state().id,
-                sensors::name(), WYVERN_SIM ? " (simulation)" : "");
+  Serial.printf("\n%s %s，节点 %s，传感器 %s%s\n", PROJECT_NAME, FW_VERSION, node::state().id,
+                sensors::name(), WYVERN_SIM ? "（仿真）" : "");
   ensureSensor(millis());
   net::begin();
   web::begin();
@@ -153,7 +153,7 @@ void loop() {
   while (Serial.available() > 0) {
     if (serialLine.feed(static_cast<char>(Serial.read()))) {
       if (serialLine.overflowed()) {
-        Serial.println("line too long");
+        Serial.println("这一行太长，已丢弃");
       } else {
         handleLine(serialLine.line());
       }

@@ -300,7 +300,9 @@ def cmd_new(args, root: Path = ROOT) -> int:
 
     if not args.no_readme:
         for readme in root_readmes(root):
-            if add_project_row(readme, name, preset["label"], title):
+            # 中文 README 直接用标题；其他语言的表先放占位，提醒补上译文
+            summary = title if readme.name == "README.md" else f"{TEMPLATE_TODO}: {title}"
+            if add_project_row(readme, name, preset["label"], summary):
                 written.append(readme)
 
     out = sys.stdout
@@ -309,7 +311,7 @@ def cmd_new(args, root: Path = ROOT) -> int:
         print(f"  {p.relative_to(root).as_posix()}", file=out)
     print(
         "\n下一步：\n"
-        f"  1. 搜索 {TEMPLATE_TODO}，把模板里的占位内容换成你的项目内容\n"
+        f"  1. 搜索 {TEMPLATE_TODO}，把模板里的占位内容换成你的项目内容（包括根目录英文、意大利语 README 项目表里的说明）\n"
         f"  2. 在 projects/{name}/hardware/bom.csv 里写物料，然后运行 python tools/wyvern.py check --fix\n"
         f"  3. cd projects/{name}/firmware && pio run   # 编译\n"
         "  4. 提交前运行 python tools/wyvern.py check",
@@ -834,6 +836,8 @@ def check_root_readme(root: Path, projects: list[Path], report: Report) -> None:
             report.error(readme.name, f"项目表里没有 projects/{missing}/")
         for extra in sorted(listed - actual):
             report.error(readme.name, f"项目表里的 projects/{extra}/ 不存在")
+        if TEMPLATE_TODO in table:
+            report.warn(readme.name, f"项目表里还有 {TEMPLATE_TODO} 占位，补上这个语言的说明")
 
 
 def check_shared_libraries(root: Path, report: Report) -> None:

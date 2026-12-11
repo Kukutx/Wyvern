@@ -43,7 +43,7 @@ inline void startAp() {
   WiFi.mode(haveSta() ? WIFI_AP_STA : WIFI_AP);
   WiFi.softAP(AP_SSID, AP_PASSWORD);
   l.ap = true;
-  Serial.printf("[net] hotspot \"%s\" on, open http://%s/\n", AP_SSID,
+  Serial.printf("[net] 热点 \"%s\" 已打开，连上后访问 http://%s/\n", AP_SSID,
                 WiFi.softAPIP().toString().c_str());
 }
 
@@ -53,7 +53,7 @@ inline void stopAp() {
   WiFi.softAPdisconnect(true);
   WiFi.mode(WIFI_STA);
   l.ap = false;
-  Serial.println("[net] hotspot off");
+  Serial.println("[net] 热点已关闭");
 }
 
 inline void startServices() {
@@ -62,17 +62,17 @@ inline void startServices() {
   if (!l.mdns && MDNS.begin(host)) {
     MDNS.addService("http", "tcp", HTTP_PORT);
     l.mdns = true;
-    Serial.printf("[net] mDNS http://%s.local/\n", host);
+    Serial.printf("[net] 局域网地址 http://%s.local/\n", host);
   }
 #if !WYVERN_SIM
   if (!l.ota && OTA_PASSWORD[0] != '\0') {
     ArduinoOTA.setHostname(host);
     ArduinoOTA.setPassword(OTA_PASSWORD);
-    ArduinoOTA.onStart([]() { Serial.println("[ota] update started"); });
-    ArduinoOTA.onError([](ota_error_t e) { Serial.printf("[ota] error %u\n", static_cast<unsigned>(e)); });
+    ArduinoOTA.onStart([]() { Serial.println("[ota] 开始无线升级"); });
+    ArduinoOTA.onError([](ota_error_t e) { Serial.printf("[ota] 升级失败，错误 %u\n", static_cast<unsigned>(e)); });
     ArduinoOTA.begin();
     l.ota = true;
-    Serial.println("[ota] ready");
+    Serial.println("[ota] 无线升级已开启");
   }
 #endif
 }
@@ -84,7 +84,7 @@ inline void begin() {
   WiFi.setAutoReconnect(false);          // 重连节奏由下面的退避控制
   link().downSinceMs = millis();
   if (!haveSta()) {
-    Serial.println("[net] no Wi-Fi configured (see secrets.example.h)");
+    Serial.println("[net] 没有配置 Wi-Fi（见 secrets.example.h）");
     if (!WYVERN_SIM) startAp();
   }
 }
@@ -97,20 +97,20 @@ inline void loop() {
   if (up && !l.connected) {
     l.connected = true;
     l.retry.reset();
-    Serial.printf("[net] connected to \"%s\", ip %s, rssi %d dBm\n", ssid(),
+    Serial.printf("[net] 已连接 \"%s\"，IP %s，信号 %d dBm\n", ssid(),
                   WiFi.localIP().toString().c_str(), WiFi.RSSI());
     stopAp();
   } else if (!up && l.connected) {
     l.connected = false;
     l.downSinceMs = now;
-    Serial.println("[net] connection lost");
+    Serial.println("[net] 连接断开");
   }
 
   if (!up && haveSta() && l.retry.due(now)) {
     WiFi.disconnect();
     WiFi.begin(ssid(), pass());
     l.retry.fail(now);  // 连上后在上面复位
-    Serial.printf("[net] connecting to \"%s\" (next try in %lus if it fails)\n", ssid(),
+    Serial.printf("[net] 正在连接 \"%s\"（失败的话 %lu 秒后重试）\n", ssid(),
                   static_cast<unsigned long>(l.retry.waitMs() / 1000UL));
   }
 

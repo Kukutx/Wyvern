@@ -16,6 +16,7 @@ Wyvern 是一个硬件与嵌入式开发的项目仓库。Arduino、ESP32、STM3
 | 项目 | 平台 | 说明 |
 | --- | --- | --- |
 | [env-node](projects/env-node/) | ESP32 + BME280 / DHT22 | 环境数据节点：温湿度和气压、24 小时曲线网页、Prometheus 与 Home Assistant 接入，没有路由器时自动开热点 |
+| [plant-waterer](projects/plant-waterer/) | Arduino Uno + 土壤湿度传感器 | 自动浇花：土干了分次少量浇水，带缺水、传感器故障和每日用量保护，LCD 显示，可在 Velxio 免费仿真 |
 <!-- projects:end -->
 
 ## 五分钟上手
@@ -35,7 +36,7 @@ Wyvern 是一个硬件与嵌入式开发的项目仓库。Arduino、ESP32、STM3
    python tools/wyvern.py new my-sensor --board esp32 --title "温湿度记录仪"
    ```
 
-   生成的项目已经能编译、能上传、有单元测试和 CI，打开后搜索 `TODO(new-project)` 填写自己的内容。
+   生成的项目已经能编译、能上传、有单元测试和 CI，打开后搜索 `TODO(new-project)` 填写自己的内容，包括根目录英文、意大利语 README 项目表里那一行的说明。
 
 4. 编译、上传、看串口：
 
