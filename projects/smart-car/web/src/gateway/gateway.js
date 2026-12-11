@@ -50,11 +50,11 @@ function setAuth(on) {
 }
 
 // ---------- 对话记录（刷新页面不丢，点“新对话”清空） ----------
-let history = [];
-try { history = JSON.parse(sessionStorage.getItem(LOG_KEY)) || []; } catch (e) { history = []; }
+let chatLog = [];
+try { chatLog = JSON.parse(sessionStorage.getItem(LOG_KEY)) || []; } catch (e) { chatLog = []; }
 const saveHistory = () => {
-  history = history.slice(-LOG_MAX);
-  try { sessionStorage.setItem(LOG_KEY, JSON.stringify(history)); } catch (e) { /* 存不下就算了 */ }
+  chatLog = chatLog.slice(-LOG_MAX);
+  try { sessionStorage.setItem(LOG_KEY, JSON.stringify(chatLog)); } catch (e) { /* 存不下就算了 */ }
 };
 
 function el(tag, cls, text) {
@@ -74,14 +74,14 @@ function addEntry(entry, save) {
     log.appendChild(el('div', 'msg ai', entry.text || t('noReply')));
   } else if (entry.kind === 'err') log.appendChild(el('div', 'msg err', entry.text));
   else if (entry.kind === 'note') log.appendChild(renderSteps([{ note: entry.text }]));
-  if (save) { history.push(entry); saveHistory(); }
+  if (save) { chatLog.push(entry); saveHistory(); }
   scrollDown();
 }
 
 function renderHistory() {
   $$('.log > :not(#empty)').forEach(n => n.remove());
-  $('#empty').hidden = history.length > 0;
-  history.forEach(e => addEntry(e, false));
+  $('#empty').hidden = chatLog.length > 0;
+  chatLog.forEach(e => addEntry(e, false));
 }
 
 // ---------- 步骤文案（后端给结构化步骤，这里按界面语言翻译） ----------
@@ -209,7 +209,7 @@ addEventListener('keydown', e => {
 
 $('#reset').addEventListener('click', () => {
   api('api/reset', {}).then(() => {
-    history = [];
+    chatLog = [];
     saveHistory();
     renderHistory();
     trail = [];

@@ -1,0 +1,110 @@
+"""AI 网关页的浏览器测试：CSP 下无报错、实时步骤、急停、口令、三语、对话记录。
+
+页面的 CSP 禁止 eval，所以这里只用选择器等待，不用 wait_for_function。
+"""
+
+from __future__ import annotations
+
+import threading
+
+
+class SlowProvider:
+    """两步动作之间停一下，好让页面在“执行中”时看到实时步骤。"""
+
+    model = "fake-model"
+
+    def __init__(self, toolbox):
+        self.toolbox = toolbox
+        self.gate = threading.Event()
+        self.texts = []
+        self.resets = 0
+
+    def chat(self, text):
+        self.texts.append(text)
+        self.toolbox.new_turn()
+        self.toolbox.call("move", {"distance_cm": 30})
+        self.gate.wait(5)
+        self.toolbox.call("turn", {"degrees": -90})
+        return "完成"
+
+    def reset(self):
+        self.resets += 1
+
+
+def test_loads_without_csp_errors(gateway, probe):
+    _, url = gateway(SlowProvider)
+    p = probe(viewport={"width": 1280, "height": 800})
+    p.page.goto(url)
+    p.page.wait_for_selector("#link[data-state=ok]")
+    p.page.wait_for_selector("#mapCard:not([hidden])")
+    assert "fake-model" in p.page.text_content("#model")
+    assert p.errors == [], p.errors
+
+
+def test_live_steps_then_reply_and_history(gateway, probe):
+    rt, url = gateway(SlowProvider)
+    p = probe(viewport={"width": 1280, "height": 800})
+    p.page.goto(url)
+    p.page.wait_for_selector("#link[data-state=ok]")
+    p.page.click("#chips .chip >> nth=0")
+    p.page.wait_for_selector(".typing")
+    p.page.wait_for_selector(".log .steps li:text-is('直行 30 cm')")
+    assert p.page.is_disabled("#send")
+    rt.provider.gate.set()
+    p.page.wait_for_selector(".msg.ai")
+    assert p.page.text_content(".msg.ai") == "完成"
+    steps = p.page.locator(".log .steps li").all_text_contents()
+    assert steps == ["直行 30 cm", "左转 90°"]
+    assert rt.provider.texts == ["前进 50 厘米"]
+    p.page.reload()
+    p.page.wait_for_selector(".msg.ai")
+    assert p.page.locator(".msg.me").count() == 1, "刷新后对话记录还在"
+    p.page.click("#reset")
+    p.page.wait_for_selector(".msg", state="detached")
+    assert rt.provider.resets == 1
+
+
+def test_enter_sends_but_not_during_ime(gateway, probe):
+    rt, url = gateway(SlowProvider)
+    rt.provider.gate.set()
+    p = probe(viewport={"width": 1280, "height": 800})
+    p.page.goto(url)
+    p.page.fill("#text", "前进")
+    p.page.dispatch_event("#text", "keydown", {"key": "Enter", "isComposing": True})
+    p.page.wait_for_timeout(200)
+    assert rt.provider.texts == []
+    p.page.press("#text", "Enter")
+    p.page.wait_for_selector(".msg.ai")
+    assert rt.provider.texts == ["前进"]
+
+
+def test_escape_is_emergency_stop(gateway, probe):
+    rt, url = gateway(SlowProvider)
+    p = probe(viewport={"width": 1280, "height": 800})
+    p.page.goto(url)
+    p.page.wait_for_selector("#link[data-state=ok]")
+    p.page.keyboard.press("Escape")
+    p.page.wait_for_selector(".toast")
+    assert rt.motion.abort.is_set()
+
+
+def test_token_from_link_and_banner(gateway, probe):
+    _, url = gateway(SlowProvider, token="tok-123456789")
+    p = probe(viewport={"width": 1280, "height": 800})
+    p.page.goto(url)
+    p.page.wait_for_selector("#banner:not([hidden])")
+    assert p.page.get_attribute("#link", "data-state") == "bad"
+    q = probe(viewport={"width": 1280, "height": 800})
+    q.page.goto(url + "#token=tok-123456789")
+    q.page.wait_for_selector("#link[data-state=ok]")
+    assert "#token" not in q.page.url
+    assert q.errors == [], q.errors
+
+
+def test_italian_interface(gateway, probe):
+    _, url = gateway(SlowProvider)
+    p = probe(locale="it-IT", viewport={"width": 390, "height": 844})
+    p.page.goto(url)
+    assert p.page.get_attribute("#text", "placeholder").startswith("es. vai avanti")
+    assert p.page.text_content("#stop span") == "Stop"
+    assert p.page.get_attribute("html", "lang") == "it-IT"

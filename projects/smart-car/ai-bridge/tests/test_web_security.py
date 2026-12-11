@@ -1,0 +1,187 @@
+"""网页网关的安全与健壮性：Host/Origin/Content-Type 校验、口令、请求体上限、并发与异常处理。"""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import http.client
+import json
+import re
+import threading
+from http.server import ThreadingHTTPServer
+
+import pytest
+
+from wyvern_ai.runtime import Settings, build
+from wyvern_ai.web import host_allowed, is_loopback, make_handler
+
+
+class FakeProvider:
+    model = "fake"
+
+    def __init__(self, toolbox, gate: threading.Event | None = None, fail: bool = False):
+        self.toolbox = toolbox
+        self.gate = gate
+        self.fail = fail
+        self.resets = 0
+
+    def chat(self, text):
+        self.toolbox.new_turn()
+        self.toolbox.call("move", {"distance_cm": 10})
+        if self.gate is not None:
+            self.gate.wait(5)
+        if self.fail:
+            raise RuntimeError("模型服务不可用")
+        return f"收到：{text}"
+
+    def reset(self):
+        self.resets += 1
+
+
+@pytest.fixture
+def gateway():
+    servers = []
+
+    def start(token: str = "", **provider_kw):
+        rt = build(Settings(car="sim"), with_provider=False)
+        rt.provider = FakeProvider(rt.toolbox, **provider_kw)
+        server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(rt, token))
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        servers.append(server)
+        return rt, server.server_address[1]
+
+    yield start
+    for s in servers:
+        s.shutdown()
+
+
+def call(port, method, path, body=None, headers=None):
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+    h = {"Host": f"127.0.0.1:{port}"}
+    h.update(headers or {})
+    data = body if isinstance(body, (bytes, type(None))) else json.dumps(body).encode()
+    if data is not None and "Content-Type" not in h:
+        h["Content-Type"] = "application/json"
+    conn.request(method, path, body=data, headers=h)
+    resp = conn.getresponse()
+    raw = resp.read()
+    conn.close()
+    try:
+        payload = json.loads(raw)
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        payload = raw
+    return resp.status, dict(resp.getheaders()), payload
+
+
+def test_page_csp_matches_inline_scripts(gateway):
+    _, port = gateway()
+    status, headers, page = call(port, "GET", "/")
+    assert status == 200
+    html = page.decode("utf-8")
+    csp = headers["Content-Security-Policy"]
+    assert "frame-ancestors 'none'" in csp and "default-src 'none'" in csp
+    for tag in ("script", "style"):
+        for body in re.findall(rf"<{tag}>(.*?)</{tag}>", html, flags=re.S):
+            digest = base64.b64encode(hashlib.sha256(body.encode()).digest()).decode()
+            assert f"'sha256-{digest}'" in csp
+    assert headers["X-Content-Type-Options"] == "nosniff"
+    assert headers["Cache-Control"] == "no-store"
+
+
+def test_host_header_blocks_dns_rebinding(gateway):
+    _, port = gateway()
+    for path in ("/", "/api/status"):
+        status, _, body = call(port, "GET", path, headers={"Host": f"evil.example:{port}"})
+        assert status == 403 and body["code"] == "bad_host"
+    status, _, _ = call(port, "POST", "/api/stop", b"", headers={"Host": "evil.example"})
+    assert status == 403
+    for host in (f"localhost:{port}", f"192.168.1.20:{port}", "wyvern-car.local", f"[::1]:{port}"):
+        assert call(port, "GET", "/api/status", headers={"Host": host})[0] == 200
+
+
+def test_post_needs_json_and_same_origin(gateway):
+    _, port = gateway()
+    status, _, body = call(port, "POST", "/api/chat", b'{"text":"go"}', headers={"Content-Type": "text/plain"})
+    assert status == 415 and body["code"] == "bad_type"
+    status, _, body = call(port, "POST", "/api/chat", {"text": "go"}, headers={"Origin": "http://evil.example"})
+    assert status == 403 and body["code"] == "bad_origin"
+    status, _, body = call(port, "POST", "/api/chat", {"text": "go"}, headers={"Origin": f"http://127.0.0.1:{port}"})
+    assert status == 200 and body["reply"] == "收到：go"
+    assert call(port, "OPTIONS", "/api/chat")[0] == 405
+
+
+def test_body_and_text_limits(gateway):
+    _, port = gateway()
+    status, _, body = call(port, "POST", "/api/chat", b"x" * 10, headers={"Content-Length": "999999"})
+    assert status == 413
+    status, _, body = call(port, "POST", "/api/chat", b"{}", headers={"Content-Length": "abc"})
+    assert status == 400 and body["code"] == "bad_length"
+    status, _, body = call(port, "POST", "/api/chat", b"[1, 2]")
+    assert status == 400 and body["code"] == "bad_json"
+    status, _, body = call(port, "POST", "/api/chat", {"text": "  "})
+    assert status == 400 and body["code"] == "empty"
+    status, _, body = call(port, "POST", "/api/chat", {"text": "前" * 501})
+    assert status == 400 and body["code"] == "too_long"
+
+
+def test_token_required_except_page_and_stop(gateway):
+    _, port = gateway(token="s3cret-token-123")
+    assert call(port, "GET", "/")[0] == 200
+    status, _, body = call(port, "GET", "/api/status")
+    assert status == 401 and body["code"] == "unauthorized"
+    assert call(port, "GET", "/api/status", headers={"X-Token": "wrong"})[0] == 401
+    assert call(port, "GET", "/api/status", headers={"X-Token": "s3cret-token-123"})[0] == 200
+    assert call(port, "POST", "/api/chat", {"text": "go"})[0] == 401
+    assert call(port, "POST", "/api/stop", b"")[0] == 200   # 停车永远放行
+
+
+def test_busy_turn_reports_live_steps_and_blocks_reset(gateway):
+    gate = threading.Event()
+    rt, port = gateway(gate=gate)
+    result = {}
+    t = threading.Thread(target=lambda: result.update(r=call(port, "POST", "/api/chat", {"text": "走"})))
+    t.start()
+    for _ in range(100):
+        st = call(port, "GET", "/api/status")[2]
+        if st["busy"] and st["steps"]:
+            break
+        threading.Event().wait(0.02)
+    assert st["busy"] and st["steps"][0]["name"] == "move"
+    assert call(port, "POST", "/api/chat", {"text": "再走"})[2]["code"] == "busy"
+    status, _, body = call(port, "POST", "/api/reset", {})
+    assert status == 409 and body["code"] == "busy"
+    assert rt.provider.resets == 0
+    gate.set()
+    t.join(5)
+    status, _, body = result["r"]
+    assert status == 200 and body["steps"][0]["name"] == "move" and body["actions"]
+    assert call(port, "GET", "/api/status")[2]["busy"] is False
+    assert call(port, "POST", "/api/reset", {})[0] == 200 and rt.provider.resets == 1
+
+
+def test_model_error_stops_car(gateway):
+    rt, port = gateway(fail=True)
+    status, _, body = call(port, "POST", "/api/chat", {"text": "go"})
+    assert status == 500 and body["code"] == "model"
+    assert rt.motion.abort.is_set()
+    assert call(port, "GET", "/api/status")[2]["status"]["moving"] is False
+
+
+def test_info_status_and_camera(gateway):
+    _, port = gateway()
+    info = call(port, "GET", "/api/info")[2]
+    assert info["sim"] is True and info["obstacle_cm"] == 20
+    assert len(info["walls"]) == 4 and info["line_path"]
+    st = call(port, "GET", "/api/status")[2]
+    assert {"left", "right", "distance_cm", "blocked", "moving"} <= set(st["status"])
+    if info["camera"]:
+        status, headers, img = call(port, "GET", "/api/camera")
+        assert status == 200 and headers["Content-Type"].startswith("image/") and len(img) > 100
+
+
+def test_helpers():
+    assert is_loopback("127.0.0.1") and is_loopback("localhost") and is_loopback("::1")
+    assert not is_loopback("0.0.0.0") and not is_loopback("192.168.1.2")
+    assert host_allowed("192.168.4.1", frozenset()) and host_allowed("wyvern-car.local.", frozenset())
+    assert not host_allowed("attacker.example", frozenset())
+    assert host_allowed("my-pc", frozenset({"my-pc"}))

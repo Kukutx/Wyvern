@@ -51,7 +51,7 @@
       <div class="label" data-t="battery">电池</div>
       <div class="big"><b id="bat">--</b><small>V</small></div>
     </div>
-    <span id="remote" class="tag" data-t="remoteActive" hidden>远程指令执行中</span>
+    <span id="remote" class="tag" hidden></span>
   </section>
 
   <main id="pad" class="pad">
@@ -123,10 +123,10 @@
       <span class="switch"><input id="optFloating" type="checkbox" role="switch"><span></span></span></label>
     <label class="field" id="leftyField"><span><span data-t="lefty">左手模式</span><small data-t="leftyHint"></small></span>
       <span class="switch"><input id="optLefty" type="checkbox" role="switch"><span></span></span></label>
-    <label class="field col"><div><span data-t="steer">转向灵敏度</span><output id="steerVal"></output></div>
-      <input id="optSteer" type="range" min="30" max="100" step="5"></label>
-    <label class="field col"><div><span data-t="expo">精细控制</span><output id="expoVal"></output></div>
-      <input id="optExpo" type="range" min="0" max="100" step="5"><small data-t="expoHint"></small></label>
+    <div class="field col"><div><label for="optSteer" data-t="steer">转向灵敏度</label><output id="steerVal" for="optSteer"></output></div>
+      <input id="optSteer" type="range" min="30" max="100" step="5"></div>
+    <div class="field col"><div><label for="optExpo" data-t="expo">精细控制</label><output id="expoVal" for="optExpo"></output></div>
+      <input id="optExpo" type="range" min="0" max="100" step="5" aria-describedby="expoHint"><small id="expoHint" data-t="expoHint"></small></div>
     <label class="field" id="hapticField"><span><span data-t="haptics">触感反馈</span><small data-t="hapticsHint"></small></span>
       <span class="switch"><input id="optHaptics" type="checkbox" role="switch"><span></span></span></label>
 

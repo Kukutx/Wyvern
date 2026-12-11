@@ -149,7 +149,7 @@ function readToken(storage, key) {
   if (m) {
     const tok = decodeURIComponent(m[1]);
     try { storage.setItem(key, tok); } catch (e) { /* 不可写时只在本次页面内有效 */ }
-    history.replaceState(null, '', location.pathname + location.search);
+    window.history.replaceState(null, '', location.pathname + location.search);
     return tok;
   }
   try { return storage.getItem(key) || ''; } catch (e) { return ''; }

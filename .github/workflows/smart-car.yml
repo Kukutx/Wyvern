@@ -59,3 +59,20 @@ jobs:
         run: pytest -q
       - name: 命令行可用（模拟器）
         run: wyvern-ai status --car sim
+
+  web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: projects/smart-car
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 页面产物与源码一致
+        run: python web/build.py --check
+      - run: pip install -e "ai-bridge[dev]" playwright
+      - run: python -m playwright install --with-deps chromium
+      - name: 构建与浏览器测试（遥控页、AI 网关页）
+        run: pytest -q web/tests

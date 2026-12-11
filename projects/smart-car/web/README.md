@@ -1,0 +1,94 @@
+# 网页前端（遥控页 + AI 网关页）
+
+两个页面的源码都在这里，`build.py` 把它们各自打包成一个单文件页面：
+
+| 页面 | 源码 | 产物 | 谁来提供 |
+| --- | --- | --- | --- |
+| 手机遥控页 | `src/car/` | `firmware/SmartCar/web_page.h`（gzip 字节数组） | ESP32 固件，`http://192.168.4.1` |
+| AI 网关页 | `src/gateway/` | `ai-bridge/wyvern_ai/static/gateway.html` | `wyvern-ai web`，`http://localhost:8765` |
+
+产物要提交进仓库（Arduino IDE 和 Velxio 用户不需要 Python 也能直接编译），但不要手改：改 `src/` 后运行
+
+```bash
+python projects/smart-car/web/build.py
+```
+
+CI 会运行 `build.py --check`，产物不是由当前源码生成时失败。只用 Python 标准库，没有 npm 依赖。
+
+## 页面能做什么
+
+**遥控页**
+
+- 四种操控：摇杆（可选浮动摇杆）、双手（一手油门一手方向，可左手模式）、坦克（左右轮各一条）、按键（按住走、松手停）。竖屏和横屏各有布局。
+- 转向灵敏度、精细控制曲线（小幅推动更细腻，推到底仍是全速）、速度预设和滑块。
+- 键盘（方向键 / WASD，空格停车，+ − 调速，1 2 3 预设）和手柄（左摇杆或十字键，B 停车，LB / RB 调速）。
+- 深色 / 浅色 / 跟随系统，5 种强调色；中文、英文、意大利语，默认跟随系统语言。设置存在浏览器里。
+- 状态：前方距离（含避障阈值刻度）、左右轮输出、电池、闭环动作进度、扫描和循迹模式；别人（AI 网关、串口）在控制时会提示。
+- 触感反馈（Android）、全屏、屏幕常亮（仅 https 或 localhost 下可用）。
+
+**AI 网关页**
+
+- 对话里实时显示模型正在执行的每一步，不用等整句执行完。
+- 状态卡片、模拟器俯视地图（墙、循迹线、轨迹、超声波测距线）、摄像头画面。
+- 语音输入（Chrome / Edge，localhost 或 https），识别语言跟随界面或单独设置，可选说完自动发送。
+- Esc 急停，`/` 跳到输入框；中文输入法选词时按回车不会误发送；刷新页面对话记录不丢。
+
+## 安全相关的行为
+
+这些是有意的设计，改页面时请保持：
+
+- **页面不抢控制权**：只有本页在开车时才发指令；打开页面、切换布局、打开设置都不发停车，免得打断 AI 网关正在执行的动作。停车按钮、空格、手柄 B 键是明确的停车操作，任何时候都发。
+- **停车必须送达**：松手后通过 WebSocket 发一次停车；走 HTTP 时失败会重试，正在发送的移动指令回来后再补发一次。停车按钮另外调用 `/api/stop`，跳过斜坡立即刹车。
+- **切后台、锁屏、窗口失焦即停**（按键可能收不到松开事件）。固件那边还有 500ms 收不到心跳自动停车兜底。
+- **口令**：链接里的 `#token=` 读入后从地址栏抹掉；口令错误（401/429）时暂停所有请求，避免反复用错口令触发固件的锁定。
+- **连接**：WebSocket 断开后按 0.5s、1s、2s … 8s 退避重连，期间自动改走 HTTP；开着但 2.5 秒没收到推送视为僵死，主动重连；HTTP 请求 1.5 秒超时。经代理访问（如 Velxio 网关）或固件声明没有 WebSocket 时只用 HTTP。
+- AI 网关页有严格的 CSP（只允许页面自带脚本的哈希），所以源码里不要写内联事件属性（`onclick=`）和 `style=` 属性，样式都放 CSS。
+
+## 不用硬件调试：假固件
+
+```bash
+pip install -e projects/smart-car/ai-bridge        # 用到其中的模拟器
+python projects/smart-car/web/dev_server.py         # 打开终端里打印的地址
+```
+
+`dev_server.py` 实现了固件的全部接口和 WebSocket，小车用 AI 网关的模拟器（3m × 3m 房间）。页面每次刷新都从源码现场构建。常用参数：
+
+| 参数 | 作用 |
+| --- | --- |
+| `--host 0.0.0.0` | 手机在同一网络里访问 |
+| `--no-ws` | 只走 HTTP，相当于 Velxio 网关 |
+| `--latency 300 --loss 10` | 每个请求加 300ms 延迟、丢 10% 的包，看弱网表现 |
+| `--token xxxxxxxxxxxx` | 要求口令，相当于通过家庭网络访问 |
+| `--forbid` | 控制接口返回 403，相当于家庭网络里固件没设口令 |
+
+AI 网关也能连它：`wyvern-ai web --car http://localhost:8080`。
+
+## 测试
+
+```bash
+pip install -e "projects/smart-car/ai-bridge[dev]" playwright
+python -m playwright install chromium
+pytest -q projects/smart-car/web/tests
+```
+
+包括构建检查（产物一致、文案三语齐全且占位符一致、体积预算、gzip 能解开）和浏览器测试（连接、操控、停车只发一次、HTTP 回退、四种布局、键盘、避障拦截、设置保存、三语、口令、403、可访问名称、横屏不溢出、网关页 CSP 下无报错、实时步骤、输入法回车、急停）。本机已有 Chromium 时可以设 `WYVERN_CHROMIUM=/path/to/chrome` 跳过下载。
+
+## 目录
+
+```
+web/
+├── build.py           # 打包：合并、压缩、校验文案、生成产物
+├── dev_server.py      # 假固件 + WebSocket + 弱网模拟
+├── src/
+│   ├── shared/        # 两个页面共用
+│   │   ├── base.css       # 设计令牌（颜色、圆角、强调色）和基础组件
+│   │   ├── core.js        # 设置存储、三语、主题、提示、口令、带超时的 fetch
+│   │   ├── boot.js        # <head> 里先套主题，避免闪烁
+│   │   ├── icons.svg      # 图标，构建时只保留用到的
+│   │   └── strings.json   # 共用文案
+│   ├── car/           # 遥控页：index.html、car.css、car.js、strings.json
+│   └── gateway/       # AI 网关页：index.html、gateway.css、gateway.js、strings.json
+└── tests/
+```
+
+文案格式：`{"key": {"zh": "…", "en": "…", "it": "…"}}`。HTML 里用 `data-t="key"`（文本）、`data-t-tip`（aria-label 和 title）、`data-t-aria`、`data-t-ph`（placeholder），脚本里用 `t('key', {变量})`。少一种语言或用了未定义的 key，构建直接失败。

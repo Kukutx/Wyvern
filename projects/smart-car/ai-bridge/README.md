@@ -80,7 +80,7 @@ wyvern-ai chat --car sim --provider ollama
 | 命令 | 作用 |
 | --- | --- |
 | `wyvern-ai chat` | 命令行对话，Ctrl+C 急停，`/reset` 清空对话记忆 |
-| `wyvern-ai web` | 网页界面（`--host 0.0.0.0` 允许手机访问，但手机上只能打字） |
+| `wyvern-ai web` | 网页界面（`--host 0.0.0.0` 允许手机访问：自动生成访问口令，终端打印带口令的链接；手机上只能打字） |
 | `wyvern-ai say "前进50厘米"` | 执行一句后退出，适合脚本调用 |
 | `wyvern-ai status` | 查看前方距离、轮速 |
 | `wyvern-ai calibrate` | 标定直行速度和转向角速度 |
@@ -96,6 +96,8 @@ wyvern-ai chat --car sim --provider ollama
 | `WYVERN_AI_BASE_URL` | `--base-url` | `http://localhost:11434/v1` |
 | `WYVERN_AI_EFFORT` | `--effort` | `low` |
 | `WYVERN_CALIBRATION` | | `calibration.json` |
+| `WYVERN_WEB_TOKEN` | | 网页访问口令；`--host` 不是本机地址时不设就自动生成 |
+| `WYVERN_WEB_HOSTS` | | 额外允许的主机名（逗号分隔），用电脑名而不是 IP 访问网页时填 |
 
 ## 模型能做的动作
 
@@ -129,6 +131,7 @@ wyvern_ai/
 │   ├── claude.py          # Anthropic 官方 SDK
 │   └── openai_compat.py   # Ollama / LM Studio 等
 ├── runtime.py         # 按配置组装
-├── web.py             # 网页界面
+├── web.py             # 网页界面的接口和安全校验
+├── static/gateway.html  # 网页（由 ../web/build.py 生成，不要手改）
 └── __main__.py        # 命令行
 ```
