@@ -261,11 +261,12 @@ def test_desktop_layout_gives_map_its_own_column_on_wide_screens(gateway, probe,
     _, p = open_page(gateway, probe, viewport={"width": width, "height": 900})
     page = p.page
     page.wait_for_selector("#mapCard:not([hidden])")
-    box = {s: page.locator(s).bounding_box() for s in (".chat", "#driveCard", "#mapCard", "#map", ".side > .panel:first-child")}
+    first = ".side > .panel:first-child"
+    box = {s: page.locator(s).bounding_box() for s in (".chat", "#driveCard", "#mapCard", "#map", first)}
     if wide:
         # 三栏：对话 | 状态、摄像头、手动驾驶 | 地图，地图比窄侧栏里大得多
         assert box[".chat"]["x"] < box["#driveCard"]["x"] < box["#mapCard"]["x"]
-        assert abs(box["#mapCard"]["y"] - box[".side > .panel:first-child"]["y"]) < 2           # 地图和状态卡顶端对齐
+        assert abs(box["#mapCard"]["y"] - box[first]["y"]) < 2           # 地图和状态卡顶端对齐
         assert box["#map"]["width"] >= 420
         assert box[".chat"]["width"] >= 400
     else:
