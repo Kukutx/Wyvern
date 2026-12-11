@@ -114,7 +114,7 @@ void test_query_param() {
   TEST_ASSERT_EQUAL_STRING("", out);
   const char* nq = "/token=abc";
   TEST_ASSERT_FALSE(queryParam(nq, strlen(nq), "token", out, sizeof(out)));  // 没有 '?'
-  const char* longv = "/?token=0123456789abcdefXYZ";
+  const char* longv = "/?token=0123456789abcdefXYZ";  // gitleaks:allow 测试用的假口令
   TEST_ASSERT_FALSE(queryParam(longv, strlen(longv), "token", out, sizeof(out)));  // 放不下
   TEST_ASSERT_EQUAL_STRING("", out);
   // len 截断：不能读到 len 之后
