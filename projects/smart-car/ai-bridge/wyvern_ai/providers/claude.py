@@ -5,10 +5,12 @@
 
 from __future__ import annotations
 
+import base64
+
 import anthropic
 
-from ..prompts import SYSTEM_PROMPT
-from ..tools import TOOL_SPECS, Toolbox
+from ..prompts import build_system_prompt
+from ..tools import ToolResult, Toolbox
 
 DEFAULT_MODEL = "claude-opus-5-5"
 MAX_STEPS = 24  # 一句用户指令内最多来回几轮（每轮可含多个工具调用）
@@ -18,11 +20,24 @@ _FALLBACK_MODELS = {"claude-opus-5-5", "claude-opus-5", "claude-sonnet-5-5", "cl
 _FALLBACK_BETA = "server-side-fallback-2026-07-01"
 
 
-def claude_tools() -> list[dict]:
+def claude_tools(specs: list[dict]) -> list[dict]:
     return [
         {"name": t["name"], "description": t["description"], "input_schema": t["parameters"], "strict": True}
-        for t in TOOL_SPECS
+        for t in specs
     ]
+
+
+def tool_result_block(tool_use_id: str, result: ToolResult) -> dict:
+    """工具结果；有图片时把图片放进同一个 tool_result，模型能直接看到。"""
+    if not result.images:
+        return {"type": "tool_result", "tool_use_id": tool_use_id, "content": result.text}
+    content: list[dict] = [{"type": "text", "text": result.text}]
+    for img in result.images:
+        content.append({
+            "type": "image",
+            "source": {"type": "base64", "media_type": img.media_type, "data": base64.b64encode(img.data).decode()},
+        })
+    return {"type": "tool_result", "tool_use_id": tool_use_id, "content": content}
 
 
 class ClaudeProvider:
@@ -34,18 +49,17 @@ class ClaudeProvider:
         # 控制小车是短指令、要求低延迟，effort 默认 low；复杂任务可以调到 medium/high
         self.effort = effort
         self.client = client or anthropic.Anthropic()
-        self.tools = claude_tools()
         self.messages: list[dict] = []
 
     def reset(self) -> None:
         self.messages = []
 
-    def _create(self):
+    def _create(self, system: str, tools: list[dict]):
         kwargs: dict = {
             "model": self.model,
             "max_tokens": 16000,
-            "system": SYSTEM_PROMPT,
-            "tools": self.tools,
+            "system": system,
+            "tools": tools,
             "messages": self.messages,
         }
         if self.effort:
@@ -65,11 +79,15 @@ class ClaudeProvider:
 
     def chat(self, user_text: str) -> str:
         self.toolbox.new_turn()
+        # 工具和提示词按小车能力生成；同一辆车每次内容相同，不影响提示词缓存
+        info = self.toolbox.motion.info
+        system = build_system_prompt(info, self.toolbox.camera is not None)
+        tools = claude_tools(self.toolbox.specs)
         start = len(self.messages)
         self.messages.append({"role": "user", "content": user_text})
         for _ in range(MAX_STEPS):
             try:
-                resp = self._create()
+                resp = self._create(system, tools)
             except anthropic.AuthenticationError:
                 self._rollback(start)
                 return "Claude 认证失败：请运行 `ant auth login` 或设置 ANTHROPIC_API_KEY。"
@@ -102,10 +120,7 @@ class ClaudeProvider:
             if not tool_uses:
                 return "".join(b.text for b in resp.content if b.type == "text").strip() or "（完成）"
 
-            results = [
-                {"type": "tool_result", "tool_use_id": b.id, "content": self.toolbox.call(b.name, b.input)}
-                for b in tool_uses
-            ]
+            results = [tool_result_block(b.id, self.toolbox.call(b.name, b.input)) for b in tool_uses]
             self.messages.append({"role": "user", "content": results})
 
         self.toolbox.motion.car.stop()

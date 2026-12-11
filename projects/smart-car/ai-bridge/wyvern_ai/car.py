@@ -1,13 +1,11 @@
-"""小车通信层：真车走 HTTP（固件的 /api/*），没有硬件时用内置模拟器。
+"""小车通信层：真车走 HTTP（固件的 /api/*），没有硬件时用内置模拟器（sim.py）。
 
-两者接口相同：drive / stop / status，都返回 CarStatus。
+两者接口相同，都返回 CarStatus / CarInfo。字段与固件 statusJson()、infoJson() 一一对应。
 """
 
 from __future__ import annotations
 
 import json
-import math
-import threading
 import time
 import urllib.error
 import urllib.parse
@@ -15,23 +13,50 @@ import urllib.request
 from dataclasses import dataclass, field
 from typing import Protocol
 
+CLIENT_HEADER = "X-Wyvern"   # 固件要求会让车动的请求带这个头（防跨站），见 config.h CLIENT_HEADER
+
 
 class CarError(RuntimeError):
     """连不上小车或小车返回错误。"""
+
+
+class Unsupported(CarError):
+    """小车没有启用对应的硬件模块（固件返回 501）。"""
+
+
+@dataclass
+class Goal:
+    kind: str = ""        # move / turn
+    state: str = ""       # run / done / blocked / timeout / stalled / cancel
+    progress: float = 0.0  # 0..1
 
 
 @dataclass
 class CarStatus:
     left: int = 0                 # 左轮占空比 -255..255
     right: int = 0
-    distance_cm: float | None = None   # 超声波距离；None = 没测到
+    distance_cm: float | None = None   # 正前方距离；None = 没测到
     blocked: bool = False         # 是否因前方障碍拦截了前进
-    remaining_ms: int = 0         # 当前指令剩余有效期
+    remaining_ms: int = 0         # 当前手动指令剩余有效期
     ip: str = ""
+    mode: str = "manual"          # manual / line
+    goal: Goal | None = None      # 闭环动作（有码盘时）
+    odometry: tuple[float, float, float] | None = None   # (x_cm, y_cm, heading_deg)
+    battery_v: float | None = None
+    battery_level: str = ""       # ok / low / critical / unknown
+    line_state: str = ""          # run / done / lost / cancel
+    line_sensors: int = 0         # bit2 左、bit1 中、bit0 右
+    scanning: bool = False
 
     @classmethod
-    def from_json(cls, data: dict) -> "CarStatus":
+    def from_json(cls, data: dict) -> CarStatus:
         d = data.get("d", -1)
+        goal = None
+        if isinstance(data.get("goal"), dict):
+            g = data["goal"]
+            goal = Goal(str(g.get("k", "")), str(g.get("st", "")), float(g.get("p", 0)) / 1000)
+        odo = data.get("odo")
+        line = data.get("line") if isinstance(data.get("line"), dict) else {}
         return cls(
             left=int(data.get("l", 0)),
             right=int(data.get("r", 0)),
@@ -39,64 +64,158 @@ class CarStatus:
             blocked=bool(data.get("b", 0)),
             remaining_ms=int(data.get("rem", 0)),
             ip=str(data.get("ip", "")),
+            mode=str(data.get("mode", "manual")),
+            goal=goal,
+            odometry=tuple(float(v) for v in odo) if isinstance(odo, list) and len(odo) == 3 else None,
+            battery_v=float(data["bat"]) if "bat" in data else None,
+            battery_level=str(data.get("batl", "")),
+            line_state=str(line.get("st", "")),
+            line_sensors=int(line.get("s", 0)),
+            scanning=bool(data.get("scan", 0)),
         )
 
     def to_dict(self) -> dict:
-        return {
-            "left": self.left,
-            "right": self.right,
+        """给模型看的精简版。"""
+        out: dict = {
             "distance_cm": None if self.distance_cm is None else round(self.distance_cm, 1),
             "blocked": self.blocked,
             "moving": self.left != 0 or self.right != 0,
         }
+        if self.battery_v is not None:
+            out["battery_v"] = round(self.battery_v, 2)
+            out["battery"] = self.battery_level
+        if self.mode != "manual":
+            out["mode"] = self.mode
+        return out
+
+
+@dataclass
+class CarInfo:
+    """固件 /api/info。旧固件没有这个接口时用默认值（只有超声波）。"""
+
+    fw: str = "unknown"
+    sim: bool = False
+    features: dict = field(default_factory=lambda: {"ultrasonic": True})
+    limits: dict = field(default_factory=dict)
+    geometry: dict = field(default_factory=dict)
+
+    DEFAULT_LIMITS = {
+        "api_max_ms": 5000, "failsafe_ms": 500, "obstacle_cm": 20, "sonar_max_cm": 400,
+        "goal_lease_ms": 1500, "goal_max_cm": 500, "goal_max_deg": 1080, "line_max_ms": 60000,
+        "servo_max_deg": 80,
+    }
+
+    @classmethod
+    def from_json(cls, data: dict) -> CarInfo:
+        return cls(
+            fw=str(data.get("fw", "unknown")),
+            sim=bool(data.get("sim", 0)),
+            features={k: bool(v) for k, v in (data.get("features") or {}).items()},
+            limits=dict(data.get("limits") or {}),
+            geometry=dict(data.get("geometry") or {}),
+        )
+
+    def has(self, feature: str) -> bool:
+        return bool(self.features.get(feature))
+
+    def limit(self, key: str) -> int:
+        return int(self.limits.get(key, self.DEFAULT_LIMITS[key]))
 
 
 class Car(Protocol):
+    def info(self) -> CarInfo: ...
     def drive(self, x: int, y: int, speed: int, ms: int, avoid: bool = True) -> CarStatus: ...
     def stop(self) -> CarStatus: ...
     def status(self) -> CarStatus: ...
+    # 以下需要对应硬件模块；没有时抛 Unsupported
+    def move(self, cm: float, speed: int) -> CarStatus: ...
+    def turn(self, deg: float, speed: int) -> CarStatus: ...
+    def line(self, speed: int, ms: int) -> CarStatus: ...
+    def scan(self, start: int, end: int, step: int) -> CarStatus: ...
+    def scan_result(self) -> tuple[bool, list[tuple[int, float | None]]]: ...
+    def reset_pose(self) -> CarStatus: ...
 
 
 class HttpCar:
-    """通过固件的 HTTP 接口控制真车，或 Velxio 仿真里的车（传网关地址即可）。"""
+    """通过固件的 HTTP 接口控制真车，或 Velxio 仿真里的车（传网关地址即可）。
+
+    口令只放在 X-Token 请求头里，不进 URL，避免出现在错误信息和日志里。
+    """
 
     def __init__(self, base_url: str, token: str = "", timeout: float = 2.0):
         self.base_url = base_url.rstrip("/")
         self.token = token
         self.timeout = timeout
+        self._info: CarInfo | None = None
 
-    def _get(self, path: str, params: dict | None = None) -> CarStatus:
-        params = dict(params or {})
-        if self.token:
-            params["token"] = self.token
+    def _get_json(self, path: str, params: dict | None = None) -> dict:
         url = f"{self.base_url}{path}"
         if params:
             url += "?" + urllib.parse.urlencode(params)
+        headers = {CLIENT_HEADER: "1"}
+        if self.token:
+            headers["X-Token"] = self.token
+        req = urllib.request.Request(url, headers=headers)
         try:
-            with urllib.request.urlopen(url, timeout=self.timeout) as resp:
-                return CarStatus.from_json(json.loads(resp.read().decode("utf-8")))
+            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+                return json.loads(resp.read().decode("utf-8"))
         except urllib.error.HTTPError as e:
-            raise CarError(f"小车返回 HTTP {e.code}：{url}") from e
+            if e.code == 501:
+                raise Unsupported(f"小车没有启用这个模块：{path}") from e
+            raise CarError(f"小车返回 HTTP {e.code}：{path}") from e
         except (urllib.error.URLError, TimeoutError, OSError) as e:
             raise CarError(f"连不上小车 {self.base_url}：{e}") from e
         except json.JSONDecodeError as e:
-            raise CarError(f"小车返回的不是 JSON：{url}") from e
+            raise CarError(f"小车返回的不是 JSON：{path}") from e
+
+    def _status(self, path: str, params: dict | None = None) -> CarStatus:
+        return CarStatus.from_json(self._get_json(path, params))
+
+    def info(self) -> CarInfo:
+        if self._info is None:
+            try:
+                self._info = CarInfo.from_json(self._get_json("/api/info"))
+            except CarError as e:
+                if "HTTP 404" not in str(e):
+                    raise
+                self._info = CarInfo()   # 0.2 及更早的固件
+        return self._info
 
     def drive(self, x: int, y: int, speed: int, ms: int, avoid: bool = True) -> CarStatus:
-        return self._get(
+        return self._status(
             "/api/drive",
             {"x": int(x), "y": int(y), "speed": int(speed), "ms": int(ms), "avoid": 1 if avoid else 0},
         )
 
     def stop(self) -> CarStatus:
-        return self._get("/api/stop")
+        return self._status("/api/stop")
 
     def status(self) -> CarStatus:
-        return self._get("/api/status")
+        return self._status("/api/status")
+
+    def move(self, cm: float, speed: int) -> CarStatus:
+        return self._status("/api/move", {"cm": round(cm, 1), "speed": int(speed)})
+
+    def turn(self, deg: float, speed: int) -> CarStatus:
+        return self._status("/api/turn", {"deg": round(deg, 1), "speed": int(speed)})
+
+    def line(self, speed: int, ms: int) -> CarStatus:
+        return self._status("/api/line", {"speed": int(speed), "ms": int(ms)})
+
+    def scan(self, start: int, end: int, step: int) -> CarStatus:
+        return self._status("/api/scan", {"from": int(start), "to": int(end), "step": int(step)})
+
+    def scan_result(self) -> tuple[bool, list[tuple[int, float | None]]]:
+        data = self._get_json("/api/scan/result")
+        pts = [(int(a), None if c is None or c < 0 else float(c)) for a, c in data.get("pts", [])]
+        return bool(data.get("busy", 0)), pts
+
+    def reset_pose(self) -> CarStatus:
+        return self._status("/api/pose/reset")
 
 
 # ---------------------------------------------------------------------------
-# 模拟器
+# 时钟：真实运行用 RealClock，测试用 FakeClock（sleep 只推进虚拟时间）
 # ---------------------------------------------------------------------------
 
 
@@ -114,8 +233,6 @@ class RealClock:
 
 
 class FakeClock:
-    """测试用：sleep 立即返回，只推进虚拟时间。"""
-
     def __init__(self) -> None:
         self.t = 0.0
 
@@ -124,129 +241,3 @@ class FakeClock:
 
     def sleep(self, seconds: float) -> None:
         self.t += max(0.0, seconds)
-
-
-Segment = tuple[float, float, float, float]
-
-
-def room(width: float = 300.0, depth: float = 300.0) -> list[Segment]:
-    """以小车起点为中心的矩形房间，四面墙。单位 cm。"""
-    w, d = width / 2, depth / 2
-    return [(-w, -d, w, -d), (w, -d, w, d), (w, d, -w, d), (-w, d, -w, -d)]
-
-
-@dataclass
-class SimCar:
-    """差速小车的运动学模拟，行为对齐固件：
-
-    - 摇杆混控：左 = y + x，右 = y - x，归一化后乘速度档
-    - 指令按 ms 过期自动停车
-    - 前方距离小于 obstacle_cm 时禁止净前进（后退、原地转向不受影响）
-    - 超声波：沿车头方向测到最近墙面的距离，量程 400cm
-
-    坐标：起点 (0, 0)，车头朝 +y；heading 为相对 +y 的顺时针角度（度）。
-    """
-
-    clock: Clock = field(default_factory=RealClock)
-    walls: list[Segment] = field(default_factory=room)
-    max_cm_per_s: float = 50.0     # 速度档 100、直行时的线速度
-    max_deg_per_s: float = 200.0   # 速度档 100、原地转时的角速度
-    obstacle_cm: float = 20.0
-    x: float = 0.0
-    y: float = 0.0
-    heading: float = 0.0
-
-    def __post_init__(self) -> None:
-        self._lock = threading.Lock()
-        self._cmd = (0, 0, 0, True)   # x, y, speed, avoid
-        self._until = 0.0
-        self._last = self.clock.now()
-        self._wheels = (0.0, 0.0)
-        self._blocked = False
-
-    # --- 物理 ---
-    def _wheel_pct(self) -> tuple[float, float]:
-        jx, jy, speed, _ = self._cmd
-        left, right = jy + jx, jy - jx
-        m = max(abs(left), abs(right), 100)
-        return left / m * speed / 100, right / m * speed / 100
-
-    def distance(self) -> float | None:
-        """车头方向到最近墙面的距离（cm），超出 400cm 返回 None。"""
-        hx, hy = math.sin(math.radians(self.heading)), math.cos(math.radians(self.heading))
-        best = None
-        for x1, y1, x2, y2 in self.walls:
-            ex, ey = x2 - x1, y2 - y1
-            den = hx * ey - hy * ex
-            if abs(den) < 1e-9:
-                continue
-            t = ((x1 - self.x) * ey - (y1 - self.y) * ex) / den
-            u = ((x1 - self.x) * hy - (y1 - self.y) * hx) / den
-            if t >= 0 and 0 <= u <= 1 and (best is None or t < best):
-                best = t
-        return best if best is not None and best <= 400 else None
-
-    def _advance(self) -> None:
-        now = self.clock.now()
-        step = 0.01
-        t = self._last
-        while t < now - 1e-9:
-            dt = min(step, now - t)
-            active = t < self._until
-            left, right = self._wheel_pct() if active else (0.0, 0.0)
-            d = self.distance()
-            avoid = self._cmd[3]
-            self._blocked = bool(avoid and d is not None and d < self.obstacle_cm and left + right > 0)
-            if self._blocked:
-                left, right = min(left, 0.0), min(right, 0.0)
-            v = (left + right) / 2 * self.max_cm_per_s
-            w = (left - right) / 2 * self.max_deg_per_s
-            self.heading = (self.heading + w * dt) % 360
-            self.x += v * dt * math.sin(math.radians(self.heading))
-            self.y += v * dt * math.cos(math.radians(self.heading))
-            self._wheels = (left, right)
-            t += dt
-        self._last = now
-        if now >= self._until:
-            self._wheels = (0.0, 0.0)
-
-    def _status(self) -> CarStatus:
-        left, right = self._wheels
-        return CarStatus(
-            left=round(left * 255),
-            right=round(right * 255),
-            distance_cm=self.distance(),
-            blocked=self._blocked,
-            remaining_ms=max(0, round((self._until - self.clock.now()) * 1000)),
-            ip="sim",
-        )
-
-    # --- Car 接口 ---
-    def drive(self, x: int, y: int, speed: int, ms: int, avoid: bool = True) -> CarStatus:
-        with self._lock:
-            self._advance()
-            self._cmd = (
-                max(-100, min(100, int(x))),
-                max(-100, min(100, int(y))),
-                max(0, min(100, int(speed))),
-                bool(avoid),
-            )
-            self._until = self.clock.now() + max(0, min(5000, int(ms))) / 1000
-            return self._status()
-
-    def stop(self) -> CarStatus:
-        with self._lock:
-            self._advance()
-            self._until = self.clock.now()
-            self._wheels = (0.0, 0.0)
-            return self._status()
-
-    def status(self) -> CarStatus:
-        with self._lock:
-            self._advance()
-            return self._status()
-
-    def pose(self) -> dict:
-        with self._lock:
-            self._advance()
-            return {"x": round(self.x, 1), "y": round(self.y, 1), "heading": round(self.heading, 1)}

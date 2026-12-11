@@ -3,10 +3,11 @@
   wyvern-ai chat        命令行对话（Ctrl+C 急停）
   wyvern-ai web         网页界面，支持语音输入
   wyvern-ai say "..."   执行一句指令后退出
-  wyvern-ai status      查看小车状态
-  wyvern-ai calibrate   标定直行速度和转向角速度
+  wyvern-ai status      查看小车状态和能力
+  wyvern-ai look        用摄像头拍一张照片存到文件
+  wyvern-ai calibrate   标定直行速度和转向角速度（没有码盘时需要）
 
-通用参数：--car URL|sim  --provider claude|openai  --model 名称
+通用参数：--car URL|sim  --provider claude|openai  --model 名称  --camera URL|none
 """
 
 from __future__ import annotations
@@ -82,10 +83,33 @@ def cmd_say(rt: Runtime, text: str) -> None:
         print(line)
 
 
+_FEATURE_NAMES = {"ultrasonic": "超声波", "encoders": "码盘", "battery": "电池检测", "servo": "舵机",
+                  "line": "循迹", "ws": "WebSocket"}
+
+
 def cmd_status(rt: Runtime) -> None:
+    info = rt.motion.info
     st = rt.car.status()
+    feats = "、".join(n for k, n in _FEATURE_NAMES.items() if info.has(k)) or "无"
+    cam = "有" if rt.toolbox.camera else "无"
+    print(f"固件 {info.fw}{'（仿真）' if info.sim else ''}  模块：{feats}  摄像头：{cam}")
     d = "--" if st.distance_cm is None else f"{st.distance_cm:.1f} cm"
     print(f"前方距离：{d}  左轮 {st.left}  右轮 {st.right}  拦截：{'是' if st.blocked else '否'}  IP：{st.ip or '-'}")
+    if st.battery_v is not None:
+        print(f"电池：{st.battery_v:.2f} V（{st.battery_level}）")
+    if st.odometry:
+        x, y, h = st.odometry
+        print(f"里程计：({x}, {y}) cm，朝向 {h}°")
+
+
+def cmd_look(rt: Runtime, out: str) -> None:
+    if rt.toolbox.camera is None:
+        sys.exit("没有摄像头：用 --camera 指定 ESP32-CAM 地址（例如 http://wyvern-cam.local）")
+    img = rt.toolbox.camera.capture()
+    path = out or ("look.png" if img.media_type == "image/png" else "look.jpg")
+    with open(path, "wb") as f:
+        f.write(img.data)
+    print(f"已保存 {path}（{len(img.data) // 1024} KB）")
 
 
 def _ask_number(prompt: str) -> float:
@@ -100,6 +124,8 @@ def _ask_number(prompt: str) -> float:
 def cmd_calibrate(rt: Runtime, seconds: float) -> None:
     calib = Calibration.load(rt.settings.calibration)
     ms = int(seconds * 1000)
+    if rt.motion.closed_loop:
+        print("这辆车有码盘，move/turn 走固件闭环，不依赖这份标定；标定值只用于估算每轮的行驶时间。")
     print(f"标定使用速度档 {calib.speed}。请把车放在平坦空地上，前方留出 2 米以上。")
     input(f"按回车：车将直行 {seconds:g} 秒 … ")
     rt.motion.run(0, 100, calib.speed, ms)
@@ -123,6 +149,8 @@ def main(argv: list[str] | None = None) -> None:
     common.add_argument("--model", default=defaults.model, help="模型名，留空用默认")
     common.add_argument("--base-url", default=defaults.base_url, help="OpenAI 兼容接口地址，默认 http://localhost:11434/v1")
     common.add_argument("--effort", default=defaults.effort, help="Claude 的 effort：low/medium/high，默认 low")
+    common.add_argument("--camera", default=defaults.camera,
+                        help="摄像头地址（ESP32-CAM），none 关闭；模拟器默认自带（默认读 WYVERN_CAMERA_URL）")
 
     parser = argparse.ArgumentParser(prog="wyvern-ai", description="用自然语言控制 Wyvern 智能小车")
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -132,7 +160,9 @@ def main(argv: list[str] | None = None) -> None:
     p_web.add_argument("--port", type=int, default=8765)
     p_say = sub.add_parser("say", parents=[common], help="执行一句指令")
     p_say.add_argument("text")
-    sub.add_parser("status", parents=[common], help="查看小车状态")
+    sub.add_parser("status", parents=[common], help="查看小车状态和能力")
+    p_look = sub.add_parser("look", parents=[common], help="拍一张照片")
+    p_look.add_argument("--out", default="", help="保存路径，默认 look.jpg / look.png")
     p_cal = sub.add_parser("calibrate", parents=[common], help="标定速度")
     p_cal.add_argument("--seconds", type=float, default=2.0)
 
@@ -140,7 +170,7 @@ def main(argv: list[str] | None = None) -> None:
     settings = Settings(
         car=args.car, token=args.token, provider=args.provider, model=args.model,
         base_url=args.base_url, effort=args.effort, calibration=defaults.calibration,
-        api_key=defaults.api_key,
+        api_key=defaults.api_key, camera=args.camera,
     )
     needs_model = args.cmd in ("chat", "web", "say")
     rt = build(settings, with_provider=needs_model, on_event=_print_event if args.cmd != "web" else None)
@@ -156,6 +186,8 @@ def main(argv: list[str] | None = None) -> None:
             cmd_say(rt, args.text)
         elif args.cmd == "status":
             cmd_status(rt)
+        elif args.cmd == "look":
+            cmd_look(rt, args.out)
         elif args.cmd == "calibrate":
             cmd_calibrate(rt, args.seconds)
     except CarError as e:
