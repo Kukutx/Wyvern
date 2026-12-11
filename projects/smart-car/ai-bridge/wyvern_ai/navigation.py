@@ -17,10 +17,14 @@ import math
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from .camera import Image
-from .mapping import OccupancyGrid, Point, Ray, ray_end
+from .mapping import OccupancyGrid, Point, ray_end
 from .motion import Motion, MotionResult
+
+if TYPE_CHECKING:
+    from .mapping import Ray
 
 CAR_RADIUS_CM = 10.0      # 车身外接圆半径（含一点余量）
 LEG_CM = 80.0             # 每段最多走这么远就重新感知、重新规划
