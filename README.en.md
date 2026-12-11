@@ -63,7 +63,7 @@ Wyvern/
 │   └── sim/                optional: Velxio simulation (circuit + automated test steps)
 ├── libraries/              Arduino libraries shared across projects, referenced with symlink://
 ├── templates/              new-project template and board presets (boards.json)
-├── tools/                  repository tools: wyvern.py (new, check, BOM, sim-pack), sim/ (local Uno / Nano simulation) and more
+├── tools/                  repository tools: wyvern.py (new, check, BOM, sim-pack, sim), sim/ (local Uno / Nano simulation) and more
 ├── docs/                   general documentation
 └── .github/                CI workflows; the shared build steps live in actions/firmware/
 ```

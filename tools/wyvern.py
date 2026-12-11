@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Wyvern 仓库工具：新建项目、检查仓库、渲染物料清单。
+"""Wyvern 仓库工具：新建项目、检查仓库、渲染物料清单、打包和运行仿真。
 
 只用 Python 标准库（3.10 及以上），Windows、macOS、Linux 通用。
 
@@ -9,6 +9,7 @@
     python tools/wyvern.py check --fix                     # 顺便重新生成 README 里的物料表
     python tools/wyvern.py bom projects/env-node           # 打印某个项目的物料表
     python tools/wyvern.py sim-pack projects/env-node      # 打包成 Velxio 网页版可导入的 zip
+    python tools/wyvern.py sim plant-waterer               # 本机跑 Uno / Nano 项目的仿真场景
 
 规则的出处见 CONTRIBUTING.md 和 docs/wiring-and-bom.md。
 """
@@ -22,6 +23,7 @@ import io
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 from dataclasses import dataclass, field
@@ -633,6 +635,64 @@ def cmd_sim_pack(args, root: Path = ROOT) -> int:
 
 
 # ---------------------------------------------------------------------------
+# sim：在本机跑仿真场景（Uno / Nano，免费）
+# ---------------------------------------------------------------------------
+
+DEFAULT_SIM_TIMEOUT_MS = 10000  # 与 .github/actions/firmware 的 sim-timeout-ms 默认值一致
+
+
+def sim_timeout_ms(project: Path, root: Path) -> int:
+    """项目工作流里的 sim-timeout-ms（CI 的本地仿真和 Velxio 共用这一个值）。"""
+    wf = root / ".github" / "workflows" / f"{project.name}.yml"
+    if wf.exists():
+        m = re.search(r"^\s*sim-timeout-ms:\s*[\"']?(\d+)", wf.read_text(encoding="utf-8"), re.MULTILINE)
+        if m:
+            return int(m.group(1))
+    return DEFAULT_SIM_TIMEOUT_MS
+
+
+def sim_commands(project: Path, root: Path, build: bool, timeout_ms: int | None, echo: bool) -> list[list[str]]:
+    """本地仿真要依次执行的命令：安装运行器依赖（缺时）→ 编译仿真固件 → 跑场景。"""
+    toml_path = project / "sim" / "velxio.toml"
+    if not toml_path.exists():
+        raise WyvernError(f"{project.name} 没有仿真工程（sim/velxio.toml）")
+    board = _read_toml(toml_path).get("velxio", {}).get("board", "")
+    if board not in LOCAL_SIM_BOARDS:
+        raise WyvernError(
+            f"本地仿真只支持 {'、'.join(LOCAL_SIM_BOARDS)}，{project.name} 用的是 {board or '未知开发板'}；"
+            "ESP32 等开发板用 velxio-cli run 或 velxio.dev 网页版（见 docs/velxio.md）"
+        )
+    runner = root / "tools" / "sim"
+    cmds: list[list[str]] = []
+    if not (runner / "node_modules" / "avr8js").is_dir():
+        cmds.append(["npm", "ci", "--prefix", str(runner), "--ignore-scripts", "--no-audit", "--no-fund"])
+    if build:
+        cmds.append(["pio", "run", "-d", str(project / "firmware"), "-e", "sim"])
+    run = ["node", str(runner / "avr-run.mjs"), str(project / "sim"), "--timeout",
+           str(timeout_ms if timeout_ms is not None else sim_timeout_ms(project, root))]
+    if echo:
+        run.append("--echo")
+    cmds.append(run)
+    return cmds
+
+
+def cmd_sim(args, root: Path = ROOT) -> int:
+    project = resolve_project(args.project, root)
+    cmds = sim_commands(project, root, not args.no_build, args.timeout, args.echo)
+    for cmd in cmds:
+        exe = shutil.which(cmd[0])
+        if exe is None:
+            hint = {"node": "装 Node.js 20 或更新", "npm": "装 Node.js 20 或更新",
+                    "pio": "装 PlatformIO（pip install platformio），或加 --no-build 用已有固件"}[cmd[0]]
+            raise WyvernError(f"找不到 {cmd[0]}：{hint}")
+        print("$ " + " ".join(cmd), flush=True)
+        code = subprocess.run([exe, *cmd[1:]], check=False).returncode  # noqa: S603 命令由本工具拼出
+        if code != 0:
+            return code
+    return 0
+
+
+# ---------------------------------------------------------------------------
 # check：仓库结构、链接、密钥、仿真工程
 # ---------------------------------------------------------------------------
 
@@ -930,7 +990,7 @@ def cmd_boards(args, root: Path = ROOT) -> int:
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="wyvern",
-        description="Wyvern 仓库工具：新建项目、检查仓库、渲染物料清单。",
+        description="Wyvern 仓库工具：新建项目、检查仓库、渲染物料清单、打包和运行仿真。",
     )
     p.add_argument("--root", type=Path, default=ROOT, help=argparse.SUPPRESS)
     sub = p.add_subparsers(dest="command", required=True)
@@ -957,6 +1017,13 @@ def build_parser() -> argparse.ArgumentParser:
     pack.add_argument("project", help="项目名或目录，如 env-node 或 projects/env-node")
     pack.add_argument("-o", "--output", help="输出路径，默认 sim/build/<项目名>-velxio.zip")
     pack.set_defaults(func=cmd_sim_pack)
+
+    sim = sub.add_parser("sim", help="在本机跑 Uno / Nano 项目的仿真场景（免费，不需要 Velxio 账号）")
+    sim.add_argument("project", help="项目名或目录，如 plant-waterer")
+    sim.add_argument("--no-build", action="store_true", help="不重新编译，直接用已有的仿真固件")
+    sim.add_argument("--timeout", type=int, metavar="毫秒", help="仿真时间预算，默认取项目工作流的 sim-timeout-ms")
+    sim.add_argument("--echo", action="store_true", help="同时打印固件的串口输出")
+    sim.set_defaults(func=cmd_sim)
     return p
 
 

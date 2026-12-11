@@ -61,7 +61,7 @@ Wyvern/
 │   └── sim/                可选：Velxio 仿真工程（电路 + 自动化测试步骤）
 ├── libraries/              多个项目共用的 Arduino 库，项目用 symlink:// 引用
 ├── templates/              新项目模板和开发板预设（boards.json）
-├── tools/                  仓库工具：wyvern.py（新建、检查、物料表、仿真打包）、sim/（Uno / Nano 本地仿真）等
+├── tools/                  仓库工具：wyvern.py（新建、检查、物料表、仿真打包和本地运行）、sim/（Uno / Nano 本地仿真）等
 ├── docs/                   通用文档
 └── .github/                CI 工作流；各项目共用的构建步骤在 actions/firmware/
 ```

@@ -149,7 +149,7 @@ class NewProjectTest(unittest.TestCase):
                 self.assertEqual((proj / "sim" / "velxio.toml").exists(), bool(preset["velxio_kind"]))
                 local_sim = preset["velxio_kind"] in wyvern.LOCAL_SIM_BOARDS
                 proj_readme = (proj / "README.md").read_text(encoding="utf-8")
-                self.assertEqual("tools/sim/avr-run.mjs" in proj_readme, local_sim)
+                self.assertEqual("python tools/wyvern.py sim " in proj_readme, local_sim)
                 for f in proj.rglob("*"):
                     if f.is_file():
                         text = f.read_text(encoding="utf-8")
@@ -430,6 +430,54 @@ class SimPackTest(unittest.TestCase):
         run(self.root, "new", "pill", "--board", "blackpill")
         with self.assertRaises(wyvern.WyvernError):
             wyvern.sim_pack(self.root / "projects" / "pill")
+
+
+class LocalSimTest(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.root = make_repo(Path(self._tmp.name))
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def test_commands_and_timeout(self):
+        run(self.root, "new", "lcd", "--board", "uno")
+        project = self.root / "projects" / "lcd"
+        cmds = wyvern.sim_commands(project, self.root, True, None, False)
+        self.assertEqual(cmds[0][:2], ["npm", "ci"])  # 运行器依赖还没装
+        self.assertEqual(cmds[1], ["pio", "run", "-d", str(project / "firmware"), "-e", "sim"])
+        self.assertEqual(cmds[-1][-2:], ["--timeout", str(wyvern.DEFAULT_SIM_TIMEOUT_MS)])
+
+        (self.root / "tools" / "sim" / "node_modules" / "avr8js").mkdir(parents=True)
+        wf = self.root / ".github" / "workflows" / "lcd.yml"
+        wf.write_text(wf.read_text(encoding="utf-8").replace(
+            "          project: projects/lcd\n", '          project: projects/lcd\n          sim-timeout-ms: "25000"\n', 1
+        ), encoding="utf-8")
+        cmds = wyvern.sim_commands(project, self.root, False, None, True)
+        self.assertEqual(len(cmds), 1)  # 依赖已装、不编译：只剩跑场景
+        self.assertEqual(cmds[0][-3:], ["--timeout", "25000", "--echo"])
+        self.assertEqual(wyvern.sim_commands(project, self.root, False, 5000, False)[0][-1], "5000")
+
+    def test_unsupported_board_and_missing_sim(self):
+        run(self.root, "new", "node", "--board", "esp32")
+        with self.assertRaisesRegex(wyvern.WyvernError, "velxio-cli"):
+            wyvern.sim_commands(self.root / "projects" / "node", self.root, True, None, False)
+        run(self.root, "new", "pill", "--board", "blackpill")
+        code, text = run(self.root, "sim", "pill")
+        self.assertNotEqual(code, 0)
+        self.assertIn("sim/velxio.toml", text)
+
+    def test_repo_projects_have_matching_timeouts(self):
+        """仓库里的 Uno / Nano 项目：sim 命令取到的就是 CI 用的预算。"""
+        for toml in sorted((REPO / "projects").glob("*/sim/velxio.toml")):
+            project = toml.parent.parent
+            board = wyvern._read_toml(toml).get("velxio", {}).get("board", "")
+            if board not in wyvern.LOCAL_SIM_BOARDS:
+                continue
+            with self.subTest(project.name):
+                cmd = wyvern.sim_commands(project, REPO, False, None, False)[-1]
+                self.assertEqual(int(cmd[cmd.index("--timeout") + 1]), wyvern.sim_timeout_ms(project, REPO))
+                self.assertGreater(wyvern.sim_timeout_ms(project, REPO), wyvern.DEFAULT_SIM_TIMEOUT_MS - 1)
 
 
 class MarkdownLinksTest(unittest.TestCase):

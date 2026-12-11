@@ -63,7 +63,7 @@ Wyvern/
 │   └── sim/                facoltativo: simulazione Velxio (circuito + passi di test automatici)
 ├── libraries/              librerie Arduino condivise tra progetti, incluse con symlink://
 ├── templates/              modello per nuovi progetti e preset delle schede (boards.json)
-├── tools/                  strumenti del repository: wyvern.py (new, check, BOM, sim-pack), sim/ (simulazione locale per Uno e Nano) e altri
+├── tools/                  strumenti del repository: wyvern.py (new, check, BOM, sim-pack, sim), sim/ (simulazione locale per Uno e Nano) e altri
 ├── docs/                   documentazione generale
 └── .github/                workflow di CI; i passi di build comuni sono in actions/firmware/
 ```

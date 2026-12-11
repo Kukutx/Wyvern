@@ -89,8 +89,7 @@ cd ../sim && velxio-cli lint .   # 检查工程，免费
 CI 每次都会用免费的本地仿真把 `scenario.yaml` 完整跑一遍，不需要 Velxio 账号。本机运行（在仓库根目录）：
 
 ```bash
-cd tools/sim && npm ci && cd ../..   # 一次性安装，需要 Node.js 20 或更新
-node tools/sim/avr-run.mjs projects/{{name}}/sim
+python tools/wyvern.py sim {{name}}   # 编译仿真固件，再跑场景；需要 Node.js 20 或更新
 ```
 
 {{/local_sim}}

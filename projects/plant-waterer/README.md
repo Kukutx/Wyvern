@@ -153,8 +153,7 @@ python tools/wyvern.py sim-pack plant-waterer   # 在仓库根目录运行，生
 `sim/scenario.yaml` 是自动测试：先让土变干，确认 D7 输出高电平，再让土变湿，确认一轮正常结束；然后模拟短按按键和串口 `stop`。它不需要 Velxio 账号，本机也能跑：
 
 ```bash
-cd tools/sim && npm ci && cd ../..   # 在仓库根目录运行，一次性安装
-node tools/sim/avr-run.mjs projects/plant-waterer/sim --timeout 30000
+python tools/wyvern.py sim plant-waterer   # 在仓库根目录运行：编译仿真固件，再跑场景
 ```
 
 详见 [docs/velxio.md](../../docs/velxio.md)。

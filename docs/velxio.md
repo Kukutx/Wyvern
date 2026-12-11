@@ -142,12 +142,18 @@ velxio-cli run .         # 按 scenario.yaml 运行
 Uno 和 Nano 项目的场景可以不登录 Velxio，在本机或 CI 里直接跑。[`tools/sim/avr-run.mjs`](../tools/sim/avr-run.mjs) 用 [avr8js](https://github.com/wokwi/avr8js)（Wokwi 和 Velxio 网页版的 AVR 内核同源）运行编译好的 `.hex`，读同一份 `velxio.toml`、`diagram.json`、`scenario.yaml`：
 
 ```bash
-cd tools/sim && npm ci && cd ../..                    # 一次性安装，需要 Node.js 20 或更新
-cd projects/plant-waterer/firmware && pio run -e sim && cd ../../..
-node tools/sim/avr-run.mjs projects/plant-waterer/sim --timeout 30000
+python tools/wyvern.py sim plant-waterer   # 在仓库根目录运行，需要 Node.js 20 或更新和 PlatformIO
 ```
 
-每一步成功会打印 `ok … at 3.214 s`，失败时打印原因、最后一段串口输出和 LCD 屏幕内容，退出码为 1。`--timeout` 和 `velxio-cli run` 一样，是整个场景的仿真时间预算（毫秒，默认 10000）；`--echo` 同时打印固件的串口输出。
+这条命令依次做三件事：第一次运行时在 `tools/sim` 里 `npm ci` 安装依赖，`pio run -e sim` 编译仿真固件，再运行场景。仿真时间预算取项目工作流里的 `sim-timeout-ms`，和 CI 一致。常用参数：
+
+| 参数 | 作用 |
+| --- | --- |
+| `--no-build` | 不重新编译，用已有的 `.pio/build/sim/firmware.hex`（比如固件是用 Arduino IDE 或别的方式编译的） |
+| `--timeout 毫秒` | 改仿真时间预算，和 `velxio-cli run --timeout` 同义，默认 10000 |
+| `--echo` | 同时打印固件的串口输出 |
+
+每一步成功会打印 `ok … at 3.214 s`；失败时打印原因、最后一段串口输出和 LCD 屏幕内容，退出码为 1。不用 Python 时也可以直接调用运行器：`node tools/sim/avr-run.mjs projects/plant-waterer/sim --timeout 30000`。
 
 它覆盖的范围比 Velxio 小：
 
