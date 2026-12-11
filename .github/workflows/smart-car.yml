@@ -88,6 +88,38 @@ jobs:
           pio run -e esp32cam
           rm WyvernCam/secrets.h
 
+  voice:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: projects/smart-car/voice
+    steps:
+      - uses: actions/checkout@v4
+      - uses: arduino/setup-arduino-cli@v2
+      - uses: actions/cache@v4
+        with:
+          path: ~/.arduino15
+          key: arduino-esp32-${{ runner.os }}-v1
+      - name: 安装 esp32 开发板包（Arduino core 3.x，自带 ESP_SR）
+        run: |
+          arduino-cli config init --overwrite
+          arduino-cli config add board_manager.additional_urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          arduino-cli core update-index
+          arduino-cli core install esp32:esp32
+      - name: 编译语音遥控器固件（ESP32-S3 + ESP-SR）
+        run: arduino-cli compile --fqbn "esp32:esp32:esp32s3:FlashSize=16M,PartitionScheme=esp_sr_16,PSRAM=opi" WyvernVoice
+
+  voice-zh:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: 编译中文语音遥控器固件（ESP-IDF + esp-sr）
+        uses: espressif/esp-idf-ci-action@v1
+        with:
+          esp_idf_version: v5.4.1
+          target: esp32s3
+          path: projects/smart-car/voice/zh-idf
+
   ai-bridge:
     runs-on: ubuntu-latest
     timeout-minutes: 15
