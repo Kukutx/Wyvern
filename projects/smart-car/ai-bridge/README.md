@@ -105,6 +105,7 @@ wyvern-ai chat --car sim --provider ollama
 | `wyvern-ai map --explore 60 --out map.png` | 不用模型，自动探索 60 秒后把地图和记住的地点存成图片；不加参数只打印摘要 |
 | `wyvern-ai replay 文件.jsonl` | 回放 `--record` 记下的对话和动作；`--svg a.svg` 画出轨迹，`--rerun` 在模拟器里重放并对比结果 |
 | `wyvern-ai worlds` | 列出模拟器场景；`--export 名称` 导出成 JSON |
+| `wyvern-ai mcp` | 作为 MCP 服务器运行，让 Claude Desktop、Claude Code 等客户端直接控车，见下文 |
 
 参数也可以用环境变量设置：
 
@@ -149,6 +150,42 @@ wyvern-ai chat --car sim --provider ollama
 | `remember_place(name)` / `go_to_place(name)` / `forget_place(name)` | | 记住当前位置和朝向 / 回到那里（“起点”始终可用）/ 删掉 |
 
 一句指令内最多 20 次工具调用、累计行驶 60 秒，超过就停车，让模型先问你。
+
+## 在其他 AI 客户端里用（MCP）
+
+网关可以作为 [MCP](https://modelcontextprotocol.io/) 服务器运行：Claude Desktop、Claude Code，以及其他支持 MCP 的
+IDE 和 Agent 框架把它当成一组工具，由客户端自己的模型调用。这时网关不调模型，也不需要 API key，
+工具清单、参数限制和安全约束与上面完全相同。先装依赖：`pip install -e ".[mcp]"`。
+
+Claude Code：
+
+```bash
+claude mcp add --transport stdio wyvern -- wyvern-ai mcp --car sim                      # 先用模拟器
+claude mcp add --env WYVERN_CAR_TOKEN=口令 --transport stdio wyvern -- wyvern-ai mcp --car http://wyvern-car.local
+```
+
+Claude Desktop 等用 JSON 配置的客户端（`command` 写 venv 里 `wyvern-ai` 的完整路径）：
+
+```json
+{
+  "mcpServers": {
+    "wyvern": {
+      "command": "/path/to/ai-bridge/.venv/bin/wyvern-ai",
+      "args": ["mcp", "--car", "http://wyvern-car.local", "--camera", "http://wyvern-cam.local"],
+      "env": {"WYVERN_CAR_TOKEN": "口令"}
+    }
+  }
+}
+```
+
+口令放在 `env` 里，不要写进 `args`（命令行参数同一台电脑上的其他用户能看到）。
+
+和网关自己的对话相比有两点不同：一句话的边界由连续调用判断，两次调用间隔超过 30 秒算新的一句，
+额度（20 次调用、60 秒行驶）随之恢复；车只有一辆，动作按顺序执行，`stop` 不排队，
+会打断正在执行的动作并取消排在它前面的调用。客户端取消请求或退出时网关会停车。
+只支持 stdio，不开网络端口。
+
+有几辆车就加几个服务器（名字不同、`--car` 不同），客户端的模型能同时看到并分别指挥它们。
 
 ## 建图和导航
 
@@ -201,6 +238,7 @@ wyvern_ai/
 ├── skills.py          # 地图、地点、视觉这些可选能力的工具定义和执行
 ├── telemetry.py       # 记录、回放、轨迹图、模拟器重放
 ├── validate.py        # 工具参数校验
+├── mcp_server.py      # MCP 服务器（stdio），给 Claude Desktop 等客户端用
 ├── tools.py           # 按能力生成工具定义、执行、安全限额
 ├── prompts.py         # 按能力生成系统提示词
 ├── providers/

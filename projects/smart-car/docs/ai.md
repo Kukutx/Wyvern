@@ -13,6 +13,8 @@
 
 板载 ESP32 不跑模型，只负责执行和兜底安全。
 
+已经在用 Claude Desktop、Claude Code 或其他支持 MCP 的客户端时，也可以不用网关自带的对话：`wyvern-ai mcp` 把同一套工具作为 MCP 服务器提供出去，由客户端的模型调用，安全约束不变，见 [ai-bridge](../ai-bridge/README.md#在其他-ai-客户端里用mcp)。
+
 ## 为什么不把模型放在小车上
 
 小车用的是经典 ESP32（520KB 内存、无 PSRAM），能跑的只有几十 KB 级别的 TinyML 模型，做不了语言理解。能放上去的 AI 只有两类，都需要换芯片：
