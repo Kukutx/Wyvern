@@ -85,6 +85,17 @@ jobs:
       - name: 编译语音遥控器固件（ESP32-S3 + ESP-SR）
         run: arduino-cli compile --fqbn "esp32:esp32:esp32s3:FlashSize=16M,PartitionScheme=esp_sr_16,PSRAM=opi" WyvernVoice
 
+  voice-zh:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: 编译中文语音遥控器固件（ESP-IDF + esp-sr）
+        uses: espressif/esp-idf-ci-action@v1
+        with:
+          esp_idf_version: v5.4.1
+          target: esp32s3
+          path: projects/smart-car/voice/zh-idf
+
   ai-bridge:
     runs-on: ubuntu-latest
     defaults:
