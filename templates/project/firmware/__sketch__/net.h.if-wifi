@@ -13,8 +13,8 @@ enum class State : uint8_t { Off, Connecting, Up };
 
 struct Link {
   State state = State::Off;
-  uint32_t retryAt = 0;
-  uint32_t backoff = WIFI_RETRY_MIN_MS;
+  uint32_t sinceMs = 0;                  // 上次尝试或断开的时刻
+  uint32_t waitMs = WIFI_RETRY_MIN_MS;   // 从 sinceMs 起等多久再试
 };
 
 inline Link& link() {
@@ -43,7 +43,7 @@ inline void begin() {
   WiFi.mode(WIFI_STA);
   WiFi.setAutoReconnect(false);  // 由下面的 loop() 统一管理重连节奏
   connect();
-  link().retryAt = millis() + link().backoff;
+  link().sinceMs = millis();
 }
 
 // 每次 loop() 调用一次，不阻塞
@@ -53,18 +53,18 @@ inline void loop(uint32_t now) {
   const bool up = WiFi.status() == WL_CONNECTED;
   if (up && l.state != State::Up) {
     l.state = State::Up;
-    l.backoff = WIFI_RETRY_MIN_MS;
+    l.waitMs = WIFI_RETRY_MIN_MS;
     Serial.print(F("[wifi] 已连接，IP "));
     Serial.println(WiFi.localIP());
   } else if (!up && l.state == State::Up) {
     l.state = State::Connecting;
-    l.retryAt = now + l.backoff;
+    l.sinceMs = now;
     Serial.println(F("[wifi] 连接断开"));
-  } else if (!up && static_cast<int32_t>(now - l.retryAt) >= 0) {
+  } else if (!up && now - l.sinceMs >= l.waitMs) {  // 比较经过的时间，millis() 回绕后依然正确
     WiFi.disconnect();
     connect();
-    l.backoff = (l.backoff >= WIFI_RETRY_MAX_MS / 2) ? WIFI_RETRY_MAX_MS : l.backoff * 2;
-    l.retryAt = now + l.backoff;
+    l.waitMs = (l.waitMs >= WIFI_RETRY_MAX_MS / 2) ? WIFI_RETRY_MAX_MS : l.waitMs * 2;
+    l.sinceMs = now;
   }
 }
 
