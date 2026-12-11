@@ -97,7 +97,7 @@ wyvern-ai chat --car sim --provider ollama
 | 命令 | 作用 |
 | --- | --- |
 | `wyvern-ai chat` | 命令行对话，Ctrl+C 急停，`/reset` 清空对话记忆 |
-| `wyvern-ai web` | 网页界面（`--host 0.0.0.0` 允许手机访问，但手机上只能打字） |
+| `wyvern-ai web` | 网页界面（`--host 0.0.0.0` 允许手机访问：自动生成访问口令，终端打印带口令的链接；手机上只能打字） |
 | `wyvern-ai say "前进50厘米"` | 执行一句后退出，适合脚本调用 |
 | `wyvern-ai status` | 查看固件版本、已装模块、前方距离、电池、里程计 |
 | `wyvern-ai look --out a.jpg` | 用摄像头拍一张存下来 |
@@ -125,6 +125,8 @@ wyvern-ai chat --car sim --provider ollama
 | `WYVERN_CAMERA_URL` | `--camera` | 空（模拟器自带摄像头；`none` 关闭） |
 | `WYVERN_CAMERA_TOKEN` | | 同 `WYVERN_CAR_TOKEN` |
 | `WYVERN_CALIBRATION` | | `calibration.json` |
+| `WYVERN_WEB_TOKEN` | | 网页访问口令；`--host` 不是本机地址时不设就自动生成 |
+| `WYVERN_WEB_HOSTS` | | 额外允许的主机名（逗号分隔），用电脑名而不是 IP 访问网页时填 |
 
 ## 模型能做的动作
 
@@ -201,6 +203,36 @@ Claude Desktop 等用 JSON 配置的客户端（`command` 写 venv 里 `wyvern-a
 
 可以这样用：“熟悉一下这个房间”“记住这里是厨房门口”“去厨房门口”“回起点”“去红色杯子那儿”。
 
+## 网页里直接控制
+
+`wyvern-ai web` 打开的页面除了对话，还有几样不经过模型的直接控制：
+
+- **地图**：栅格地图（看一圈或探索后出现）、记住的地点、导航规划的路线；模拟器里另画出墙、家具、黑线和物体。
+  点地图加途经点，按住拖动画一条路线（触屏上先按住片刻，振动后再拖；直接拖是滚动页面；地图放大后直接拖即可），点“出发”后车依次开过去：
+  能建图时用 `navigate_to` 绕开障碍，否则用 `go_to` 直线走，太长的路段自动拆开。执行中“出发”变成“停车”。
+- **地点**：记住的地点显示成按钮，点一下回到那里（`go_to_place`，会转回当时的朝向）。
+- **手动驾驶**：按住方向键行驶，松开即停；电脑上也可以用 WASD 或方向键。每条指令只管 0.4 秒，页面断开车会自己停；
+  前方避障照常生效。
+- **摄像头**：可以打开“实时画面”连续刷新（上一张回来再取下一张，最快每秒 4 张，切到后台暂停）。
+
+同一时间只有一方能控制小车：AI 在执行或路线在走时，手动驾驶被拒绝；刚手动开过（1 秒内）时，AI 指令和路线被拒绝。
+急停按钮和 Esc 任何时候都有效。地图路线是用户亲手画的，单轮行驶时长和调用次数的上限按每一段算，不按整条路线算。
+
+页面用到的接口（同源，要口令时放在 `X-Token` 头里）：
+
+| 接口 | 作用 |
+| --- | --- |
+| `GET /api/status` | 小车状态、位置（`pose`）、谁在控制（`task`、`manual`）、地图路线进度（`job`） |
+| `GET /api/info` | 模型名、小车能力、是否能导航、手动驾驶租期、最多途经点数 |
+| `GET /api/map` | 地图快照：栅格（base64，只含探过的范围）、地点、导航路线；模拟器另有墙、家具、黑线、物体。坐标都是动作层的坐标 |
+| `POST /api/chat` | `{text}` → `{reply, steps}` |
+| `POST /api/drive` | `{x, y, speed}` 手动驾驶一小段；`x = y = 0` 停车 |
+| `POST /api/path` | `{points: [[x, y], …], speed?}`，最多 20 个点，后台执行，立即返回 202 |
+| `POST /api/place` | `{name, speed?}` 回到记住的地点 |
+| `POST /api/stop` | 急停（不需要口令） |
+| `POST /api/reset` | 清空对话记忆 |
+| `GET /manifest.webmanifest` | “安装为应用”用的清单（不需要口令） |
+
 ## 记录和回放
 
 加 `--record 目录/` 后，每句指令、模型的回复、每次工具调用的参数和结果、车的位置都会记进一个 JSONL 文件
@@ -246,6 +278,8 @@ wyvern_ai/
 │   ├── claude.py          # Anthropic 官方 SDK
 │   └── openai_compat.py   # Ollama / LM Studio 等
 ├── runtime.py         # 按配置组装
-├── web.py             # 网页界面
+├── pilot.py           # 网页上的手动驾驶、地图路线、去地点、地图快照（和 AI 对话互斥）
+├── web.py             # 网页界面的接口和安全校验
+├── static/gateway.html  # 网页（由 ../web/build.py 生成，不要手改）
 └── __main__.py        # 命令行
 ```

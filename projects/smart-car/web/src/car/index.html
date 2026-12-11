@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="dark light">
+<meta name="theme-color" content="#0d1117">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Wyvern">
+<link rel="icon" href="<!--@favicon-->">
+<title>Wyvern</title>
+<script><!--@boot--></script>
+<style><!--@css--></style>
+</head>
+<body>
+<!--@icons-->
+<div id="app" data-layout="joystick">
+  <header class="top">
+    <div class="brand">
+      <svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8"/><path d="M7 10l4 13 5-9 5 9 4-13"/></svg>
+      <h1 data-t="title">Wyvern 小车</h1>
+    </div>
+    <span id="link" class="pill" data-state="busy" role="status" aria-live="polite" data-t="linkConnecting">连接中…</span>
+    <button id="lineBtn" class="icon-btn line-btn" type="button" aria-pressed="false" data-t-tip="lineFollow" hidden><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span></button>
+    <button id="fsBtn" class="icon-btn" type="button" data-t-tip="fullscreen" hidden><svg class="i"><use href="#i-expand"/></svg></button>
+    <button id="setBtn" class="icon-btn" type="button" data-t-tip="settings"><svg class="i"><use href="#i-sliders"/></svg></button>
+  </header>
+
+  <div id="banner" class="banner" role="alert" hidden>
+    <span id="bannerText"></span>
+    <button id="bannerBtn" class="btn ghost" type="button"></button>
+  </div>
+
+  <section class="tele" data-t-aria="telemetry">
+    <div class="card tile" id="distTile">
+      <div class="label" data-t="distance">前方距离</div>
+      <div class="big"><b id="dist">--</b><small>cm</small></div>
+      <div class="gauge" aria-hidden="true"><i id="distBar"></i><s id="distMark"></s></div>
+    </div>
+    <div class="card tile" id="wheelTile">
+      <div class="label" data-t="wheels">左轮 / 右轮</div>
+      <div class="wheels" aria-hidden="true">
+        <div class="wbar"><i id="wl"></i></div>
+        <div class="wvals"><b id="wlv">0%</b><b id="wrv">0%</b></div>
+        <div class="wbar"><i id="wr"></i></div>
+      </div>
+      <span id="wheelSr" class="sr-only"></span>
+    </div>
+    <div class="card tile" id="batTile" hidden>
+      <div class="label" data-t="battery">电池</div>
+      <div class="big"><b id="bat">--</b><small>V</small></div>
+    </div>
+    <span id="remote" class="tag" hidden></span>
+  </section>
+
+  <main id="pad" class="pad">
+    <div class="stick round" id="stMain" data-for="joystick" data-axis="xy" role="application" data-t-aria="stickMain">
+      <div class="base"><i class="knob"></i></div>
+    </div>
+    <div class="stick vtrack" id="stThrottle" data-for="split" data-axis="y" role="application" data-t-aria="stickThrottle">
+      <div class="base"><i class="knob"></i></div>
+    </div>
+    <div class="stick htrack" id="stSteer" data-for="split" data-axis="x" role="application" data-t-aria="stickSteer">
+      <div class="base"><i class="knob"></i></div>
+    </div>
+    <div class="stick vtrack" id="stLeft" data-for="tank" data-axis="y" role="application" data-t-aria="stickLeft">
+      <div class="base"><i class="knob"></i></div><span class="cap">L</span>
+    </div>
+    <div class="stick vtrack" id="stRight" data-for="tank" data-axis="y" role="application" data-t-aria="stickRight">
+      <div class="base"><i class="knob"></i></div><span class="cap">R</span>
+    </div>
+    <div class="dpad" id="dpad" data-for="buttons">
+      <button type="button" data-dir="up" data-t-tip="dirUp"><svg class="i"><use href="#i-chevron"/></svg></button>
+      <button type="button" data-dir="left" data-t-tip="dirLeft"><svg class="i"><use href="#i-chevron"/></svg></button>
+      <button type="button" data-dir="right" data-t-tip="dirRight"><svg class="i"><use href="#i-chevron"/></svg></button>
+      <button type="button" data-dir="down" data-t-tip="dirDown"><svg class="i"><use href="#i-chevron"/></svg></button>
+    </div>
+  </main>
+
+  <footer class="ctl">
+    <div class="speed">
+      <div class="speed-head">
+        <span class="label" data-t="speed">速度</span>
+        <div class="seg" id="speedSeg" role="radiogroup" data-t-aria="speedPresets">
+          <button type="button" role="radio" data-v="30" data-t="slow">慢</button>
+          <button type="button" role="radio" data-v="60" data-t="medium">中</button>
+          <button type="button" role="radio" data-v="100" data-t="fast">快</button>
+        </div>
+        <output id="speedVal" for="speed">70%</output>
+      </div>
+      <input id="speed" type="range" min="20" max="100" step="5" value="70" data-t-aria="speed">
+    </div>
+    <div class="actions">
+      <label class="avoid">
+        <span class="switch"><input id="avoid" type="checkbox" role="switch" checked><span></span></span>
+        <span><span data-t="avoid">避障</span><small id="avoidHint" data-t="avoidOn">前方过近时禁止前进</small></span>
+      </label>
+      <button id="stop" class="btn danger stop" type="button"><svg class="i"><use href="#i-stop"/></svg><span data-t="stop">停车</span></button>
+    </div>
+    <p class="kbdhint" data-t="kbdHint"></p>
+  </footer>
+</div>
+
+<dialog id="settings" class="sheet" aria-labelledby="setTitle">
+  <div class="sheet-head">
+    <h2 id="setTitle" data-t="settings">设置</h2>
+    <button class="icon-btn" type="button" data-close data-t-tip="close"><svg class="i"><use href="#i-x"/></svg></button>
+  </div>
+  <div class="sheet-body">
+    <h3 data-t="secControl">操控</h3>
+    <div class="field col">
+      <span data-t="layout">操控方式</span>
+      <div class="seg" id="layoutSeg" role="radiogroup" data-t-aria="layout">
+        <button type="button" role="radio" data-v="joystick" data-t="layoutJoystick">摇杆</button>
+        <button type="button" role="radio" data-v="split" data-t="layoutSplit">双手</button>
+        <button type="button" role="radio" data-v="tank" data-t="layoutTank">坦克</button>
+        <button type="button" role="radio" data-v="buttons" data-t="layoutButtons">按键</button>
+      </div>
+      <small id="layoutHint"></small>
+    </div>
+    <label class="field" id="floatField"><span><span data-t="floating">浮动摇杆</span><small data-t="floatingHint"></small></span>
+      <span class="switch"><input id="optFloating" type="checkbox" role="switch"><span></span></span></label>
+    <label class="field" id="leftyField"><span><span data-t="lefty">左手模式</span><small data-t="leftyHint"></small></span>
+      <span class="switch"><input id="optLefty" type="checkbox" role="switch"><span></span></span></label>
+    <div class="field col"><div><label for="optSteer" data-t="steer">转向灵敏度</label><output id="steerVal" for="optSteer"></output></div>
+      <input id="optSteer" type="range" min="30" max="100" step="5"></div>
+    <div class="field col"><div><label for="optExpo" data-t="expo">精细控制</label><output id="expoVal" for="optExpo"></output></div>
+      <input id="optExpo" type="range" min="0" max="100" step="5" aria-describedby="expoHint"><small id="expoHint" data-t="expoHint"></small></div>
+    <label class="field" id="hapticField"><span><span data-t="haptics">触感反馈</span><small data-t="hapticsHint"></small></span>
+      <span class="switch"><input id="optHaptics" type="checkbox" role="switch"><span></span></span></label>
+
+    <h3 data-t="secLook">外观</h3>
+    <div class="field col">
+      <span data-t="theme">主题</span>
+      <div class="seg" id="themeSeg" role="radiogroup" data-t-aria="theme">
+        <button type="button" role="radio" data-v="auto" data-t="themeAuto">自动</button>
+        <button type="button" role="radio" data-v="dark" data-t="themeDark">深色</button>
+        <button type="button" role="radio" data-v="light" data-t="themeLight">浅色</button>
+      </div>
+    </div>
+    <div class="field"><span data-t="accent">强调色</span>
+      <div class="swatches" id="accentSeg" role="radiogroup" data-t-aria="accent">
+        <button type="button" role="radio" data-v="teal" aria-label="Teal"></button>
+        <button type="button" role="radio" data-v="blue" aria-label="Blue"></button>
+        <button type="button" role="radio" data-v="violet" aria-label="Violet"></button>
+        <button type="button" role="radio" data-v="amber" aria-label="Amber"></button>
+        <button type="button" role="radio" data-v="pink" aria-label="Pink"></button>
+      </div>
+    </div>
+    <label class="field"><span data-t="language">语言</span>
+      <select id="optLang">
+        <option value="auto" data-t="langAuto">跟随系统</option>
+        <option value="zh">中文</option>
+        <option value="en">English</option>
+        <option value="it">Italiano</option>
+      </select></label>
+
+    <h3 data-t="secLink">连接</h3>
+    <form class="field col" id="tokenForm">
+      <label for="optToken" data-t="token">访问口令</label>
+      <div class="token-row">
+        <input id="optToken" type="password" autocomplete="off" autocapitalize="off" spellcheck="false">
+        <button class="btn" type="submit" data-t="save">保存</button>
+      </div>
+      <small data-t="tokenHint"></small>
+    </form>
+
+    <h3 data-t="secAbout">关于</h3>
+    <dl class="about" id="about"></dl>
+    <h3 data-t="secKeys">键盘与手柄</h3>
+    <div class="kbd">
+      <span><kbd>↑↓←→</kbd> <kbd>WASD</kbd></span><span data-t="keyDrive"></span>
+      <span><kbd>Space</kbd></span><span data-t="keyStop"></span>
+      <span><kbd>+</kbd> <kbd>−</kbd></span><span data-t="keySpeed"></span>
+      <span><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd></span><span data-t="keyPreset"></span>
+      <span><svg class="i"><use href="#i-gamepad"/></svg></span><span data-t="keyPad"></span>
+    </div>
+    <p><button id="resetBtn" class="btn ghost" type="button"><svg class="i"><use href="#i-reset"/></svg><span data-t="resetAll">恢复默认设置</span></button></p>
+  </div>
+</dialog>
+
+<div id="toasts" aria-live="polite"></div>
+<div id="announce" class="sr-only" aria-live="assertive"></div>
+<script><!--@js--></script>
+</body>
+</html>

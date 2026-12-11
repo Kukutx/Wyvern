@@ -287,6 +287,11 @@ class Motion:
         self._dr = [0.0, 0.0, 0.0]
         self._dr_reliable = True
 
+    def mark_pose_unreliable(self) -> None:
+        """外部（如网页手动驾驶）直接控制过小车：没有码盘时推算位置作废。"""
+        if not self.closed_loop:
+            self._dr_reliable = False
+
     def emergency_stop(self) -> CarStatus:
         """用户急停：立即停车，并取消本轮剩余动作。"""
         self.abort.set()

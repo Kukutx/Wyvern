@@ -1,0 +1,807 @@
+{
+  "title": {
+    "zh": "Wyvern AI 网关",
+    "en": "Wyvern AI Gateway",
+    "it": "Gateway AI Wyvern"
+  },
+  "brand": {
+    "zh": "Wyvern AI",
+    "en": "Wyvern AI",
+    "it": "Wyvern AI"
+  },
+  "linkConnecting": {
+    "zh": "连接中…",
+    "en": "Connecting…",
+    "it": "Connessione in corso…"
+  },
+  "linkOk": {
+    "zh": "小车在线",
+    "en": "Car online",
+    "it": "Auto online"
+  },
+  "linkCarDown": {
+    "zh": "连不上小车",
+    "en": "Car unreachable",
+    "it": "Auto non raggiungibile"
+  },
+  "linkDown": {
+    "zh": "网关未响应",
+    "en": "Gateway not responding",
+    "it": "Il gateway non risponde"
+  },
+  "linkAuth": {
+    "zh": "需要口令",
+    "en": "Token required",
+    "it": "Token richiesto"
+  },
+  "bannerDown": {
+    "zh": "网关没有响应。确认电脑上的 wyvern-ai web 还在运行。",
+    "en": "The gateway isn't responding. Check that wyvern-ai web is still running on the computer.",
+    "it": "Il gateway non risponde. Controlla che wyvern-ai web sia ancora in esecuzione sul computer."
+  },
+  "bannerAuth": {
+    "zh": "网关要求访问口令。用启动时终端里打印的完整链接打开，或在设置里填入口令。",
+    "en": "The gateway requires an access token. Open the full link printed in the terminal at startup, or enter the token in Settings.",
+    "it": "Il gateway richiede un token di accesso. Apri il link completo stampato nel terminale all'avvio oppure inserisci il token nelle Impostazioni."
+  },
+  "retry": {
+    "zh": "重试",
+    "en": "Retry",
+    "it": "Riprova"
+  },
+  "enterToken": {
+    "zh": "输入口令",
+    "en": "Enter token",
+    "it": "Inserisci token"
+  },
+  "estop": {
+    "zh": "急停",
+    "en": "Stop",
+    "it": "Stop"
+  },
+  "chat": {
+    "zh": "对话",
+    "en": "Conversation",
+    "it": "Conversazione"
+  },
+  "emptyTitle": {
+    "zh": "用一句话指挥小车",
+    "en": "Drive the car with words",
+    "it": "Guida l'auto a parole"
+  },
+  "emptyText": {
+    "zh": "打字或点麦克风说话，例如“前进 50 厘米然后右转”。模型会把指令拆成具体动作，每一步都显示在这里。",
+    "en": "Type or tap the mic and say something like \"go forward 50 cm, then turn right\". The model breaks it into concrete moves and shows each step here.",
+    "it": "Scrivi o tocca il microfono e di' per esempio \"vai avanti di 50 cm e poi gira a destra\". Il modello lo scompone in movimenti concreti e mostra qui ogni passo."
+  },
+  "examples": {
+    "zh": "示例指令",
+    "en": "Example commands",
+    "it": "Comandi di esempio"
+  },
+  "chip1": {
+    "zh": "前进 50 厘米",
+    "en": "Go forward 50 cm",
+    "it": "Vai avanti di 50 cm"
+  },
+  "chip2": {
+    "zh": "右转 90 度",
+    "en": "Turn right 90 degrees",
+    "it": "Gira a destra di 90 gradi"
+  },
+  "chip3": {
+    "zh": "走一个边长 50 厘米的正方形",
+    "en": "Drive a square with 50 cm sides",
+    "it": "Percorri un quadrato di 50 cm di lato"
+  },
+  "chip4": {
+    "zh": "看看前面有多远",
+    "en": "How far is the obstacle ahead?",
+    "it": "Quanto è lontano l'ostacolo davanti?"
+  },
+  "chip5": {
+    "zh": "后退 30 厘米",
+    "en": "Back up 30 cm",
+    "it": "Torna indietro di 30 cm"
+  },
+  "inputLabel": {
+    "zh": "给小车的指令",
+    "en": "Command for the car",
+    "it": "Comando per l'auto"
+  },
+  "placeholder": {
+    "zh": "输入给小车的指令…",
+    "en": "Type a command for the car…",
+    "it": "Scrivi un comando per l'auto…"
+  },
+  "mic": {
+    "zh": "语音输入",
+    "en": "Voice input",
+    "it": "Inserimento vocale"
+  },
+  "send": {
+    "zh": "发送",
+    "en": "Send",
+    "it": "Invia"
+  },
+  "thinking": {
+    "zh": "正在执行",
+    "en": "Working",
+    "it": "In esecuzione"
+  },
+  "noReply": {
+    "zh": "（没有回复）",
+    "en": "(no reply)",
+    "it": "(nessuna risposta)"
+  },
+  "carStatus": {
+    "zh": "小车状态",
+    "en": "Car status",
+    "it": "Stato dell'auto"
+  },
+  "moving": {
+    "zh": "行驶中",
+    "en": "Moving",
+    "it": "In movimento"
+  },
+  "blocked": {
+    "zh": "前方有障碍",
+    "en": "Obstacle ahead",
+    "it": "Ostacolo davanti"
+  },
+  "distance": {
+    "zh": "前方距离",
+    "en": "Distance ahead",
+    "it": "Distanza frontale"
+  },
+  "mapAria": {
+    "zh": "地图俯视图：小车位置和朝向、走过的轨迹、障碍、记住的地点和规划的路线。点按添加途经点，拖动画路线。键盘：Tab 选中地图后用方向键移动光标，Enter 加途经点。",
+    "en": "Top-down map: car position and heading, trail, obstacles, saved places and planned route. Tap to add waypoints, drag to draw a route. Keyboard: Tab to the map, move the cursor with the arrow keys, press Enter to add a waypoint.",
+    "it": "Mappa dall'alto: posizione e direzione dell'auto, traccia, ostacoli, luoghi salvati e percorso pianificato. Tocca per aggiungere punti, trascina per disegnare un percorso. Tastiera: con Tab seleziona la mappa, sposta il cursore con le frecce e premi Invio per aggiungere un punto."
+  },
+  "pose": {
+    "zh": "位置 ({x}, {y}) cm · 朝向 {h}°",
+    "en": "Position ({x}, {y}) cm · heading {h}°",
+    "it": "Posizione ({x}, {y}) cm · direzione {h}°"
+  },
+  "clearTrail": {
+    "zh": "清除轨迹",
+    "en": "Clear trail",
+    "it": "Cancella traccia"
+  },
+  "newChat": {
+    "zh": "新对话",
+    "en": "New conversation",
+    "it": "Nuova conversazione"
+  },
+  "resetChat": {
+    "zh": "已开始新对话",
+    "en": "Started a new conversation",
+    "it": "Nuova conversazione avviata"
+  },
+  "stopped": {
+    "zh": "已急停",
+    "en": "Stopped",
+    "it": "Auto fermata"
+  },
+  "stopFailed": {
+    "zh": "急停请求失败，请直接关掉小车电源",
+    "en": "Stop request failed. Switch the car off directly.",
+    "it": "Richiesta di stop fallita. Spegni direttamente l'auto."
+  },
+  "stepMove": {
+    "zh": "直行 {cm} cm",
+    "en": "Forward {cm} cm",
+    "it": "Avanti di {cm} cm"
+  },
+  "stepBack": {
+    "zh": "后退 {cm} cm",
+    "en": "Reverse {cm} cm",
+    "it": "Indietro di {cm} cm"
+  },
+  "stepLeft": {
+    "zh": "左转 {deg}°",
+    "en": "Turn left {deg}°",
+    "it": "Gira a sinistra di {deg}°"
+  },
+  "stepRight": {
+    "zh": "右转 {deg}°",
+    "en": "Turn right {deg}°",
+    "it": "Gira a destra di {deg}°"
+  },
+  "stepDrive": {
+    "zh": "摇杆 x={x} y={y}，速度 {speed}，{ms} ms",
+    "en": "Joystick x={x} y={y}, speed {speed}, {ms} ms",
+    "it": "Joystick x={x} y={y}, velocità {speed}, {ms} ms"
+  },
+  "stepStop": {
+    "zh": "停车",
+    "en": "Stop",
+    "it": "Stop"
+  },
+  "stepWait": {
+    "zh": "等待 {s} 秒",
+    "en": "Wait {s} s",
+    "it": "Attesa di {s} s"
+  },
+  "stepStatus": {
+    "zh": "读取状态：前方 {d} cm",
+    "en": "Read status: {d} cm ahead",
+    "it": "Lettura stato: {d} cm davanti"
+  },
+  "stepBlocked": {
+    "zh": "（前方有障碍，已停）",
+    "en": " (obstacle ahead, stopped)",
+    "it": " (ostacolo davanti, auto fermata)"
+  },
+  "stepAborted": {
+    "zh": "（已手动停车）",
+    "en": " (stopped manually)",
+    "it": " (stop manuale)"
+  },
+  "stepFailed": {
+    "zh": "（失败：{e}）",
+    "en": " (failed: {e})",
+    "it": " (non riuscito: {e})"
+  },
+  "err_busy": {
+    "zh": "上一条指令还在执行，等它结束或先急停。",
+    "en": "The previous command is still running. Wait for it to finish or press Stop.",
+    "it": "Il comando precedente è ancora in corso. Attendi che finisca o premi Stop."
+  },
+  "err_empty": {
+    "zh": "指令是空的。",
+    "en": "The command is empty.",
+    "it": "Il comando è vuoto."
+  },
+  "err_too_long": {
+    "zh": "指令太长了，请控制在 500 字以内。",
+    "en": "The command is too long. Keep it under 500 characters.",
+    "it": "Il comando è troppo lungo. Usa al massimo 500 caratteri."
+  },
+  "err_unauthorized": {
+    "zh": "口令不对或缺失。",
+    "en": "The token is missing or wrong.",
+    "it": "Il token manca o non è corretto."
+  },
+  "err_model": {
+    "zh": "模型调用出错，小车已停下。详情见运行网关的终端。",
+    "en": "The model call failed and the car has been stopped. See the gateway terminal for details.",
+    "it": "La chiamata al modello non è riuscita e l'auto è stata fermata. Dettagli nel terminale del gateway."
+  },
+  "err_timeout": {
+    "zh": "等待回复超时，小车可能还在执行，需要时请急停。",
+    "en": "Timed out waiting for a reply. The car may still be moving; press Stop if needed.",
+    "it": "Tempo scaduto in attesa della risposta. L'auto potrebbe essere ancora in movimento: premi Stop se serve."
+  },
+  "err_network": {
+    "zh": "连不上网关。",
+    "en": "Can't reach the gateway.",
+    "it": "Impossibile raggiungere il gateway."
+  },
+  "secVoice": {
+    "zh": "语音",
+    "en": "Voice",
+    "it": "Voce"
+  },
+  "voiceLang": {
+    "zh": "识别语言",
+    "en": "Recognition language",
+    "it": "Lingua di riconoscimento"
+  },
+  "voiceAuto": {
+    "zh": "跟随界面语言",
+    "en": "Same as interface",
+    "it": "Come l'interfaccia"
+  },
+  "autoSend": {
+    "zh": "说完自动发送",
+    "en": "Send when I stop talking",
+    "it": "Invia quando smetto di parlare"
+  },
+  "autoSendHint": {
+    "zh": "关闭后可以先检查识别结果再发送",
+    "en": "Turn off to review the transcript before sending",
+    "it": "Disattiva per controllare il testo prima di inviarlo"
+  },
+  "micUnsupported": {
+    "zh": "当前浏览器不支持语音识别，请用 Chrome 或 Edge。",
+    "en": "This browser doesn't support speech recognition. Use Chrome or Edge.",
+    "it": "Questo browser non supporta il riconoscimento vocale. Usa Chrome o Edge."
+  },
+  "micInsecure": {
+    "zh": "语音输入只能在 localhost 或 https 地址上使用；手机通过局域网 IP 访问时只能打字。",
+    "en": "Voice input only works on localhost or https. Over a LAN IP, as on a phone, you can only type.",
+    "it": "L'inserimento vocale funziona solo su localhost o https. Da un IP di rete locale, come dal telefono, puoi solo scrivere."
+  },
+  "micDenied": {
+    "zh": "麦克风权限被拒绝",
+    "en": "Microphone permission denied",
+    "it": "Permesso del microfono negato"
+  },
+  "micError": {
+    "zh": "语音识别出错：{e}",
+    "en": "Speech recognition error: {e}",
+    "it": "Errore di riconoscimento vocale: {e}"
+  },
+  "showMap": {
+    "zh": "显示地图",
+    "en": "Show map",
+    "it": "Mostra la mappa"
+  },
+  "secLink": {
+    "zh": "连接",
+    "en": "Connection",
+    "it": "Connessione"
+  },
+  "tokenHint": {
+    "zh": "网关监听局域网地址时才需要，启动时终端会打印带口令的链接。",
+    "en": "Only needed when the gateway listens on the local network. The terminal prints a link with the token at startup.",
+    "it": "Serve solo se il gateway è in ascolto sulla rete locale. All'avvio il terminale stampa un link con il token."
+  },
+  "tokenSaved": {
+    "zh": "口令已保存",
+    "en": "Token saved",
+    "it": "Token salvato"
+  },
+  "aboutProvider": {
+    "zh": "模型来源",
+    "en": "Provider",
+    "it": "Provider"
+  },
+  "aboutModel": {
+    "zh": "模型",
+    "en": "Model",
+    "it": "Modello"
+  },
+  "aboutCar": {
+    "zh": "小车",
+    "en": "Car",
+    "it": "Auto"
+  },
+  "aboutServer": {
+    "zh": "网关版本",
+    "en": "Gateway version",
+    "it": "Versione gateway"
+  },
+  "aboutPage": {
+    "zh": "页面版本",
+    "en": "Page version",
+    "it": "Versione pagina"
+  },
+  "secKeys": {
+    "zh": "快捷键",
+    "en": "Shortcuts",
+    "it": "Scorciatoie"
+  },
+  "keySend": {
+    "zh": "发送",
+    "en": "Send",
+    "it": "Invia"
+  },
+  "keyNewline": {
+    "zh": "换行",
+    "en": "New line",
+    "it": "A capo"
+  },
+  "keyStop": {
+    "zh": "急停",
+    "en": "Emergency stop",
+    "it": "Arresto di emergenza"
+  },
+  "keyFocus": {
+    "zh": "跳到输入框",
+    "en": "Focus the input",
+    "it": "Vai al campo di testo"
+  },
+  "stepGoTo": {
+    "zh": "前往 ({x}, {y}) cm",
+    "en": "Go to ({x}, {y}) cm",
+    "it": "Vai a ({x}, {y}) cm"
+  },
+  "stepLine": {
+    "zh": "循迹 {s} 秒",
+    "en": "Follow the line for {s} s",
+    "it": "Segui la linea per {s} s"
+  },
+  "stepScan": {
+    "zh": "扫描 {a}° 到 {b}°",
+    "en": "Scan from {a}° to {b}°",
+    "it": "Scansione da {a}° a {b}°"
+  },
+  "stepScanBest": {
+    "zh": "，最空旷的方向 {deg}°",
+    "en": ", most open at {deg}°",
+    "it": ", direzione più libera {deg}°"
+  },
+  "stepLook": {
+    "zh": "拍照看前方",
+    "en": "Take a photo",
+    "it": "Scatta una foto"
+  },
+  "stepPose": {
+    "zh": "读取位置：({x}, {y})，朝向 {h}°",
+    "en": "Read position: ({x}, {y}), heading {h}°",
+    "it": "Lettura posizione: ({x}, {y}), direzione {h}°"
+  },
+  "stepResetPose": {
+    "zh": "位置归零",
+    "en": "Reset position",
+    "it": "Azzera la posizione"
+  },
+  "stepLost": {
+    "zh": "（丢线，已停）",
+    "en": " (line lost, stopped)",
+    "it": " (linea persa, auto fermata)"
+  },
+  "camera": {
+    "zh": "摄像头",
+    "en": "Camera",
+    "it": "Fotocamera"
+  },
+  "capture": {
+    "zh": "拍一张",
+    "en": "Take photo",
+    "it": "Scatta"
+  },
+  "cameraAlt": {
+    "zh": "摄像头拍到的前方画面",
+    "en": "Camera view ahead of the car",
+    "it": "Immagine della fotocamera davanti all'auto"
+  },
+  "cameraFail": {
+    "zh": "拍照失败",
+    "en": "Couldn't take a photo",
+    "it": "Impossibile scattare la foto"
+  },
+  "aboutFw": {
+    "zh": "小车固件",
+    "en": "Car firmware",
+    "it": "Firmware dell'auto"
+  },
+  "mapSim": {
+    "zh": "模拟器地图",
+    "en": "Simulator map",
+    "it": "Mappa del simulatore"
+  },
+  "mapOdo": {
+    "zh": "地图（码盘里程计）",
+    "en": "Map (wheel odometry)",
+    "it": "Mappa (odometria)"
+  },
+  "mapEst": {
+    "zh": "地图（推算位置）",
+    "en": "Map (estimated position)",
+    "it": "Mappa (posizione stimata)"
+  },
+  "mapUnreliable": {
+    "zh": "没有码盘，手动开过或循迹后位置只是估计，可能偏差较大。",
+    "en": "No wheel encoders: after manual driving or line following the position is only a rough estimate.",
+    "it": "Senza encoder, dopo la guida manuale o l'inseguimento linea la posizione è solo una stima approssimativa."
+  },
+  "mapHint": {
+    "zh": "点地图添加途经点，按住拖动画路线。",
+    "en": "Tap the map to add waypoints, or press and drag to draw a route.",
+    "it": "Tocca la mappa per aggiungere punti, oppure tieni premuto e trascina per disegnare un percorso."
+  },
+  "mapHintNav": {
+    "zh": "点地图添加途经点，按住拖动画路线；会按地图绕开障碍。",
+    "en": "Tap the map to add waypoints, or press and drag to draw a route. The car plans around known obstacles.",
+    "it": "Tocca la mappa per aggiungere punti, oppure tieni premuto e trascina per disegnare un percorso. L'auto aggira gli ostacoli noti."
+  },
+  "routeGo": {
+    "zh": "出发",
+    "en": "Go",
+    "it": "Vai"
+  },
+  "routeUndo": {
+    "zh": "撤销",
+    "en": "Undo",
+    "it": "Annulla"
+  },
+  "routeClear": {
+    "zh": "清除",
+    "en": "Clear",
+    "it": "Cancella"
+  },
+  "routePoints": {
+    "zh": "{n} 个途经点",
+    "en": "{n} waypoints",
+    "it": "{n} punti"
+  },
+  "routeRun": {
+    "zh": "按路线行驶：{d}/{n}",
+    "en": "Following route: {d}/{n}",
+    "it": "Percorso in corso: {d}/{n}"
+  },
+  "routeFull": {
+    "zh": "最多 {n} 个途经点",
+    "en": "Up to {n} waypoints",
+    "it": "Al massimo {n} punti"
+  },
+  "routeDone": {
+    "zh": "路线走完了",
+    "en": "Route complete",
+    "it": "Percorso completato"
+  },
+  "routeBlocked": {
+    "zh": "前方有障碍，路线中止",
+    "en": "Obstacle ahead, route stopped",
+    "it": "Ostacolo davanti, percorso interrotto"
+  },
+  "routeAborted": {
+    "zh": "路线已停止",
+    "en": "Route stopped",
+    "it": "Percorso interrotto"
+  },
+  "routeUnreachable": {
+    "zh": "按目前的地图过不去",
+    "en": "No way through with the current map",
+    "it": "Con la mappa attuale non c'è un passaggio"
+  },
+  "routeFailed": {
+    "zh": "路线没走完：{e}",
+    "en": "Route not completed: {e}",
+    "it": "Percorso non completato: {e}"
+  },
+  "goPlace": {
+    "zh": "去「{name}」",
+    "en": "Go to “{name}”",
+    "it": "Vai a «{name}»"
+  },
+  "placeRun": {
+    "zh": "正在前往「{name}」",
+    "en": "Heading to “{name}”",
+    "it": "In viaggio verso «{name}»"
+  },
+  "placeDone": {
+    "zh": "已到达「{name}」",
+    "en": "Arrived at “{name}”",
+    "it": "Arrivata a «{name}»"
+  },
+  "err_manual": {
+    "zh": "正在手动驾驶，松开方向键 1 秒后再试。",
+    "en": "Manual driving in progress. Release the controls and try again in a second.",
+    "it": "Guida manuale in corso. Rilascia i comandi e riprova tra un secondo."
+  },
+  "err_bad_path": {
+    "zh": "路线无效：点太多或超出范围。",
+    "en": "Invalid route: too many points or out of range.",
+    "it": "Percorso non valido: troppi punti o fuori portata."
+  },
+  "err_bad_args": {
+    "zh": "参数不对。",
+    "en": "Invalid parameters.",
+    "it": "Parametri non validi."
+  },
+  "drive": {
+    "zh": "手动驾驶",
+    "en": "Manual drive",
+    "it": "Guida manuale"
+  },
+  "driveHint": {
+    "zh": "按住方向键行驶，松开即停。键盘用 WASD 或方向键。",
+    "en": "Hold a direction to drive, release to stop. On a keyboard use WASD or the arrow keys.",
+    "it": "Tieni premuta una direzione per guidare, rilascia per fermarti. Da tastiera usa WASD o le frecce."
+  },
+  "driveLocked": {
+    "zh": "AI 或路线正在控制小车，先急停或等它结束。",
+    "en": "The AI or a route is driving. Stop it or wait for it to finish.",
+    "it": "L'IA o un percorso sta guidando. Fermala o attendi che finisca."
+  },
+  "driveStop": {
+    "zh": "停车",
+    "en": "Stop",
+    "it": "Stop"
+  },
+  "dirUL": {
+    "zh": "左前",
+    "en": "Forward left",
+    "it": "Avanti a sinistra"
+  },
+  "dirUR": {
+    "zh": "右前",
+    "en": "Forward right",
+    "it": "Avanti a destra"
+  },
+  "dirDL": {
+    "zh": "左后",
+    "en": "Back left",
+    "it": "Indietro a sinistra"
+  },
+  "dirDR": {
+    "zh": "右后",
+    "en": "Back right",
+    "it": "Indietro a destra"
+  },
+  "camLive": {
+    "zh": "实时画面",
+    "en": "Live view",
+    "it": "Diretta"
+  },
+  "showDrive": {
+    "zh": "显示手动驾驶",
+    "en": "Show manual drive",
+    "it": "Mostra la guida manuale"
+  },
+  "keyDrive": {
+    "zh": "手动驾驶",
+    "en": "Manual drive",
+    "it": "Guida manuale"
+  },
+  "stepLookAround": {
+    "zh": "原地看一圈，更新地图",
+    "en": "Look around and update the map",
+    "it": "Guarda intorno e aggiorna la mappa"
+  },
+  "stepNavigate": {
+    "zh": "规划路线前往 ({x}, {y}) cm",
+    "en": "Navigate to ({x}, {y}) cm",
+    "it": "Naviga verso ({x}, {y}) cm"
+  },
+  "stepExplore": {
+    "zh": "自动探索 {s} 秒",
+    "en": "Explore for {s} s",
+    "it": "Esplora per {s} s"
+  },
+  "stepGetMap": {
+    "zh": "查看地图",
+    "en": "Check the map",
+    "it": "Consulta la mappa"
+  },
+  "stepClearMap": {
+    "zh": "清空地图",
+    "en": "Clear the map",
+    "it": "Cancella la mappa"
+  },
+  "stepRemember": {
+    "zh": "记住地点「{name}」",
+    "en": "Remember this place as “{name}”",
+    "it": "Memorizza questo punto come «{name}»"
+  },
+  "stepGoPlace": {
+    "zh": "前往「{name}」",
+    "en": "Go to “{name}”",
+    "it": "Vai a «{name}»"
+  },
+  "stepForget": {
+    "zh": "删除地点「{name}」",
+    "en": "Forget “{name}”",
+    "it": "Dimentica «{name}»"
+  },
+  "stepFind": {
+    "zh": "找{c}的东西",
+    "en": "Look for something {c}",
+    "it": "Cerca qualcosa di {c}"
+  },
+  "stepFound": {
+    "zh": "：方位 {deg}°，约 {d} cm",
+    "en": ": at {deg}°, about {d} cm",
+    "it": ": a {deg}°, circa {d} cm"
+  },
+  "stepApproach": {
+    "zh": "靠近{c}的东西，停在 {d} cm",
+    "en": "Approach the {c} object, stop at {d} cm",
+    "it": "Avvicinati all'oggetto {c}, fermati a {d} cm"
+  },
+  "stepUnreachable": {
+    "zh": "（按地图过不去）",
+    "en": " (no way through on the map)",
+    "it": " (nessun passaggio sulla mappa)"
+  },
+  "stepNotFound": {
+    "zh": "（没找到）",
+    "en": " (not found)",
+    "it": " (non trovato)"
+  },
+  "color_red": {
+    "zh": "红色",
+    "en": "red",
+    "it": "rosso"
+  },
+  "color_orange": {
+    "zh": "橙色",
+    "en": "orange",
+    "it": "arancione"
+  },
+  "color_yellow": {
+    "zh": "黄色",
+    "en": "yellow",
+    "it": "giallo"
+  },
+  "color_green": {
+    "zh": "绿色",
+    "en": "green",
+    "it": "verde"
+  },
+  "color_cyan": {
+    "zh": "青色",
+    "en": "cyan",
+    "it": "ciano"
+  },
+  "color_blue": {
+    "zh": "蓝色",
+    "en": "blue",
+    "it": "blu"
+  },
+  "color_purple": {
+    "zh": "紫色",
+    "en": "purple",
+    "it": "viola"
+  },
+  "mapBig": {
+    "zh": "放大地图",
+    "en": "Enlarge map",
+    "it": "Ingrandisci la mappa"
+  },
+  "mapCursor": {
+    "zh": "光标 ({x}, {y}) cm",
+    "en": "Cursor ({x}, {y}) cm",
+    "it": "Cursore ({x}, {y}) cm"
+  },
+  "keyMap": {
+    "zh": "地图选中时：方向键移动光标（Shift 走得更远），Enter 或空格加途经点，Backspace 撤销",
+    "en": "With the map focused: arrows move the cursor (Shift for bigger steps), Enter or Space adds a waypoint, Backspace undoes",
+    "it": "Con la mappa selezionata: le frecce spostano il cursore (Maiusc per passi più lunghi), Invio o Spazio aggiunge un punto, Backspace annulla"
+  },
+  "routePoint1": {
+    "zh": "1 个途经点",
+    "en": "1 waypoint",
+    "it": "1 punto"
+  },
+  "mapNoPose": {
+    "zh": "还没有小车位置，稍后再试",
+    "en": "No car position yet, try again shortly",
+    "it": "Posizione dell'auto non ancora disponibile, riprova tra poco"
+  },
+  "places": {
+    "zh": "去：",
+    "en": "Go to:",
+    "it": "Vai a:"
+  },
+  "obj_沙发": {
+    "zh": "沙发",
+    "en": "Sofa",
+    "it": "Divano"
+  },
+  "obj_茶几": {
+    "zh": "茶几",
+    "en": "Coffee table",
+    "it": "Tavolino"
+  },
+  "obj_书架": {
+    "zh": "书架",
+    "en": "Bookshelf",
+    "it": "Libreria"
+  },
+  "obj_红杯子": {
+    "zh": "红杯子",
+    "en": "Red cup",
+    "it": "Tazza rossa"
+  },
+  "obj_蓝球": {
+    "zh": "蓝球",
+    "en": "Blue ball",
+    "it": "Palla blu"
+  },
+  "obj_黄色玩具箱": {
+    "zh": "黄色玩具箱",
+    "en": "Yellow toy box",
+    "it": "Portagiochi giallo"
+  },
+  "obj_绿植": {
+    "zh": "绿植",
+    "en": "Plant",
+    "it": "Pianta"
+  },
+  "obj_内墙": {
+    "zh": "内墙",
+    "en": "Inner wall",
+    "it": "Parete interna"
+  },
+  "distTrend": {
+    "zh": "最近 30 秒的前方距离，虚线是避障距离",
+    "en": "Distance ahead over the last 30 s; the dashed line is the stop distance",
+    "it": "Distanza frontale negli ultimi 30 s; la linea tratteggiata è la distanza di arresto"
+  }
+}
