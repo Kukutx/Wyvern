@@ -17,6 +17,7 @@ La documentazione dei singoli progetti è in cinese. Questo README e la [version
 <!-- projects:start -->
 | Progetto | Scheda | Descrizione |
 | --- | --- | --- |
+| [smart-car](projects/smart-car/) | ESP32 + Python | Auto robot a due motori comandata dal browser del telefono o con istruzioni in linguaggio naturale a un'AI che sa interpretare le immagini; opzionali encoder sulle ruote, inseguimento di linea, scansione con servo, fotocamera e comandi vocali offline |
 | [env-node](projects/env-node/) | ESP32 + BME280 / DHT22 | Nodo ambientale: temperatura, umidità e pressione, grafici delle ultime 24 ore nel browser, integrazione con Prometheus e Home Assistant, Wi-Fi e MQTT configurabili dal telefono, hotspot di riserva |
 | [plant-waterer](projects/plant-waterer/) | Arduino Uno + sensore di umidità del terreno | Irrigatore automatico: annaffia a piccole dosi quando il terreno è secco, con protezione per serbatoio vuoto, guasto del sensore e limite giornaliero, display LCD e simulazione gratuita su Velxio |
 | [ble-beacon](projects/ble-beacon/) | ESP32-C3 + BME280 | Sensore di temperatura e umidità a batteria: si sveglia ogni minuto, trasmette via Bluetooth (BTHome) solo quando i valori cambiano e per il resto del tempo resta in deep sleep; Home Assistant lo rileva da solo, senza Wi-Fi |

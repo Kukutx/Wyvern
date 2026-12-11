@@ -1,0 +1,180 @@
+name: smart-car
+
+on:
+  push:
+    branches: [master]   # PR 分支靠 pull_request 触发，避免每次推送跑两遍
+    paths:
+      - "projects/smart-car/**"
+      - "libraries/Wyvern/**"
+      - "tools/native_test.py"
+      - "ruff.toml"
+      - ".github/workflows/smart-car.yml"
+  pull_request:
+    paths:
+      - "projects/smart-car/**"
+      - "libraries/Wyvern/**"
+      - "tools/native_test.py"
+      - "ruff.toml"
+      - ".github/workflows/smart-car.yml"
+  workflow_dispatch:
+
+# 只读权限即可；同一分支有新提交时取消还在跑的旧任务
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  firmware:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: projects/smart-car/firmware
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.platformio
+          key: pio-${{ runner.os }}-${{ hashFiles('projects/smart-car/firmware/platformio.ini') }}
+      - run: pip install platformio
+      - name: 单元测试（指令解析、访问控制、配置检查；通用逻辑的测试在 libraries.yml）
+        run: pio test -e native
+      - name: 编译期检查生效（口令格式、热点密码、OTA 口令写错时编译失败）
+        run: |
+          cfg() { printf '#include "config.h"\n' | g++ -std=c++11 -fsyntax-only -x c++ -I SmartCar "$@" -; }
+          must_fail() { if cfg "$@" 2>/dev/null; then echo "::error::应该编译失败：$*"; exit 1; fi; }
+          cfg
+          cfg -DAPI_TOKEN='"ci-only-token_0123"' -DOTA_PASSWORD='"12345678"'
+          must_fail -DAPI_TOKEN='"bad token"'
+          must_fail -DAPI_TOKEN='"short"'
+          must_fail -DAP_PASSWORD='"short"'
+          must_fail -DOTA_PASSWORD='"1234567"'
+      - name: 编译真板固件
+        run: pio run -e esp32dev
+      - name: 编译真板固件（带 secrets.h 和口令，覆盖家庭 WiFi 与鉴权分支）
+        run: |
+          cp SmartCar/secrets.example.h SmartCar/secrets.h
+          sed -i 's/#define API_TOKEN ""/#define API_TOKEN "ci-only-token_0123"/' SmartCar/secrets.h
+          grep -q 'ci-only-token_0123' SmartCar/secrets.h
+          pio run -e esp32dev
+          rm SmartCar/secrets.h
+      - name: 编译全部可选模块（码盘、电池、舵机、循迹）
+        run: pio run -e esp32dev-full
+      - name: 编译仿真固件
+        run: pio run -e esp32dev-sim
+      - name: 静态分析（cppcheck，高危缺陷即失败）
+        run: pio check -e esp32dev-full --skip-packages --fail-on-defect=high
+
+  camera:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: projects/smart-car/camera
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.platformio
+          key: pio-cam-${{ runner.os }}-${{ hashFiles('projects/smart-car/camera/platformio.ini') }}
+      - run: pip install platformio
+      - name: 无线升级代码与小车固件是同一份（改一处要同步另一处）
+        run: cmp WyvernCam/ota.h ../firmware/SmartCar/ota.h
+      - name: 编译期检查生效（接入家庭 WiFi 不设口令、口令太短、OTA 口令太短时编译失败）
+        run: |
+          cfg() { printf '#include "config.h"\n' | g++ -std=c++11 -fsyntax-only -x c++ -I WyvernCam "$@" -; }
+          must_fail() { if cfg "$@" 2>/dev/null; then echo "::error::应该编译失败：$*"; exit 1; fi; }
+          cfg
+          cfg -DHOME_WIFI_SSID='"home"' -DCAM_TOKEN='"ci-only-token_0123"'
+          must_fail -DHOME_WIFI_SSID='"home"'
+          must_fail -DCAM_TOKEN='"short"'
+          must_fail -DOTA_PASSWORD='"1234567"'
+      - name: 编译摄像头固件（ESP32-CAM）
+        run: pio run -e esp32cam
+      - name: 编译摄像头固件（带 secrets.h 和口令，覆盖家庭 WiFi 与鉴权分支）
+        run: |
+          cp WyvernCam/secrets.example.h WyvernCam/secrets.h
+          sed -i 's/#define CAM_TOKEN      ""/#define CAM_TOKEN      "ci-only-token_0123"/' WyvernCam/secrets.h
+          grep -q 'ci-only-token_0123' WyvernCam/secrets.h
+          pio run -e esp32cam
+          rm WyvernCam/secrets.h
+
+  voice:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: projects/smart-car/voice
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: arduino/setup-arduino-cli@b3cda96fddef6af6c56b4c5efb5c47e2357935db # v2.1.0
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.arduino15
+          key: arduino-esp32-${{ runner.os }}-v1
+      - name: 安装 esp32 开发板包（Arduino core 3.x，自带 ESP_SR）
+        run: |
+          arduino-cli config init --overwrite
+          arduino-cli config add board_manager.additional_urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          arduino-cli core update-index
+          arduino-cli core install esp32:esp32
+      - name: 编译语音遥控器固件（ESP32-S3 + ESP-SR）
+        run: arduino-cli compile --fqbn "esp32:esp32:esp32s3:FlashSize=16M,PartitionScheme=esp_sr_16,PSRAM=opi" WyvernVoice
+
+  voice-zh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: 编译中文语音遥控器固件（ESP-IDF + esp-sr）
+        uses: espressif/esp-idf-ci-action@e6f5c74232b1ccd4c97ed641f1e48553853f1fd5 # v1.2.0
+        with:
+          esp_idf_version: v5.4.1
+          target: esp32s3
+          path: projects/smart-car/voice/zh-idf
+
+  ai-bridge:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: projects/smart-car/ai-bridge
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.10", "3.13", "3.14"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python-version }}
+      - run: pip install -e ".[all,dev]"
+      - name: 静态检查（ruff 用仓库根目录的 ruff.toml；mypy 查类型）
+        run: |
+          ruff check .
+          mypy wyvern_ai
+      - name: 单元测试（覆盖率低于 85% 即失败）
+        run: pytest -q --cov=wyvern_ai --cov-report=term-missing:skip-covered --cov-fail-under=85
+      - name: 命令行可用（模拟器）
+        run: |
+          wyvern-ai status --car sim
+          wyvern-ai look --car sim --out /tmp/look.png

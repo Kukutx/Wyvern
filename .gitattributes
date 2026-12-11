@@ -1,0 +1,37 @@
+# 统一用 LF 存储文本文件：Windows 上的 Git 也不会把整个文件改成 CRLF，
+# 避免“没改内容却整文件变动”和固件里多出 \r 的问题。
+* text=auto eol=lf
+
+# Windows 脚本必须是 CRLF
+*.bat  text eol=crlf
+*.cmd  text eol=crlf
+*.ps1  text eol=crlf
+
+# 源码语言识别（GitHub 统计和高亮）
+*.ino  linguist-language=C++
+
+# 二进制：不做换行转换、不做文本合并
+# 模糊测试种子是原样的字节输入（常含 \r\n、\0），换行转换会改掉它们
+**/fuzz/corpus/** binary
+*.png    binary
+*.jpg    binary
+*.jpeg   binary
+*.gif    binary
+*.webp   binary
+*.ico    binary
+*.pdf    binary
+*.zip    binary
+*.gz     binary
+*.bin    binary
+*.elf    binary
+*.hex    binary
+*.uf2    binary
+*.stl    binary
+*.step   binary
+*.stp    binary
+*.3mf    binary
+*.wav    binary
+*.mp3    binary
+*.ttf    binary
+*.woff   binary
+*.woff2  binary

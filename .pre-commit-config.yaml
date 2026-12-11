@@ -1,0 +1,38 @@
+# 提交前的本地检查。安装一次：pip install pre-commit && pre-commit install
+# 之后每次 git commit 自动运行；手动全量检查：pre-commit run --all-files
+# 只做检查和无争议的修正，不做代码格式化（格式由各语言的格式化工具和编辑器配置负责）。
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: check-added-large-files    # 防止误提交编译产物、覆盖率文件等大文件
+        args: [--maxkb=300]
+      - id: check-merge-conflict
+      - id: check-yaml
+      - id: check-toml
+      - id: check-json
+      - id: detect-private-key
+      - id: forbid-new-submodules
+
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.30.1
+    hooks:
+      - id: gitleaks                   # 密钥、口令、API key 不进仓库
+
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.7
+    hooks:
+      - id: ruff-check
+
+  - repo: local
+    hooks:
+      - id: no-secrets-h
+        name: secrets.h 不能提交
+        entry: secrets.h 只放本地，复制 secrets.example.h 自行填写
+        language: fail
+        files: (^|/)secrets\.h$
+      - id: no-sdkconfig
+        name: ESP-IDF 的 sdkconfig 不能提交（里面有 menuconfig 填的 WiFi 密码和口令）
+        entry: 只提交 sdkconfig.defaults；sdkconfig 由 idf.py 生成
+        language: fail
+        files: (^|/)sdkconfig(\.old)?$

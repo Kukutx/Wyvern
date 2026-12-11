@@ -1,0 +1,35 @@
+menu "Wyvern 语音遥控器"
+
+    config WYVERN_WIFI_SSID
+        string "WiFi 名称"
+        default "Wyvern-Car"
+        help
+            默认接入小车自己的热点。小车接入了家里 WiFi 时，可以改成家里的 WiFi。
+
+    config WYVERN_WIFI_PASS
+        string "WiFi 密码"
+        default "wyvern123"
+
+    config WYVERN_CAR_URL
+        string "小车地址"
+        default "http://192.168.4.1"
+        help
+            接入小车热点时是 http://192.168.4.1；在家里 WiFi 上填小车的 IP（ESP-IDF 默认不解析 .local）。
+
+    config WYVERN_API_TOKEN
+        string "小车口令（API_TOKEN）"
+        default ""
+
+    config WYVERN_MIC_BCK
+        int "麦克风 SCK 引脚"
+        default 4
+
+    config WYVERN_MIC_WS
+        int "麦克风 WS 引脚"
+        default 5
+
+    config WYVERN_MIC_DIN
+        int "麦克风 SD 引脚"
+        default 6
+
+endmenu
