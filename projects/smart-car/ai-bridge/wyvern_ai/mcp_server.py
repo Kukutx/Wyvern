@@ -18,11 +18,12 @@ import time
 from collections.abc import Callable
 from typing import Any
 
+# 可选依赖：没装时 mypy 也要能过（CI 不一定装 .[mcp]），所以忽略“找不到模块”
 try:
-    import anyio
-    import mcp.types as types
-    from mcp.server.lowlevel import Server
-    from mcp.server.stdio import stdio_server
+    import anyio  # type: ignore[import-not-found, unused-ignore]
+    import mcp.types as types  # type: ignore[import-not-found, unused-ignore]
+    from mcp.server.lowlevel import Server  # type: ignore[import-not-found, unused-ignore]
+    from mcp.server.stdio import stdio_server  # type: ignore[import-not-found, unused-ignore]
 except ImportError as e:  # pragma: no cover - 只在没装可选依赖时走到
     raise SystemExit('MCP 服务器需要官方 SDK：pip install -e ".[mcp]"') from e
 
