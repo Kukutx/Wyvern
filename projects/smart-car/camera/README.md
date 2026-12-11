@@ -16,7 +16,7 @@
 
 1. 复制 `WyvernCam/secrets.example.h` 为 `WyvernCam/secrets.h`。填家里 WiFi 就接入家里；留空则接入小车自己的热点 `Wyvern-Car`。
 2. 用 PlatformIO：在本目录运行 `pio run -t upload`，再 `pio device monitor` 看串口里打印的 IP。
-   用 Arduino IDE：打开 `WyvernCam/WyvernCam.ino`，开发板选 “AI Thinker ESP32-CAM”，“Partition Scheme” 选 “Minimal SPIFFS (1.9MB APP with OTA/128KB SPIFFS)”（默认的 Huge APP 没有升级分区，选它就用不了无线升级；PlatformIO 已在 `platformio.ini` 里设好）。
+   用 Arduino IDE：先在仓库根目录运行一次 `python tools/link_arduino_libs.py`（无线升级代码在共享库 `libraries/Wyvern` 里），再打开 `WyvernCam/WyvernCam.ino`，开发板选 “AI Thinker ESP32-CAM”，“Partition Scheme” 选 “Minimal SPIFFS (1.9MB APP with OTA/128KB SPIFFS)”（默认的 Huge APP 没有升级分区，选它就用不了无线升级；PlatformIO 已在 `platformio.ini` 里设好）。
 3. 没有 MB 底板时，烧录前要把 IO0 接 GND，烧完断开再上电。
 
 ## 使用

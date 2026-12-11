@@ -1,7 +1,7 @@
 #pragma once
 // Wyvern 共享库：Arduino / ESP32 / STM32 / ESP8266 / RP2040 项目共用的基础件。
 //
-// 在草图里 #include <Wyvern.h> 即可使用全部内容（Arduino IDE 也靠这一行找到本库）。
+// 在草图里 #include <Wyvern.h> 即可使用下表的全部内容（最后“单独包含”一组除外），Arduino IDE 也靠这一行找到本库。
 // 只想用某一部分，或在电脑上做单元测试时，直接包含单个 wyvern_*.h。头文件全部平铺在 src/ 下、带 wyvern_ 前缀：
 // Velxio、Wokwi 这类不分目录的网页工作区把文件原样复制进去就能编译，也不会和草图里的同名文件冲突。
 //
@@ -40,10 +40,12 @@
 //     wyvern_servo.h         ServoOut：50Hz 舵机输出
 //     wyvern_watchdog.h      Watchdog：跨平台硬件看门狗（AVR、ESP32、ESP8266、STM32、RP2040、mbed、Uno R4）
 //     wyvern_i2c.h           i2cRecoverBus 卡死的 I2C 总线恢复、i2cScan 扫描设备地址
+//   单独包含（本文件不包含；整个程序只能有一个源文件包含它们，草图里另写一行 #include）
+//     wyvern_ota.h           AuthBackoff 口令退避、Gate 空闲才开端口 → ESP32 无线升级（延迟确认、失败回滚）
 
-#define WYVERN_VERSION "0.2.0"
+#define WYVERN_VERSION "0.3.0"
 #define WYVERN_VERSION_MAJOR 0
-#define WYVERN_VERSION_MINOR 2
+#define WYVERN_VERSION_MINOR 3
 #define WYVERN_VERSION_PATCH 0
 
 #include "wyvern_analog.h"

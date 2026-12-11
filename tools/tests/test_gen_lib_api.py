@@ -170,3 +170,48 @@ def test_check_mode(tmp_path):
     assert gen.main([str(lib), "--check"]) == 0
     (lib / "src" / "demo_hw.h").write_text(HW.replace("读引脚", "读一个引脚"), encoding="utf-8")
     assert gen.main([str(lib), "--check"]) == 1  # 注释改了，文档过期
+
+
+STANDALONE_UMBRELLA = UMBRELLA.replace(
+    "//     demo_hw.h     引脚\n",
+    "//     demo_hw.h     引脚\n//   单独包含（只能被一个源文件包含）\n//     demo_ota.h    无线升级\n",
+)
+
+OTA = """#pragma once
+// 无线升级。
+
+namespace demo {
+namespace ota {
+// 口令退避
+class Backoff {
+ public:
+  bool locked() const { return false; }
+};
+namespace detail {
+inline int state() { return 0; }
+}  // namespace detail
+inline bool begin() { return detail::state() == 0; }
+}  // namespace ota
+}  // namespace demo
+"""
+
+
+def test_standalone_header_is_documented_but_not_included(tmp_path):
+    lib = make_lib(tmp_path, {"Demo.h": STANDALONE_UMBRELLA, "demo_ota.h": OTA})
+    (lib / "README.md").write_text("`demo_math.h`、`demo_hw.h`、`demo_ota.h`；示例 `Blink`\n", encoding="utf-8")
+    text, problems = gen.render(lib)
+    assert problems == []
+    assert "即可全部使用（模块表里“单独包含”的头文件除外）" in text
+    assert "## demo_ota.h\n\n不在 Demo.h 里，用到时单独 `#include <demo_ota.h>`。" in text
+    assert "以下在命名空间 `demo::ota::` 里：\n\n### `class Backoff`" in text
+    assert "- `inline bool begin()`" in text
+    assert "state" not in text  # ota 里的 namespace detail 也不进文档
+    assert "以下在命名空间 `demo::` 里" not in text  # 根命名空间不用注明
+
+
+def test_standalone_header_must_not_be_included(tmp_path):
+    umbrella = STANDALONE_UMBRELLA + '#include "demo_ota.h"\n'
+    lib = make_lib(tmp_path, {"Demo.h": umbrella, "demo_ota.h": OTA})
+    (lib / "README.md").write_text("`demo_math.h`、`demo_hw.h`、`demo_ota.h`；示例 `Blink`\n", encoding="utf-8")
+    _, problems = gen.render(lib)
+    assert problems == ["Demo.h 不该 #include demo_ota.h（模块表里它在“单独包含”一组）"]

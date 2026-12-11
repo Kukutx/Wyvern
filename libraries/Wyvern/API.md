@@ -1,8 +1,8 @@
-# Wyvern 0.2.0 接口文档
+# Wyvern 0.3.0 接口文档
 
 <!-- 本文件由 tools/gen_lib_api.py 从 src/ 的头文件注释生成，请改头文件后重新生成，不要手改。 -->
 
-所有内容在命名空间 `wyvern::` 里。草图里 `#include <Wyvern.h>` 即可全部使用；单元测试可以只包含单个头文件。
+所有内容在命名空间 `wyvern::` 里。草图里 `#include <Wyvern.h>` 即可全部使用（模块表里“单独包含”的头文件除外）；单元测试可以只包含单个头文件。
 
 ## 目录
 
@@ -46,6 +46,10 @@
 - [wyvern_servo.h](#wyvern_servoh)：ServoOut：50Hz 舵机输出
 - [wyvern_watchdog.h](#wyvern_watchdogh)：Watchdog：跨平台硬件看门狗（AVR、ESP32、ESP8266、STM32、RP2040、mbed、Uno R4）
 - [wyvern_i2c.h](#wyvern_i2ch)：i2cRecoverBus 卡死的 I2C 总线恢复、i2cScan 扫描设备地址
+
+**单独包含（本文件不包含；整个程序只能有一个源文件包含它们，草图里另写一行 #include）**
+
+- [wyvern_ota.h](#wyvern_otah)：AuthBackoff 口令退避、Gate 空闲才开端口 → ESP32 无线升级（延迟确认、失败回滚）
 
 ## wyvern_numeric.h
 
@@ -1153,3 +1157,66 @@ void setup() {
 
 - `inline bool i2cRecoverBus(uint8_t sda, uint8_t scl, uint8_t halfPeriodUs = 5)`（需要 Arduino）：让卡住的 I2C 总线恢复空闲。返回 true 表示 SDA、SCL 都已是高电平。halfPeriodUs 是时钟半周期，默认 5 µs（约 100 kHz）。SCL 一直被拉低（短路、从机死锁）时返回 false
 - `template <class TwoWireT> uint8_t i2cScan(TwoWireT& wire, uint8_t* found = nullptr, uint8_t capacity = 0)`（需要 Arduino）：扫描 7 位地址 0x08~0x77（0x00~0x07、0x78~0x7F 是保留地址），应答的地址按从小到大写进 found，最多写 capacity 个；返回应答的设备总数（可能比 capacity 多）
+
+## wyvern_ota.h
+
+不在 Wyvern.h 里，用到时单独 `#include <wyvern_ota.h>`。
+
+ESP32 无线升级（OTA）：同一网络里用 PlatformIO（upload_protocol = espota）或 Arduino IDE 的“网络端口”上传固件，不用每次插 USB 线。在 ArduinoOTA 之上加了口令退避、空闲才开端口和延迟确认（回滚）。
+
+```cpp
+#include <wyvern_ota.h>   // 不在 Wyvern.h 里，要单独包含，而且整个程序只能有一个源文件包含它（见下）
+void setup() {
+  ... 连上 WiFi，MDNS.begin(name) ...
+  wyvern::ota::begin(name, OTA_PASSWORD, stopMotors, resumeAfterFailedUpdate);
+}
+void loop() {
+  wyvern::ota::handle(robotIsIdle());   // 每轮都调用，没设口令也要
+}
+```
+
+安全（以 smart-car 为例的威胁分析见 projects/smart-car/docs/threat-model.md）：
+
+- 只有设置了 OTA_PASSWORD 才开启。ArduinoOTA 用口令做挑战应答，口令本身不在网络上传：Arduino 核心 3.3.1 起是 PBKDF2-HMAC-SHA256（1 万轮），更早的核心是 MD5。
+- 口令连续错 kMaxAuthFails 次就关闭 OTA 端口，第一次 1 分钟，之后每次翻倍，最长 1 小时。既挡住猜口令，也避免有人反复发错口令，让每次 PBKDF2 计算把主循环卡住。
+- handle(idle) 只在调用方说“空闲”且持续 kIdleOpenMs 之后才打开端口（比如小车没在动、没有未过期的指令）。设备在干活的时候端口是关的，网络上的人没法通过 OTA 打断控制循环。
+- 开始写入前调用 onStart：调用方在这里停车、关掉电机驱动。升级过程中 loop 被占住，不处理任何指令。
+- 成功后芯片自动重启；失败（断网、口令错、校验不过）时调用 onAbort，旧固件继续运行。
+- loop 任务挂在任务看门狗上时，写入过程中按进度喂狗，避免中途重启。
+- 固件本身没有签名，知道口令的人可以刷任何固件；口令要足够长且随机（建议 16 位以上）。
+
+回滚：Arduino 核心默认在 setup() 之前就把刚升级的固件标记为可用，新固件只要能启动就不会回滚。这里改成稳定运行 kConfirmMs 后才确认：新固件在这之前崩溃、看门狗重启或断电，下次上电自动回到旧固件。所以真板上 loop 必须每轮调用 handle()（没设口令时也要调用，它负责确认）。做法是覆盖核心的弱符号 verifyRollbackLater()，这个定义在本头文件里，所以只能被一个源文件包含（通常是草图的 .ino）。
+
+分区表要有两个应用分区（如 min_spiffs.csv），改分区后先用 USB 烧一次。
+
+上半部分 AuthBackoff、Gate 是纯逻辑（不依赖 Arduino，电脑上测试），下半部分只在 ESP32 的 Arduino 核心下编译。
+
+以下在命名空间 `wyvern::ota::` 里：
+
+- `constexpr uint8_t kMaxAuthFails = 5`：连续输错这么多次口令就关闭端口
+- `constexpr uint32_t kBaseLockMs = 60000`：第一次关 1 分钟，之后每次翻倍
+- `constexpr uint32_t kMaxLockMs = 3600000`：最长 1 小时
+- `constexpr uint32_t kIdleOpenMs = 3000`：空闲持续这么久才打开端口
+- `constexpr uint32_t kConfirmMs = 30000`：升级后的新固件稳定运行这么久才确认，之前重启就回滚
+
+### `class AuthBackoff`
+
+口令错误退避。时间用 millis()，按无符号差值计算；tick() 每轮调用，过期的锁及时清掉，免得 49.7 天后 millis() 回绕时差值又落进锁定期。
+
+- `bool locked(uint32_t now) const`
+- `uint32_t lockMs() const`
+- `void tick(uint32_t now)`
+- `bool fail(uint32_t now)`：记一次口令错误；返回 true 表示这次开始锁定
+- `void success()`：口令正确：全部清零
+
+### `class Gate`
+
+端口开关：空闲持续 kIdleOpenMs 且没被锁定才打开；一不空闲或被锁定立刻关闭。
+
+- `bool update(bool idle, bool locked, uint32_t now)`
+
+- `using Hook = void (*)()`（需要 Arduino）：onStart / onAbort 回调
+- `constexpr uint16_t kPort = 3232`（需要 Arduino）：espota 默认端口
+- `inline bool begin(const char* hostname, const char* password, Hook onStart, Hook onAbort)`（需要 Arduino）：在 WiFi 和 mDNS 都启动之后调用。password 为空时不开启，返回 false。端口要等第一次 handle(idle=true) 持续 kIdleOpenMs 之后才真正打开。
+- `inline void handle(bool idle = true)`（需要 Arduino）：每次 loop 调用一次（没设口令时也要调用，负责确认新固件）。idle：调用方此刻是否允许升级（小车：没在动、没有未过期的指令）。端口打开时如果有升级请求，会在这里阻塞到升级结束。关闭端口用 ArduinoOTA.end()：UDP 套接字关掉，期间的请求直接被协议栈丢弃，不会排队到之后处理。
+- `inline bool enabled()`（需要 Arduino）：begin() 成功开启了无线升级吗

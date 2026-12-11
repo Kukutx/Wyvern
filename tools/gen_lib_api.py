@@ -12,6 +12,8 @@
 模块分组和一句话简介取自主头文件（library.properties 的 includes=，如 Wyvern.h）开头的模块表；
 --check 同时检查：每个有公开声明的 src/*.h 都在模块表里、都被主头文件 #include（只有 namespace detail
 的内部头文件除外）；README.md 提到了每个公开头文件和每个示例（写成 `名字`）；API.md 与生成结果一致。
+模块表里分组名含“单独包含”的头文件反过来：主头文件不能 #include 它（比如定义了全局符号、只能被一个源文件包含的
+wyvern_ota.h），文档里注明要单独包含。嵌套命名空间（如 wyvern::ota）里的声明前面注明所在命名空间。
 
 用法：
   python tools/gen_lib_api.py                         # 重新生成 libraries/*/API.md
@@ -40,6 +42,7 @@ ENUM_HEAD = re.compile(r"^enum\s+(?:class\s+)?(\w+)")
 NAMESPACE_HEAD = re.compile(r"^namespace\s+(\w+)\s*\{")
 TABLE_GROUP = re.compile(r"^//\s{2,3}(\S.*)$")
 TABLE_ROW = re.compile(r"^//\s{4,}(\w+\.h)\s+(.+)$")
+STANDALONE = "单独包含"  # 模块表里分组名含这几个字：主头文件不包含，用到时单独 #include
 CJK_PUNCT = "。，；：、！？（）「」『』“”"
 
 
@@ -49,6 +52,7 @@ class Item:
     signature: str
     doc: str = ""
     arduino: bool = False
+    ns: str = ""  # 所在命名空间（如 wyvern::ota），只记命名空间一级的声明
     children: list[Item] = field(default_factory=list)
     enumerators: list[tuple[str, str]] = field(default_factory=list)
 
@@ -68,6 +72,7 @@ class Scope:
     documented: bool
     access: str = "public"
     item: Item | None = None
+    name: str = ""  # 命名空间作用域：完整名字（如 wyvern::ota）
 
 
 # ---------- 注释与代码的拆分 ----------
@@ -276,6 +281,8 @@ def parse_header(path: Path) -> Module:
     def add(item: Item):
         parent = current()
         siblings = parent.item.children if parent.kind == "class" and parent.item is not None else items
+        if parent.kind == "namespace":
+            item.ns = parent.name
         for other in siblings:
             if other.kind == item.kind and other.signature == item.signature:
                 # #if / #else 两个分支里的同一个声明：合并成一条，两边都有就不再标“需要 Arduino”
@@ -336,7 +343,9 @@ def parse_header(path: Path) -> Module:
                 ns = NAMESPACE_HEAD.match(text)
                 arduino = is_arduino(pp)
                 if ns:
-                    new_scope = Scope("namespace", depth + 1, documented=ns.group(1) != "detail")
+                    outer = current().name if current().kind == "namespace" else ""
+                    full = f"{outer}::{ns.group(1)}" if outer else ns.group(1)
+                    new_scope = Scope("namespace", depth + 1, documented=ns.group(1) != "detail", name=full)
                 elif CLASS_HEAD.match(text) and not text.rstrip().endswith(";"):
                     sig = (template_prefix + " " if template_prefix else "") + clean_signature(text)
                     item = Item("class", sig, doc, arduino)
@@ -462,6 +471,7 @@ def render(lib: Path) -> tuple[str, list[str]]:
     umbrella = lib / "src" / umbrella_name
     groups, includes = read_umbrella(umbrella)
     listed = {h for _, rows in groups for h, _ in rows}
+    standalone = {h for g, rows in groups if STANDALONE in g for h, _ in rows}
     modules = {p.name: parse_header(p) for p in sorted((lib / "src").glob("*.h")) if p.name != umbrella_name}
     # 只有 namespace detail 的头文件是库内部用的（如 wyvern_isr.h），不进模块表和文档
     headers = [h for h, m in modules.items() if m.items or h in listed]
@@ -469,7 +479,10 @@ def render(lib: Path) -> tuple[str, list[str]]:
     for h in headers:
         if h not in listed:
             problems.append(f"{umbrella_name} 开头的模块表里没有 {h}")
-        if h not in includes:
+        if h in standalone:
+            if h in includes:
+                problems.append(f"{umbrella_name} 不该 #include {h}（模块表里它在“{STANDALONE}”一组）")
+        elif h not in includes:
             problems.append(f"{umbrella_name} 没有 #include {h}")
     problems += [f"{umbrella_name} 的模块表列了不存在的 {h}" for h in sorted(listed - set(headers))]
     readme = lib / "README.md"
@@ -480,13 +493,15 @@ def render(lib: Path) -> tuple[str, list[str]]:
         problems += [f"README.md 没有提到示例 `{e}`" for e in examples if f"`{e}`" not in text]
 
     version = props.get("version", "?")
+    root_ns = props.get("name", lib.name).lower()
+    except_note = f"（模块表里“{STANDALONE}”的头文件除外）" if standalone else ""
     out = [
         f"# {props.get('name', lib.name)} {version} 接口文档",
         "",
         "<!-- 本文件由 tools/gen_lib_api.py 从 src/ 的头文件注释生成，请改头文件后重新生成，不要手改。 -->",
         "",
         f"所有内容在命名空间 `{props.get('name', lib.name).lower()}::` 里。"
-        f"草图里 `#include <{umbrella_name}>` 即可全部使用；单元测试可以只包含单个头文件。",
+        f"草图里 `#include <{umbrella_name}>` 即可全部使用{except_note}；单元测试可以只包含单个头文件。",
         "",
         "## 目录",
         "",
@@ -506,9 +521,17 @@ def render(lib: Path) -> tuple[str, list[str]]:
         mod = modules[h]
         out.append(f"## {h}")
         out.append("")
+        if h in standalone:
+            out.extend([f"不在 {umbrella_name} 里，用到时单独 `#include <{h}>`。", ""])
         if mod.intro:
             out.extend([*mod.intro, ""])
+        shown_ns = root_ns
         for item in mod.items:
+            if item.ns and item.ns != shown_ns:
+                if out[-1] != "":
+                    out.append("")
+                out.extend([f"以下在命名空间 `{item.ns}::` 里：", ""])
+                shown_ns = item.ns
             for line in render_item(item, 3):
                 if line.startswith("#") and out[-1] != "":
                     out.append("")  # 标题前空一行

@@ -62,6 +62,12 @@ Arduino IDE 靠这一行找到本库，所以即使只用其中一部分，也�
 | `wyvern_watchdog.h` | `Watchdog`：硬件看门狗，各平台统一 `begin` / `feed`，可查上次是否看门狗复位 | 是 |
 | `wyvern_i2c.h` | `i2cRecoverBus` 让卡死的 I2C 总线恢复（从机拉住 SDA 时打时钟、发 STOP），`i2cScan` 列出应答的设备地址 | 是 |
 
+下面的头文件不在 `Wyvern.h` 里：它们定义了全局符号，整个程序只能有一个源文件包含，用到时在草图里另写一行 `#include`。
+
+| 头文件 | 内容 | 依赖 Arduino |
+| --- | --- | --- |
+| `wyvern_ota.h` | ESP32 无线升级：设了口令才开，口令连错 5 次关端口（1 分钟起翻倍），设备空闲 3 秒才开端口，新固件稳定 30 秒才确认、之前重启自动回滚。`AuthBackoff`、`Gate` 是纯逻辑 | 逻辑部分否，升级部分只支持 ESP32 |
+
 完整接口见 [API.md](API.md)（由 `python tools/gen_lib_api.py` 从头文件注释生成，CI 检查它和代码一致）。
 
 时间一律由调用方传入（通常是 `millis()`），用无符号减法比较，`millis()` 回绕（约 49.7 天）不影响判断。
