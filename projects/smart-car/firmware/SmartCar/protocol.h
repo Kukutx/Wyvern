@@ -50,6 +50,61 @@ inline bool parseIntArg(const char* s, long lo, long hi, long* out) {
   return true;
 }
 
+// 整个字符串恰好是一个 [lo, hi] 内的十进制小数：可选正负号，1..6 位整数，可选 1..3 位小数。
+// 不接受指数、nan、inf、空格（Arduino 的 String::toFloat 会把 "nan" 变成 NaN，转成整数是未定义行为）。
+inline bool parseFloatArg(const char* s, float lo, float hi, float* out) {
+  long whole = 0;
+  const char* p = parseInt(s, -999999, 999999, &whole);
+  if (p == nullptr) return false;
+  bool neg = s[0] == '-';
+  long frac = 0;
+  long scale = 1;
+  if (*p == '.') {
+    ++p;
+    int digits = 0;
+    while (*p >= '0' && *p <= '9') {
+      if (++digits > 3) return false;
+      frac = frac * 10 + (*p - '0');
+      scale *= 10;
+      ++p;
+    }
+    if (digits == 0) return false;
+  }
+  if (*p != '\0') return false;
+  float v = static_cast<float>(whole < 0 ? -whole : whole) + static_cast<float>(frac) / static_cast<float>(scale);
+  if (neg) v = -v;
+  if (!(v >= lo && v <= hi)) return false;
+  *out = v;
+  return true;
+}
+
+// 从 URL 的查询串里取参数值（不做 %XX 解码，口令只允许不需要转义的字符）。
+// url 可以带路径，例如 "/?token=abc&x=1"；len 为 url 长度（可以不以 '\0' 结尾）。
+// 找到且能放进 out 时返回 true；没找到或太长返回 false，out 置为空串。
+inline bool queryParam(const char* url, size_t len, const char* key, char* out, size_t outSize) {
+  if (out == nullptr || outSize == 0) return false;
+  out[0] = '\0';
+  if (url == nullptr || key == nullptr || key[0] == '\0') return false;
+  size_t i = 0;
+  while (i < len && url[i] != '?') ++i;
+  while (i < len) {
+    ++i;  // 跳过 '?' 或 '&'
+    size_t k = 0;
+    while (key[k] != '\0' && i + k < len && url[i + k] == key[k]) ++k;
+    if (key[k] == '\0' && i + k < len && url[i + k] == '=') {
+      size_t start = i + k + 1;
+      size_t end = start;
+      while (end < len && url[end] != '&' && url[end] != '#' && url[end] != '\0') ++end;
+      if (end - start >= outSize) return false;
+      for (size_t j = start; j < end; ++j) out[j - start] = url[j];
+      out[end - start] = '\0';
+      return true;
+    }
+    while (i < len && url[i] != '&') ++i;
+  }
+  return false;
+}
+
 // 期望下一个字符是 c：是则返回其后一位，否则 nullptr
 inline const char* expect(const char* p, char c) { return (p != nullptr && *p == c) ? p + 1 : nullptr; }
 

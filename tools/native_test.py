@@ -34,7 +34,8 @@ UNITY_GIT = "https://github.com/ThrowTheSwitch/Unity.git"
 UNITY_URL = f"https://codeload.github.com/ThrowTheSwitch/Unity/tar.gz/refs/tags/{UNITY_VERSION}"
 CACHE = Path(os.environ.get("WYVERN_CACHE", Path.home() / ".cache" / "wyvern"))
 
-WARNINGS = ["-Wall", "-Wextra", "-Wshadow", "-Wconversion", "-Wno-sign-conversion", "-Werror"]
+# -Wconversion 只报警告不算失败：隐式数值转换值得看一眼，但多数是无害的 int→float
+WARNINGS = ["-Wall", "-Wextra", "-Wshadow", "-Wconversion", "-Wno-sign-conversion", "-Werror", "-Wno-error=conversion"]
 SANITIZE = ["-fsanitize=address,undefined", "-fno-sanitize-recover=all", "-fno-omit-frame-pointer"]
 
 

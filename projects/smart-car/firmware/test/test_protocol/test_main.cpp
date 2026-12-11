@@ -1,3 +1,4 @@
+#include <string.h>
 #include <unity.h>
 #include "protocol.h"
 
@@ -75,6 +76,55 @@ void test_parse_drive_length_limit() {
   TEST_ASSERT_FALSE(parseDrive(buf, &c));
 }
 
+void test_parse_float() {
+  float v = 0;
+  TEST_ASSERT_TRUE(parseFloatArg("50", -500, 500, &v));
+  TEST_ASSERT_EQUAL_FLOAT(50.0f, v);
+  TEST_ASSERT_TRUE(parseFloatArg("-12.5", -500, 500, &v));
+  TEST_ASSERT_EQUAL_FLOAT(-12.5f, v);
+  TEST_ASSERT_TRUE(parseFloatArg("-0.25", -500, 500, &v));
+  TEST_ASSERT_EQUAL_FLOAT(-0.25f, v);
+  TEST_ASSERT_TRUE(parseFloatArg("+90.125", -1080, 1080, &v));
+  TEST_ASSERT_EQUAL_FLOAT(90.125f, v);
+  TEST_ASSERT_TRUE(parseFloatArg("500", -500, 500, &v));
+  v = 7;
+  const char* bad[] = {"", "nan", "NaN", "inf", "-inf", "1e3", "1.", ".5", "1.2345", "1,5",
+                       " 1", "1 ", "0x1", "--1", "500.001", "-500.5", "9999999"};
+  for (const char* s : bad) {
+    TEST_ASSERT_FALSE_MESSAGE(parseFloatArg(s, -500, 500, &v), s);
+  }
+  TEST_ASSERT_EQUAL_FLOAT(7.0f, v);
+  TEST_ASSERT_FALSE(parseFloatArg(nullptr, 0, 1, &v));
+}
+
+void test_query_param() {
+  char out[16];
+  const char* u = "/?token=abc123&x=1";
+  TEST_ASSERT_TRUE(queryParam(u, strlen(u), "token", out, sizeof(out)));
+  TEST_ASSERT_EQUAL_STRING("abc123", out);
+  TEST_ASSERT_TRUE(queryParam(u, strlen(u), "x", out, sizeof(out)));
+  TEST_ASSERT_EQUAL_STRING("1", out);
+  TEST_ASSERT_FALSE(queryParam(u, strlen(u), "tok", out, sizeof(out)));  // 前缀不算
+  TEST_ASSERT_EQUAL_STRING("", out);
+  const char* v = "/?mytoken=evil&token=good";
+  TEST_ASSERT_TRUE(queryParam(v, strlen(v), "token", out, sizeof(out)));
+  TEST_ASSERT_EQUAL_STRING("good", out);
+  const char* w = "/path?token=#frag";
+  TEST_ASSERT_TRUE(queryParam(w, strlen(w), "token", out, sizeof(out)));
+  TEST_ASSERT_EQUAL_STRING("", out);
+  const char* nq = "/token=abc";
+  TEST_ASSERT_FALSE(queryParam(nq, strlen(nq), "token", out, sizeof(out)));  // 没有 '?'
+  const char* longv = "/?token=0123456789abcdefXYZ";
+  TEST_ASSERT_FALSE(queryParam(longv, strlen(longv), "token", out, sizeof(out)));  // 放不下
+  TEST_ASSERT_EQUAL_STRING("", out);
+  // len 截断：不能读到 len 之后
+  const char* t = "/?token=abcdef";
+  TEST_ASSERT_TRUE(queryParam(t, 11, "token", out, sizeof(out)));
+  TEST_ASSERT_EQUAL_STRING("abc", out);
+  TEST_ASSERT_FALSE(queryParam(nullptr, 0, "token", out, sizeof(out)));
+  TEST_ASSERT_FALSE(queryParam(u, strlen(u), "", out, sizeof(out)));
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_parse_int_basic);
@@ -83,5 +133,7 @@ int main() {
   RUN_TEST(test_parse_drive_ok);
   RUN_TEST(test_parse_drive_rejects);
   RUN_TEST(test_parse_drive_length_limit);
+  RUN_TEST(test_parse_float);
+  RUN_TEST(test_query_param);
   return UNITY_END();
 }

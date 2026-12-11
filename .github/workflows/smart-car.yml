@@ -4,54 +4,88 @@ on:
   push:
     paths:
       - "projects/smart-car/**"
+      - "tools/native_test.py"
       - ".github/workflows/smart-car.yml"
   pull_request:
     paths:
       - "projects/smart-car/**"
+      - "tools/native_test.py"
       - ".github/workflows/smart-car.yml"
   workflow_dispatch:
+
+# 只读权限即可；同一分支有新提交时取消还在跑的旧任务
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   firmware:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: projects/smart-car/firmware
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: ~/.platformio
           key: pio-${{ runner.os }}-${{ hashFiles('projects/smart-car/firmware/platformio.ini') }}
       - run: pip install platformio
-      - name: 单元测试（混控、闭环、里程计、循迹、电池）
+      - name: 单元测试（混控、闭环、里程计、循迹、电池、指令解析、访问控制）
         run: pio test -e native
       - name: 编译真板固件
         run: pio run -e esp32dev
-      - name: 编译真板固件（带 secrets.h，覆盖家庭 WiFi 分支）
+      - name: 编译真板固件（带 secrets.h 和口令，覆盖家庭 WiFi 与鉴权分支）
         run: |
           cp SmartCar/secrets.example.h SmartCar/secrets.h
+          sed -i 's/#define API_TOKEN ""/#define API_TOKEN "ci-only-token_0123"/' SmartCar/secrets.h
           pio run -e esp32dev
           rm SmartCar/secrets.h
       - name: 编译全部可选模块（码盘、电池、舵机、循迹）
         run: pio run -e esp32dev-full
       - name: 编译仿真固件
         run: pio run -e esp32dev-sim
+      - name: 静态分析（cppcheck，高危缺陷即失败）
+        run: pio check -e esp32dev-full --skip-packages --fail-on-defect=high
+
+  # 不经 PlatformIO，用 gcc 开 AddressSanitizer / UndefinedBehaviorSanitizer 和 -Werror 再跑一遍单测，
+  # 用 clang 再编一遍（只查警告），抓越界、溢出和未定义行为
+  firmware-sanitizers:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: gcc + ASan/UBSan
+        run: python3 tools/native_test.py projects/smart-car/firmware
+      - name: clang（警告即失败）
+        run: python3 tools/native_test.py projects/smart-car/firmware --cxx clang++ --no-sanitize
 
   ai-bridge:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: projects/smart-car/ai-bridge
     strategy:
+      fail-fast: false
       matrix:
-        python-version: ["3.10", "3.13"]
+        python-version: ["3.10", "3.13", "3.14"]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python-version }}
       - run: pip install -e ".[all,dev]"

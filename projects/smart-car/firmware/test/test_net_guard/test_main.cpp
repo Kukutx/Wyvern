@@ -1,7 +1,7 @@
 #include <unity.h>
 #include "net_guard.h"
 
-using namespace guard;
+using namespace auth;
 
 static const uint32_t MASK = ip4(255, 255, 255, 0);
 static const uint32_t AP = ip4(192, 168, 4, 1);
@@ -9,6 +9,16 @@ static const uint32_t STA = ip4(192, 168, 1, 50);
 
 void setUp() {}
 void tearDown() {}
+
+void test_token_format() {
+  static_assert(tokenFormatOk(""), "空口令允许");
+  static_assert(tokenFormatOk("abcDEF012-_x"), "12 位");
+  static_assert(!tokenFormatOk("short"), "太短");
+  static_assert(!tokenFormatOk("has space 12345"), "空格");
+  static_assert(!tokenFormatOk("percent%sign-12"), "需要转义的字符");
+  TEST_ASSERT_TRUE(tokenFormatOk("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"));
+  TEST_ASSERT_FALSE(tokenFormatOk("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdefX"));
+}
 
 void test_token_equals() {
   TEST_ASSERT_TRUE(tokenEquals("s3cret-token", "s3cret-token"));
@@ -102,6 +112,7 @@ void test_http_status_mapping() {
 
 int main() {
   UNITY_BEGIN();
+  RUN_TEST(test_token_format);
   RUN_TEST(test_token_equals);
   RUN_TEST(test_via_access_point);
   RUN_TEST(test_ap_clients_always_allowed);

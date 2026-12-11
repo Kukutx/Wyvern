@@ -11,7 +11,18 @@
 #include <stddef.h>
 #include <stdint.h>
 
-namespace guard {
+namespace auth {
+
+// 口令格式（编译期检查用）：留空，或 12~64 个字母、数字、- 和 _。
+// 只用这些字符，页面放进 URL 时不需要转义；12 位随机字符配合失败锁定足以防暴力猜测。
+constexpr bool tokenCharOk(char c) {
+  return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_';
+}
+constexpr bool tokenCharsOk(const char* s) { return *s == '\0' || (tokenCharOk(*s) && tokenCharsOk(s + 1)); }
+constexpr size_t cstrLen(const char* s) { return *s == '\0' ? 0 : 1 + cstrLen(s + 1); }
+constexpr bool tokenFormatOk(const char* s) {
+  return cstrLen(s) == 0 || (cstrLen(s) >= 12 && cstrLen(s) <= 64 && tokenCharsOk(s));
+}
 
 // a.b.c.d → 主机字节序的 32 位整数
 inline uint32_t ip4(uint8_t a, uint8_t b, uint8_t c, uint8_t d) {
@@ -110,4 +121,4 @@ inline const char* message(Access a) {
   return "forbidden";
 }
 
-}  // namespace guard
+}  // namespace auth
