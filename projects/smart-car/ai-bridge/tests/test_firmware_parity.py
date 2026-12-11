@@ -111,10 +111,12 @@ def harness(tmp_path_factory):
     exe = d / "harness"
     includes = {find_header("drive.h").parent, find_header("line.h").parent}
     cmd = [gxx, "-std=c++17", "-O1", *[f"-I{p}" for p in includes], str(src), "-o", str(exe)]
-    subprocess.run(cmd, check=True, capture_output=True)
+    subprocess.run(cmd, check=True, capture_output=True)  # noqa: S603 命令由测试自己拼出，不含外部输入
 
     def run(lines: list[str]) -> list[str]:
-        out = subprocess.run([str(exe)], input="\n".join(lines) + "\n", capture_output=True, text=True, check=True)
+        out = subprocess.run(  # noqa: S603 运行刚编译的测试程序
+            [str(exe)], input="\n".join(lines) + "\n", capture_output=True, text=True, check=True
+        )
         return out.stdout.split("\n")[: len(lines)]
 
     return run

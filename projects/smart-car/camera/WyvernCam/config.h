@@ -16,9 +16,19 @@
 #ifndef CAM_TOKEN
 #define CAM_TOKEN ""          // 留空 = 不校验；设置后需带 X-Token 头或 ?token=（浏览器 <img> 只能用后者）
 #endif
+// 接入家庭 WiFi 时必须设口令：画面没有“只读”可言，不设的话同一网络里谁都能看家里的视频。
+// 只连小车热点时可以留空（热点本身有 WPA2 密码）。口令规则和小车 API_TOKEN 一样至少 12 位。
+static_assert(sizeof(HOME_WIFI_SSID) == 1 || sizeof(CAM_TOKEN) > 1,
+              "接入家庭 WiFi 时必须在 secrets.h 里设置 CAM_TOKEN（否则同一网络里谁都能看摄像头画面）");
+static_assert(sizeof(CAM_TOKEN) == 1 || sizeof(CAM_TOKEN) > 12, "CAM_TOKEN 至少 12 位");
 
-#define CAR_AP_SSID     "Wyvern-Car"   // 与小车固件 config.h 的 AP_SSID / AP_PASSWORD 保持一致
+// 与小车固件的 AP_SSID / AP_PASSWORD 保持一致；小车改了热点密码，这里也要在 secrets.h 里改成一样
+#ifndef CAR_AP_SSID
+#define CAR_AP_SSID     "Wyvern-Car"
+#endif
+#ifndef CAR_AP_PASSWORD
 #define CAR_AP_PASSWORD "wyvern123"
+#endif
 #define MDNS_NAME       "wyvern-cam"   // http://wyvern-cam.local
 #define HTTP_PORT       80             // /capture /status /control
 #define STREAM_PORT     81             // /stream（独立端口，看视频流时不影响拍照）

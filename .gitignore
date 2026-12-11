@@ -28,6 +28,12 @@ __pycache__/
 *.egg-info/
 .venv/
 .pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+.mypy_cache/
+.hypothesis/
+fuzz-artifacts/
 
 # 每台车自己的标定结果
 calibration.json

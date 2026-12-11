@@ -182,16 +182,26 @@ class SimCar:
         d = self.distance()
         return d is not None and d < self.limits["obstacle_cm"]
 
+    def _idle(self, t: float) -> bool:
+        """t 之后到下一次接口调用之前车都不会动（没有手动指令、闭环动作、循迹和扫描）。"""
+        g, ln, sc = self._goal, self._line, self._scan
+        return (t >= self._until and not (g and g["state"] == "run") and not (ln and ln["state"] == "run")
+                and not (sc and t < sc["end"]))
+
     def _advance(self) -> None:
         now = self.clock.now()
         step = 0.01
         t = self._last
         while t < now - 1e-9:
+            if self._idle(t):
+                # 停着的时间直接跳过：网页开着放一小时，下次读状态不用逐 10ms 补算几十万步
+                self._wheels, self._blocked = (0, 0), False
+                break
             dt = min(step, now - t)
             (left, right), avoid = self._target(t)
             if self.features.get("battery") and self._battery_level() == "critical":
                 left, right = 0, 0
-            self._blocked = bool(avoid and self._obstacle() and left + right > 0)
+            self._blocked = bool(left + right > 0 and avoid and self._obstacle())
             left, right = fw.block_forward(left, right, self._blocked)
             lp, rp = left / MAX_DUTY, right / MAX_DUTY
             v = (lp + rp) / 2 * self.max_cm_per_s
@@ -231,7 +241,8 @@ class SimCar:
             ip="sim",
             mode="line" if ln and ln["state"] == "run" else "manual",
             goal=goal,
-            odometry=tuple(round(v, 1) for v in self._odo) if self.features.get("encoders") else None,
+            odometry=(round(self._odo[0], 1), round(self._odo[1], 1), round(self._odo[2], 1))
+            if self.features.get("encoders") else None,
             battery_v=round(self.battery_v, 2) if self.features.get("battery") else None,
             battery_level=self._battery_level() if self.features.get("battery") else "",
             line_state=ln["state"] if ln else "",

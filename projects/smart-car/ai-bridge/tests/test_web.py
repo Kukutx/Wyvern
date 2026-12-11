@@ -31,19 +31,26 @@ def test_web_endpoints():
     threading.Thread(target=server.serve_forever, daemon=True).start()
     base = f"http://127.0.0.1:{server.server_address[1]}"
     try:
-        page = urllib.request.urlopen(base + "/").read().decode()
+        resp = urllib.request.urlopen(base + "/")  # noqa: S310 本机测试服务
+        page = resp.read().decode()
         assert "Wyvern AI 网关" in page
+        assert resp.headers["X-Frame-Options"] == "DENY"            # 防点击劫持
+        assert "frame-ancestors 'none'" in resp.headers["Content-Security-Policy"]
+        assert resp.headers["Referrer-Policy"] == "no-referrer"
+        assert resp.headers["X-Content-Type-Options"] == "nosniff"
 
-        st = json.loads(urllib.request.urlopen(base + "/api/status").read())
+        resp = urllib.request.urlopen(base + "/api/status")  # noqa: S310
+        assert resp.headers["Cache-Control"] == "no-store" and resp.headers["X-Frame-Options"] == "DENY"
+        st = json.loads(resp.read())
         assert st["status"]["distance_cm"] == 150.0 and "pose" in st
 
-        req = urllib.request.Request(base + "/api/chat", data=json.dumps({"text": "前进"}).encode(),
+        req = urllib.request.Request(base + "/api/chat", data=json.dumps({"text": "前进"}).encode(),  # noqa: S310
                                      headers={"Content-Type": "application/json"}, method="POST")
-        out = json.loads(urllib.request.urlopen(req).read())
+        out = json.loads(urllib.request.urlopen(req).read())  # noqa: S310
         assert out["reply"] == "收到：前进"
         assert out["actions"] == ["直行 10 cm"]
 
-        req = urllib.request.Request(base + "/api/stop", data=b"", method="POST")
-        assert json.loads(urllib.request.urlopen(req).read())["ok"]
+        req = urllib.request.Request(base + "/api/stop", data=b"", method="POST")  # noqa: S310
+        assert json.loads(urllib.request.urlopen(req).read())["ok"]  # noqa: S310
     finally:
         server.shutdown()

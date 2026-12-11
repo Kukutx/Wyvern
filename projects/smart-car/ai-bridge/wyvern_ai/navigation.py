@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from .camera import Image
+from .guard import open_private
 from .mapping import OccupancyGrid, Point, ray_end
 from .motion import Motion, MotionResult
 
@@ -102,7 +103,8 @@ class Navigator:
         data = {"version": 1, "grid": self.grid.to_dict(),
                 "places": {k: [round(c, 1) for c in v] for k, v in self.places.items()}}
         tmp = self.path.with_name(self.path.name + ".tmp")
-        tmp.write_text(json.dumps(data, ensure_ascii=False) + "\n", encoding="utf-8")
+        with open_private(tmp) as f:             # 地点名和坐标，只给自己读
+            f.write(json.dumps(data, ensure_ascii=False) + "\n")
         tmp.replace(self.path)
 
     def clear(self) -> None:

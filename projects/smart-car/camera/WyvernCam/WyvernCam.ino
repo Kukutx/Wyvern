@@ -168,6 +168,10 @@ $('#f').onclick=e=>{e.preventDefault();flash^=1;fetch('control'+q+j+'flash='+fla
 
 static esp_err_t indexHandler(httpd_req_t* req) {
   httpd_resp_set_type(req, "text/html; charset=utf-8");
+  // 不许被别的网站嵌入（防点击劫持），不带 Referer（地址里可能有 ?token=）
+  httpd_resp_set_hdr(req, "X-Frame-Options", "DENY");
+  httpd_resp_set_hdr(req, "Content-Security-Policy", "frame-ancestors 'none'");
+  httpd_resp_set_hdr(req, "Referrer-Policy", "no-referrer");
   return httpd_resp_send(req, kIndex, sizeof(kIndex) - 1);
 }
 

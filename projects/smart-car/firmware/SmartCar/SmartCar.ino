@@ -14,6 +14,9 @@
 // 安全：每条指令都有有效期，过期自动停车（网页 FAILSAFE_MS；/api/drive 自带时长，最长 API_MAX_MS；
 //       闭环动作和循迹需调用方持续读状态续期，GOAL_LEASE_MS 内没有续期即停）；
 //       避障和电池保护在板子上执行，不依赖手机或 AI。
+//       控制周期卡住（网络库阻塞）时由独立任务刹车，loop 卡死时任务看门狗重启（motor_guard.h）。
+// 访问控制：热点上的客户端放行；家庭网络上的客户端需带口令 API_TOKEN，口令为空时只读（net_guard.h）。
+//       所有指令和参数严格解析，格式不对或超范围返回 400（protocol.h）。详见 docs/security.md。
 
 #include <stdarg.h>
 #include <WiFi.h>
@@ -27,8 +30,11 @@
 #include "encoders.h"
 #include "line.h"
 #include "motor.h"
+#include "motor_guard.h"
+#include "net_guard.h"
 #include "odometry.h"
 #include "pan_servo.h"
+#include "protocol.h"
 #include "sonar.h"
 #include "web_page.h"
 
@@ -42,6 +48,8 @@ Motor leftMotor(PIN_PWMA, PIN_AIN1, PIN_AIN2, 0, INVERT_LEFT);
 Motor rightMotor(PIN_PWMB, PIN_BIN1, PIN_BIN2, 1, INVERT_RIGHT);
 Sonar sonar;
 PanServo servo;
+mguard::ControlWatchdog ctrlGuard;
+auth::AuthThrottle authThrottle(AUTH_MAX_FAILS, AUTH_LOCK_MS);
 
 // ---------- 状态 ----------
 struct Command {
@@ -128,11 +136,11 @@ void setCommand(int x, int y, int speed, bool avoid, uint32_t holdMs) {
   hasClient = true;
 }
 
-// 文本格式 "x,y,speed,avoid"，网页和串口用
+// 文本格式 "x,y,speed,avoid"，网页、WebSocket 和串口用；格式不对或超范围直接拒绝
 bool parseCommand(const char* s, uint32_t holdMs) {
-  int x, y, sp, av;
-  if (sscanf(s, "%d,%d,%d,%d", &x, &y, &sp, &av) != 4) return false;
-  setCommand(x, y, sp, av != 0, holdMs);
+  proto::DriveCmd c;
+  if (!proto::parseDrive(s, &c)) return false;
+  setCommand(c.x, c.y, c.speed, c.avoid, holdMs);
   return true;
 }
 
@@ -213,7 +221,14 @@ String infoJson() {
 }
 
 // ---------- HTTP ----------
-void handleRoot() { http.send_P(200, "text/html; charset=utf-8", INDEX_HTML); }
+// 网页不许被别的网站用 iframe 嵌入（防点击劫持：嵌入后的点击是同源请求，X-Wyvern 头挡不住），
+// 也不带 Referer（地址里可能有 ?token=）
+void handleRoot() {
+  http.sendHeader("X-Frame-Options", "DENY");
+  http.sendHeader("Content-Security-Policy", "frame-ancestors 'none'");
+  http.sendHeader("Referrer-Policy", "no-referrer");
+  http.send_P(200, "text/html; charset=utf-8", INDEX_HTML);
+}
 
 // 会让车动的请求必须带 CLIENT_HEADER（防局域网内跨站触发）。
 // Velxio 网关是否转发自定义请求头未验证，仿真模式下不强制。
@@ -225,10 +240,30 @@ bool clientOk() {
 #endif
 }
 
-bool authorized() {
-  if (strlen(API_TOKEN) == 0) return true;
-  return http.header("X-Token") == API_TOKEN || http.arg("token") == API_TOKEN;
+uint32_t ipToU32(const IPAddress& ip) { return auth::ip4(ip[0], ip[1], ip[2], ip[3]); }
+
+// 请求是否来自小车自己的热点（WPA2 已鉴权）。仿真模式只有 STA，一律按家庭网络处理。
+bool fromAccessPoint(const IPAddress& remote) {
+#if CAR_SIM_MODE
+  (void)remote;
+  return false;
+#else
+  uint32_t sta = WiFi.status() == WL_CONNECTED ? ipToU32(WiFi.localIP()) : 0;
+  return auth::viaAccessPoint(ipToU32(remote), ipToU32(WiFi.softAPIP()), sta, auth::ip4(255, 255, 255, 0));
+#endif
 }
+
+auth::Access checkAccess(const IPAddress& remote, const char* token) {
+  return auth::checkControl(fromAccessPoint(remote), CAR_SIM_MODE, API_TOKEN, token, authThrottle, millis());
+}
+
+// 口令优先取 X-Token 头（AI 网关），其次 ?token=（浏览器页面）
+auth::Access httpAccess() {
+  String token = http.hasHeader("X-Token") ? http.header("X-Token") : http.arg("token");
+  return checkAccess(http.client().remoteIP(), token.c_str());
+}
+
+bool authorized() { return httpAccess() == auth::Access::Allowed; }
 
 // 鉴权 + 防跨站；通过时顺便为闭环动作和循迹续期
 bool guard() {
@@ -236,8 +271,9 @@ bool guard() {
     http.send(403, "text/plain", "missing " CLIENT_HEADER " header");
     return false;
   }
-  if (!authorized()) {
-    http.send(401, "text/plain", "unauthorized");
+  auth::Access a = httpAccess();
+  if (a != auth::Access::Allowed) {
+    http.send(auth::httpStatus(a), "text/plain", auth::message(a));
     return false;
   }
   leaseMs = millis();
@@ -252,12 +288,29 @@ void sendError(int code, const char* msg) {
   http.send(code, "application/json", buf);
 }
 
-int argInt(const char* name, int fallback) {
-  return http.hasArg(name) ? http.arg(name).toInt() : fallback;
+// 查询参数严格解析：没带时用默认值；带了但格式不对或超范围时回 400 并返回 false，调用方直接 return。
+bool argInt(const char* name, long lo, long hi, long fallback, int& out) {
+  long v = fallback;
+  if (http.hasArg(name) && !proto::parseIntArg(http.arg(name).c_str(), lo, hi, &v)) {
+    char msg[64];
+    snprintf(msg, sizeof(msg), "bad %s (integer %ld..%ld)", name, lo, hi);
+    sendError(400, msg);
+    return false;
+  }
+  out = (int)v;
+  return true;
 }
 
-float argFloat(const char* name, float fallback) {
-  return http.hasArg(name) ? http.arg(name).toFloat() : fallback;
+bool argFloat(const char* name, float lo, float hi, float fallback, float& out) {
+  float v = fallback;
+  if (http.hasArg(name) && !proto::parseFloatArg(http.arg(name).c_str(), lo, hi, &v)) {
+    char msg[64];
+    snprintf(msg, sizeof(msg), "bad %s (number %g..%g)", name, (double)lo, (double)hi);
+    sendError(400, msg);
+    return false;
+  }
+  out = v;
+  return true;
 }
 
 void handleDrive() {
@@ -284,13 +337,17 @@ void handleInfo() { http.send(200, "application/json", infoJson()); }
 // GET /api/drive?x=0&y=100&speed=60&ms=800&avoid=1：按摇杆量走 ms 毫秒后自动停
 void handleApiDrive() {
   if (!guard()) return;
-  int ms = drive::clampi(argInt("ms", FAILSAFE_MS), 0, API_MAX_MS);
-  setCommand(argInt("x", 0), argInt("y", 0), argInt("speed", cmd.speed), argInt("avoid", 1) != 0, ms);
+  int x, y, speed, ms, avoid;
+  if (!argInt("x", -100, 100, 0, x) || !argInt("y", -100, 100, 0, y) ||
+      !argInt("speed", 0, 100, cmd.speed, speed) || !argInt("ms", 0, API_MAX_MS, FAILSAFE_MS, ms) ||
+      !argInt("avoid", 0, 1, 1, avoid))
+    return;
+  setCommand(x, y, speed, avoid != 0, (uint32_t)ms);
   sendStatus();
 }
 
+// 停车不设门槛：不要口令、不要请求头。让车更安全的操作谁都可以做。
 void handleApiStop() {
-  if (!guard()) return;
   stopNow();
   sendStatus();
 }
@@ -308,10 +365,12 @@ void startGoal(cl::Kind kind, int dir, long ticks, int speedPct, uint32_t timeou
 void handleApiMove() {
   if (!guard()) return;
 #if ENABLE_ENCODERS
-  float cm = constrain(argFloat("cm", 0), -(float)GOAL_MAX_CM, (float)GOAL_MAX_CM);
+  float cm;
+  int speed;
+  if (!argFloat("cm", -(float)GOAL_MAX_CM, (float)GOAL_MAX_CM, 0, cm) || !argInt("speed", 0, 100, 60, speed)) return;
   long ticks = odo::ticksForDistance(cm, kMmPerTick);
   uint32_t timeout = (uint32_t)min(60000.0f, 2000 + fabsf(cm) * 200);  // 按 ≥5cm/s 估算上限
-  startGoal(cl::Kind::Straight, cm >= 0 ? 1 : -1, ticks, argInt("speed", 60), timeout);
+  startGoal(cl::Kind::Straight, cm >= 0 ? 1 : -1, ticks, speed, timeout);
   sendStatus();
 #else
   sendError(501, "encoders disabled");
@@ -321,10 +380,13 @@ void handleApiMove() {
 void handleApiTurn() {
   if (!guard()) return;
 #if ENABLE_ENCODERS
-  float deg = constrain(argFloat("deg", 0), -(float)GOAL_MAX_DEG, (float)GOAL_MAX_DEG);
+  float deg;
+  int speed;
+  if (!argFloat("deg", -(float)GOAL_MAX_DEG, (float)GOAL_MAX_DEG, 0, deg) || !argInt("speed", 0, 100, 50, speed))
+    return;
   long ticks = odo::ticksForSpin(deg, TRACK_WIDTH_MM, kMmPerTick);
   uint32_t timeout = (uint32_t)min(60000.0f, 2000 + fabsf(deg) * 40);
-  startGoal(cl::Kind::Spin, deg >= 0 ? 1 : -1, ticks, argInt("speed", 50), timeout);
+  startGoal(cl::Kind::Spin, deg >= 0 ? 1 : -1, ticks, speed, timeout);
   sendStatus();
 #else
   sendError(501, "encoders disabled");
@@ -341,12 +403,14 @@ void handleApiPoseReset() {
 void handleApiLine() {
   if (!guard()) return;
 #if ENABLE_LINE
+  int speed, ms;
+  if (!argInt("speed", 0, 100, 50, speed) || !argInt("ms", 0, LINE_MAX_MS, 20000, ms)) return;
   endGoalAndLine(cl::State::Cancelled);
   centerServo();
   setCommand(0, 0, cmd.speed, true, 0);
   mode = Mode::Line;
-  lineRun.speed = drive::clampi(argInt("speed", 50), 20, 100);
-  lineRun.untilMs = millis() + (uint32_t)drive::clampi(argInt("ms", 20000), 0, LINE_MAX_MS);
+  lineRun.speed = drive::clampi(speed, 20, 100);
+  lineRun.untilMs = millis() + (uint32_t)ms;
   lineRun.lostSince = 0;
   lineRun.lastSide = 0;
   lineRun.result = "run";
@@ -360,9 +424,11 @@ void handleApiLine() {
 void handleApiScan() {
   if (!guard()) return;
 #if ENABLE_SERVO && ENABLE_ULTRASONIC
-  int from = drive::clampi(argInt("from", -60), -SERVO_MAX_DEG, SERVO_MAX_DEG);
-  int to = drive::clampi(argInt("to", 60), -SERVO_MAX_DEG, SERVO_MAX_DEG);
-  int step = drive::clampi(abs(argInt("step", 20)), 5, 90);
+  int from, to, step;
+  if (!argInt("from", -SERVO_MAX_DEG, SERVO_MAX_DEG, -60, from) || !argInt("to", -SERVO_MAX_DEG, SERVO_MAX_DEG, 60, to) ||
+      !argInt("step", -90, 90, 20, step))
+    return;
+  step = drive::clampi(abs(step), 5, 90);
   if (to < from) {
     int t = from;
     from = to;
@@ -425,6 +491,10 @@ void otaStopCar() {
 
 // 升级失败、继续用旧固件：重新使能电机驱动（指令早已过期，车不会自己动）
 void otaResumeCar() { digitalWrite(PIN_STBY, HIGH); }
+
+// 车停着、没有未过期的指令、也没在扫描时才允许无线升级：ota.h 只在空闲时打开端口，
+// 车在跑的时候网络上的人没法通过 OTA 握手卡住控制循环
+bool otaIdle() { return output.left == 0 && output.right == 0 && remainingMs() == 0 && !scan.busy; }
 
 void startMdns() {
   if (MDNS.begin(MDNS_NAME)) {
@@ -489,16 +559,37 @@ bool originAllowed(const String& origin) {
 }
 #endif
 
+// 开机时提醒不安全的默认配置
+void warnInsecureDefaults() {
+#if !CAR_SIM_MODE
+  if (strcmp(AP_PASSWORD, AP_DEFAULT_PASSWORD) == 0)
+    Serial.println("[安全] 热点仍是公开的默认密码，附近的人都能连上并控制小车；请在 secrets.h 里设置 AP_PASSWORD");
+  if (strlen(HOME_WIFI_SSID) > 0 && strlen(API_TOKEN) == 0)
+    Serial.println("[安全] 没有设置 API_TOKEN：家庭网络上只能读状态，不能控制；在 secrets.h 里设置后 AI 网关才能开车");
+#else
+  if (strlen(API_TOKEN) == 0) Serial.println("[安全] 仿真模式未设置 API_TOKEN，控制接口对网关开放");
+#endif
+}
+
+// 控制周期看门狗在独立任务里调用：只做引脚操作。STBY 拉低后 TB6612 输出高阻，电机立即失去驱动；
+// 同时把 PWM 清零，接 L298N 等没有 STBY 的驱动板时也能停下
+void brakeFromGuard() {
+  digitalWrite(PIN_STBY, LOW);
+  leftMotor.set(0);
+  rightMotor.set(0);
+}
+
 void setup() {
   Serial.begin(115200);
   delay(200);
   Serial.println("\n== Wyvern 智能小车 " FW_VERSION " ==");
 
   pinMode(PIN_STATUS_LED, OUTPUT);
-  pinMode(PIN_STBY, OUTPUT);
-  digitalWrite(PIN_STBY, HIGH);
+  // 先把两路电机设为刹车，再使能驱动芯片，避免上电瞬间方向脚悬空导致电机抽动
   leftMotor.begin();
   rightMotor.begin();
+  pinMode(PIN_STBY, OUTPUT);
+  digitalWrite(PIN_STBY, HIGH);
   sonar.begin();
   servo.begin();
   enc::begin();
@@ -510,6 +601,7 @@ void setup() {
   clParams.minDuty = MIN_DUTY + 10;
 
   startWifi();
+  warnInsecureDefaults();
 
   http.on("/", handleRoot);
   http.on("/drive", handleDrive);
@@ -536,20 +628,43 @@ void setup() {
       nullptr, 0);
   // 用 lambda 而不是独立函数：Arduino 会给 .ino 里的函数自动生成原型，
   // 放在 #if 外面，仿真模式下 WStype_t 未定义会编译失败。
+  // 鉴权在连接时做一次：热点客户端放行，家庭网络客户端须在 URL 里带 ?token=。
+  // 未通过的连接直接断开；只有通过鉴权的客户端断开时才停车（否则谁都能靠反复连断来干扰）。
   ws.onEvent([](uint8_t num, WStype_t type, uint8_t* payload, size_t len) {
+    static uint32_t authed = 0;  // 第 num 位 = 第 num 个客户端已通过鉴权
+    uint32_t bit = num < 32 ? (1u << num) : 0;
     switch (type) {
-      case WStype_CONNECTED:
-        Serial.printf("[ws] 客户端 %u 已连接\n", num);
+      case WStype_CONNECTED: {
+        char token[72];
+        proto::queryParam((const char*)payload, len, "token", token, sizeof(token));
+        auth::Access a = checkAccess(ws.remoteIP(num), token);
+        if (a == auth::Access::Allowed && bit) {
+          authed |= bit;
+          Serial.printf("[ws] 客户端 %u 已连接\n", num);
+        } else {
+          authed &= ~bit;
+          Serial.printf("[ws] 客户端 %u 被拒绝：%s\n", num, auth::message(a));
+          char msg[96];
+          snprintf(msg, sizeof(msg), "{\"error\":\"%s\"}", auth::message(a));
+          ws.sendTXT(num, msg);
+          ws.disconnect(num);
+        }
         break;
+      }
       case WStype_DISCONNECTED:
-        Serial.printf("[ws] 客户端 %u 断开\n", num);
-        setCommand(0, 0, cmd.speed, cmd.avoid, 0);  // 断开立即停车，不等超时
+        if (authed & bit) {
+          authed &= ~bit;
+          Serial.printf("[ws] 客户端 %u 断开\n", num);
+          setCommand(0, 0, cmd.speed, cmd.avoid, 0);  // 断开立即停车，不等超时
+        }
         break;
       case WStype_TEXT: {
-        char buf[48];
-        size_t n = len < sizeof(buf) - 1 ? len : sizeof(buf) - 1;
-        memcpy(buf, payload, n);
-        buf[n] = '\0';
+        if (!(authed & bit)) break;
+        // 和 HTTP 一样严格：超长或中间夹着 '\0' 的消息整条丢弃，不截断后再解析
+        if (len > proto::MAX_CMD_LEN || memchr(payload, 0, len) != nullptr) break;
+        char buf[proto::MAX_CMD_LEN + 1];
+        memcpy(buf, payload, len);
+        buf[len] = '\0';
         parseCommand(buf, FAILSAFE_MS);
         break;
       }
@@ -558,6 +673,8 @@ void setup() {
     }
   });
 #endif
+  // 仿真器时序不稳定，不开任务看门狗，只保留控制周期看门狗
+  ctrlGuard.begin(brakeFromGuard, CTRL_STALL_MS, !CAR_SIM_MODE);
   Serial.println("[ok] 就绪");
 }
 
@@ -645,11 +762,12 @@ void loop() {
   ws.loop();
 #endif
   pollSerial();
-#if ENABLE_OTA && !CAR_SIM_MODE
-  ota::handle();
+#if !CAR_SIM_MODE
+  ota::handle(otaIdle());  // 没开 OTA 也要调用：负责确认刚升级的固件（见 ota.h）
 #endif
 
   uint32_t now = millis();
+  authThrottle.tick(now);
   updateBattery(now);
   updateScan(now);
   if (!scan.busy) {
@@ -664,6 +782,16 @@ void loop() {
   static uint32_t lastCtrl = 0;
   if (now - lastCtrl >= 10) {
     lastCtrl = now;
+    if (ctrlGuard.tripped()) {
+      // 看门狗刚因控制周期卡住而刹车：取消当前所有动作，从停止状态重新开始，再重新使能驱动
+      stopNow();
+      output = Wheels{0, 0};
+      leftMotor.set(0);
+      rightMotor.set(0);
+      digitalWrite(PIN_STBY, HIGH);
+      ctrlGuard.rearm();
+      Serial.printf("[guard] 控制周期停顿超过 %d ms，已刹车并取消当前动作\n", CTRL_STALL_MS);
+    }
     updateOdometry();
 
     bool alive = hasClient && (now - lastCmdMs < cmdHoldMs);
@@ -707,6 +835,7 @@ void loop() {
     output.right = hard && target.right == 0 ? 0 : drive::rampToward(output.right, target.right, RAMP_STEP);
     leftMotor.set(output.left);
     rightMotor.set(output.right);
+    ctrlGuard.beat(output.left != 0 || output.right != 0);
 
     // 状态灯：正在执行指令时常亮，否则 1Hz 慢闪
     bool busy = alive || goal.running() || mode == Mode::Line || scan.busy;
