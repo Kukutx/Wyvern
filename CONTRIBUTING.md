@@ -30,7 +30,7 @@
 
 - 一个提交做一件事。提交信息用 `<范围>：<做了什么>`，范围是项目名或 `tools`、`docs`、`ci`、`templates`，例如 `env-node：加 Home Assistant 自动发现`。
 - PR 描述写清做了什么、怎么验证的（单元测试、仿真、真板），模板里有检查清单。
-- CI 必须全绿：项目工作流（单元测试、编译、仿真检查，Uno / Nano 项目还有本地仿真）、`repo-check`（工具测试和仓库检查），改了模板时还有 `templates`。
+- CI 必须全绿：项目工作流（单元测试、编译、仿真检查，Uno / Nano 项目还有本地仿真）、`repo-check`（工具测试和仓库检查），改了模板时还有 `templates`，改了文档时还有 `docs`。
 
 ## 文档
 
@@ -39,6 +39,7 @@
 - 会变化的事实（第三方服务的计划和限制、库的版本）注明查阅时间和来源。
 - 不写价格和店铺链接，它们很快失效。
 - 文档里的相对链接由 `check` 自动检查，改名或移动文件后记得跑一遍。
+- 所有 Markdown 文档会生成一个文档站（MkDocs，`docs` 工作流在 PR 上严格构建，死链和坏锚点都算失败）。在 `docs/` 新加文档时，把文件名加进 `tools/site/build_site.py` 的 `GUIDE_ORDER`，再在三份根 README 的文档表里各加一行。本地预览：`pip install -r tools/site/requirements.txt`，`python tools/site/build_site.py`，`mkdocs serve -f build/site-src/mkdocs.yml`。
 
 ## 工具和模板
 
