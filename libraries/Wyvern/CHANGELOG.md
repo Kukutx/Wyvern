@@ -29,6 +29,7 @@
 - 示例 `KnobDimmer`、`StepperCommands`、`NtcThermometer`、`PersistentConfig`、`JsonTelemetry`、`DoorMonitor`、`I2cScanner`。
 - `API.md`：从头文件注释生成的接口文档。
 - 本机单测加 `-Wdouble-promotion`：ESP32、Cortex-M4F 的 FPU 只有单精度，float 被隐式提升成 double 会走软件浮点。
+- CI 的单测在 6 种模拟平台上都开 ASan/UBSan、用 clang 再编一遍，并加一轮 `-m32`（32 位 long，和 ESP32、ARM、RP2040 一致）；`tools/native_test.py` 新增 `--all-envs`、`--flag`，并把 `platformio.ini` 里的 `-W` 警告选项一起带上，`-Wdouble-promotion` 从此在 `-Werror` 下生效。
 - 模糊测试 `fuzz/fuzz_text.cpp`（解析、命令行、按行读、设置记录、JSON 输出）、`fuzz/fuzz_motion.cpp`（步进规划、PID、滤波、混控、闭环、解码、按键），CI 自动发现。
 
 修复

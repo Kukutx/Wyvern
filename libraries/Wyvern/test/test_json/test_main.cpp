@@ -48,9 +48,9 @@ void test_format_fixed_scientific_for_huge_values() {
 
 void test_format_fixed_rejects_non_finite_and_small_buffers() {
   char buf[8] = "keep";
-  TEST_ASSERT_EQUAL(0, formatFixed(buf, sizeof(buf), NAN, 2));
-  TEST_ASSERT_EQUAL(0, formatFixed(buf, sizeof(buf), INFINITY, 2));
-  TEST_ASSERT_EQUAL(0, formatFixed(buf, sizeof(buf), -INFINITY, 2));
+  TEST_ASSERT_EQUAL(0, formatFixed(buf, sizeof(buf), static_cast<double>(NAN), 2));  // glibc 的 NAN 是 float
+  TEST_ASSERT_EQUAL(0, formatFixed(buf, sizeof(buf), static_cast<double>(INFINITY), 2));
+  TEST_ASSERT_EQUAL(0, formatFixed(buf, sizeof(buf), -static_cast<double>(INFINITY), 2));
   TEST_ASSERT_EQUAL_STRING("keep", buf);
   TEST_ASSERT_EQUAL(0, formatFixed(buf, 4, 12.5, 1));  // "12.5" 加结尾要 5 字节
   TEST_ASSERT_EQUAL_STRING("keep", buf);
@@ -112,7 +112,14 @@ void test_json_small_types_are_numbers() {
       .value(static_cast<int8_t>(-5))
       .value('A')
       .value(static_cast<uint16_t>(65535));
+#if defined(__clang__)
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdouble-promotion"  // 这里专门测 float 实参落到 double 重载，不是 bool / int
+#endif
   j.value(static_cast<float>(0.5f)).end();
+#if defined(__clang__)
+#pragma clang diagnostic pop
+#endif
   TEST_ASSERT_TRUE(j.ok());
   TEST_ASSERT_EQUAL_STRING("[200,-5,65,65535,0.50]", j.c_str());
 }
@@ -131,7 +138,8 @@ void test_json_escapes_strings() {
 
 void test_json_non_finite_numbers_become_null() {
   JsonBuffer<64> j;
-  j.beginArray().value(NAN, 1).value(INFINITY).value(-INFINITY, 3).value(1.5f, 1).end();
+  const double inf = static_cast<double>(INFINITY);
+  j.beginArray().value(static_cast<double>(NAN), 1).value(inf).value(-inf, 3).value(1.5, 1).end();
   TEST_ASSERT_TRUE(j.ok());
   TEST_ASSERT_EQUAL_STRING("[null,null,null,1.5]", j.c_str());
 }
