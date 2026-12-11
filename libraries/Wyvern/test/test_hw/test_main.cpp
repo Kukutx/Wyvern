@@ -861,6 +861,46 @@ void test_i2c_scan() {
   TEST_ASSERT_EQUAL(2, i2cScan(bus));
 }
 
+// SHT4x：收到测量命令后过 conversionMs 才有数据，提前读不应答（按模拟的 millis() 计时）
+struct TimedSht4x : MockI2cDevice {
+  uint32_t readyAt = 0;
+  bool measuring = false;
+  bool onWrite(const uint8_t* data, size_t len) override {
+    if (len == 1 && data[0] == 0xFD) {
+      measuring = true;
+      readyAt = millis() + 9;  // 高精度档最长 8.3 ms
+    }
+    return true;
+  }
+  size_t onRead(uint8_t* out, size_t len) override {
+    if (!measuring || len != 6 || static_cast<int32_t>(millis() - readyAt) < 0) return 0;
+    measuring = false;
+    const uint8_t words[6] = {0x66, 0x66, 0, 0x80, 0x00, 0};  // 25 °C 左右、56.5 %RH
+    memcpy(out, words, 6);
+    out[2] = crc8Sensirion(out, 2);
+    out[5] = crc8Sensirion(out + 3, 2);
+    return 6;
+  }
+};
+
+void test_measure_now() {
+  TwoWire bus;
+  TimedSht4x dev;
+  bus.devices[0x44] = &dev;
+  Sht4x sht(0x44, HumidityPrecision::High, 60000);
+  TEST_ASSERT_TRUE(sht.begin(bus, millis()));
+  const uint32_t t0 = millis();
+  TEST_ASSERT_TRUE(measureNow(sht, bus));  // 不等 60 秒的周期
+  TEST_ASSERT_TRUE(millis() - t0 >= 9 && millis() - t0 <= 12);
+  TEST_ASSERT_FLOAT_WITHIN(0.1f, 25.0f, sht.celsius());
+  TEST_ASSERT_TRUE(measureNow(sht, bus));  // 马上再测一次也行
+
+  bus.devices[0x44] = nullptr;  // 拔掉：发命令失败，立刻返回 false，不等超时
+  const uint32_t t1 = millis();
+  TEST_ASSERT_FALSE(measureNow(sht, bus));
+  TEST_ASSERT_TRUE(millis() - t1 < 5);
+}
+
 // 4×3 键盘：按下的键把所在列接到所在行；只有输出低电平的行能把列拉低
 namespace fake_keypad {
 const uint8_t kRows[] = {30, 31, 32, 33};
@@ -1144,6 +1184,7 @@ int main() {
   RUN_TEST(test_analog_defaults_and_millivolts);
   RUN_TEST(test_i2c_recover_bus);
   RUN_TEST(test_i2c_scan);
+  RUN_TEST(test_measure_now);
   RUN_TEST(test_keypad_scan_and_keys);
   RUN_TEST(test_logger_flash_format_strings);
   RUN_TEST(test_modbus_master_de_pin_gap_and_reply);

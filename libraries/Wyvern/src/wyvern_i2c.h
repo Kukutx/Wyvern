@@ -34,6 +34,8 @@
 // - begin() 可以不调用：update() 第一次就会初始化。设备没接或初始化失败时，每个周期重试一次；
 //   连续失败 3 次（不应答、校验错、一直忙）后重新初始化，传感器断电重启后会自己恢复。
 // - 读失败时数值保持上一次的，ok() 变成 false；errors() 是累计失败次数，可以放进状态报告。
+// - 深度睡眠唤醒后测一次就睡这类用法：begin() 之后调用 measureNow(sensor, Wire)，阻塞到读完（BME280
+//   单倍过采样约 10 ms），返回是否读到。
 // - 自己写驱动：继承 I2cSensor<自己的类>，构造时传地址和周期，再实现下面四个函数，初始化、周期测量、
 //   等转换、失败重试和掉线重连都不用再写。这四个函数可以是 private，加一行 friend class wyvern::I2cSensor<自己的类>;
 //
@@ -153,6 +155,7 @@ class I2cSensor {
         tryInit(wire, now);
         return false;
       case Phase::Idle:
+        settling_ = false;
         if (!self().start(wire)) {
           fail(now);
           return false;
@@ -196,6 +199,12 @@ class I2cSensor {
   uint8_t consecutiveErrors() const { return consecutive_; }
   uint8_t address() const { return address_; }
   uint32_t period() const { return period_; }
+  // 下一次 update() 立即开始测量，不等周期。正在初始化、初始化后的稳定时间里、正在测量时不影响；
+  // 和上一次总线操作至少隔 1 ms
+  void startNow() {
+    if (phase_ == Phase::Idle && !settling_) wait_ = 1;
+  }
+
   // 改测量周期，下一次测量起生效。不会短于驱动规定的下限（比如 SCD4x 不能比传感器的节拍短）
   void setPeriod(uint32_t ms) { period_ = ms < minPeriod_ ? minPeriod_ : ms; }
 
@@ -253,6 +262,7 @@ class I2cSensor {
       return false;
     }
     phase_ = r == SensorRead::Done ? Phase::Idle : Phase::Init;  // Busy：settle 后做初始化的下一步
+    settling_ = r == SensorRead::Done;
     setWait(now, settle);
     return true;
   }
@@ -276,6 +286,7 @@ class I2cSensor {
   bool hasReading_ = false;
   bool initPending_ = false;  // 测量结束后重新初始化
   bool periodFromRead_ = false;
+  bool settling_ = false;  // 初始化完成后的稳定时间
   uint8_t initStep_ = 0;
   uint8_t busyLimit_ = 10;
   uint16_t busyRetryMs_ = 5;
@@ -293,6 +304,21 @@ class I2cSensor {
 #include <Arduino.h>
 
 namespace wyvern {
+
+// 同步测一次：立即开始一次测量，等转换完读回，期间阻塞（每毫秒查一次）。深度睡眠唤醒后测一次就睡、或者本来
+// 就隔几秒才读一次、不在乎卡十几毫秒的程序用；读数照常从驱动的取值函数拿。返回是否读到（失败或超时为 false）
+template <class Sensor, class TwoWireT>
+bool measureNow(Sensor& sensor, TwoWireT& wire, uint32_t timeoutMs = 1000) {
+  sensor.startNow();
+  const uint32_t errors = sensor.errors();
+  const uint32_t start = millis();
+  do {
+    if (sensor.update(wire, static_cast<uint32_t>(millis()))) return true;
+    if (sensor.errors() != errors) return false;
+    delay(1);
+  } while (static_cast<uint32_t>(millis()) - start < timeoutMs);
+  return false;
+}
 namespace detail {
 
 inline void i2cDriveLow(uint8_t pin) {

@@ -132,6 +132,9 @@ class Bme280 : public I2cSensor<Bme280> {
   float celsius() const { return celsius_; }
   float humidity() const { return humidity_; }
   float hpa() const { return hpa_; }
+  // 不测气压：省一路转换（单倍过采样时一次测量从约 9.3 ms 缩到 6.4 ms），hpa() 为 NaN。下一次测量起生效
+  void setPressureEnabled(bool on) { pressure_ = on; }
+
   // 芯片是 BME280（有湿度）；初始化之前和 BMP280 都是 false
   bool hasHumidity() const { return chip_ == 0x60; }
   const Bme280Calibration& calibration() const { return cal_; }
@@ -162,13 +165,16 @@ class Bme280 : public I2cSensor<Bme280> {
   template <class TwoWireT>
   bool start(TwoWireT& wire) {
     const uint8_t os = static_cast<uint8_t>(os_);
-    return i2cWriteReg8(wire, address(), 0xF4, static_cast<uint8_t>((os << 5) | (os << 2) | 0x01));
+    measuringPressure_ = pressure_;  // 这次测量按发命令时的设置读和换算
+    const uint8_t osP = measuringPressure_ ? os : 0;
+    return i2cWriteReg8(wire, address(), 0xF4, static_cast<uint8_t>((os << 5) | (osP << 2) | 0x01));
   }
 
   // 数据手册的最长测量时间：1.25 ms + 每路 2.3 ms × 倍数，气压、湿度各加 0.575 ms
   uint16_t conversionMs() const {
     const uint32_t n = 1u << (static_cast<uint8_t>(os_) - 1);
-    uint32_t us = 1250 + 2300 * n + 2300 * n + 575;
+    uint32_t us = 1250 + 2300 * n;
+    if (measuringPressure_) us += 2300 * n + 575;
     if (hasHumidity()) us += 2300 * n + 575;
     return static_cast<uint16_t>((us + 999) / 1000);
   }
@@ -183,12 +189,11 @@ class Bme280 : public I2cSensor<Bme280> {
     if (!i2cReadRegs(wire, address(), 0xF7, b, len)) return SensorRead::Failed;
     const int32_t adcP = (static_cast<int32_t>(b[0]) << 12) | (b[1] << 4) | (b[2] >> 4);
     const int32_t adcT = (static_cast<int32_t>(b[3]) << 12) | (b[4] << 4) | (b[5] >> 4);
-    if (adcT == 0x80000 || adcP == 0x80000) return SensorRead::Failed;  // 跳过测量的标记
+    if (adcT == 0x80000 || (measuringPressure_ && adcP == 0x80000)) return SensorRead::Failed;  // 跳过测量的标记
     int32_t centi, fine;
-    uint32_t pq8;
-    if (!bme280Temperature(cal_, adcT, centi, fine) || !bme280Pressure(cal_, adcP, fine, pq8)) {
-      return SensorRead::Failed;
-    }
+    uint32_t pq8 = 0;
+    if (!bme280Temperature(cal_, adcT, centi, fine)) return SensorRead::Failed;
+    if (measuringPressure_ && !bme280Pressure(cal_, adcP, fine, pq8)) return SensorRead::Failed;
     float rh = NAN;
     if (hasHumidity()) {
       const int32_t adcH = (b[6] << 8) | b[7];
@@ -196,12 +201,14 @@ class Bme280 : public I2cSensor<Bme280> {
       rh = static_cast<float>(bme280Humidity(cal_, adcH, fine)) / 1024.0f;
     }
     celsius_ = static_cast<float>(centi) / 100.0f;
-    hpa_ = static_cast<float>(pq8) / 25600.0f;
+    hpa_ = measuringPressure_ ? static_cast<float>(pq8) / 25600.0f : NAN;
     humidity_ = rh;
     return SensorRead::Done;
   }
 
   Oversampling os_;
+  bool pressure_ = true;
+  bool measuringPressure_ = true;
   uint8_t chip_ = 0;
   Bme280Calibration cal_ = {};
   float celsius_ = NAN;

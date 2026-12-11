@@ -660,6 +660,38 @@ void test_bme280_driver() {
   TEST_ASSERT_TRUE(slow.update(bus2.wire, 113));
 }
 
+// 不测气压：气压过采样写 0，转换时间按两路算；芯片在气压寄存器给“跳过”标记也照常读。startNow 不等周期
+void test_bme280_without_pressure_and_start_now() {
+  FakeBme280 chip(0x60);
+  Bus bus(0x76, &chip);
+  Bme280 env(0x76, 60000);
+  env.setPressureEnabled(false);
+  TEST_ASSERT_TRUE(env.begin(bus.wire, 0));
+  env.startNow();  // 初始化后的稳定时间里不提前
+  env.update(bus.wire, 0);
+  TEST_ASSERT_EQUAL_HEX8(0x21, chip.regs[0xF4]);  // 温度 ×1，气压跳过，强制模式
+  chip.setRaw(0x80000, 519888, 30000);
+  TEST_ASSERT_FALSE(env.update(bus.wire, 6));  // 最长 6.4 ms
+  TEST_ASSERT_TRUE(env.update(bus.wire, 7));
+  TEST_ASSERT_FLOAT_WITHIN(0.001f, 25.08f, env.celsius());
+  TEST_ASSERT_FLOAT_WITHIN(0.001f, 54.997f, env.humidity());
+  TEST_ASSERT_TRUE(isnan(env.hpa()));
+
+  TEST_ASSERT_FALSE(env.update(bus.wire, 1000));  // 周期 60 秒，还没到
+  TEST_ASSERT_EQUAL_HEX8(0x21, chip.regs[0xF4]);
+  chip.regs[0xF4] = 0;
+  env.setPressureEnabled(true);
+  env.startNow();
+  env.update(bus.wire, 1001);
+  TEST_ASSERT_EQUAL_HEX8(0x25, chip.regs[0xF4]);
+  env.startNow();  // 测量中不影响
+  chip.setRaw(415148, 519888, 30000);
+  TEST_ASSERT_FALSE(env.update(bus.wire, 1010));
+  TEST_ASSERT_TRUE(env.update(bus.wire, 1011));
+  TEST_ASSERT_FLOAT_WITHIN(0.001f, 1006.5325f, env.hpa());
+  TEST_ASSERT_FALSE(env.update(bus.wire, 1013));
+}
+
 void test_bmp280_and_wrong_chip() {
   FakeBme280 chip(0x58);
   Bus bus(0x76, &chip);
@@ -1042,6 +1074,7 @@ int main() {
   RUN_TEST(test_aht20_calibrates_and_waits_while_busy);
   RUN_TEST(test_bme280_compensation);
   RUN_TEST(test_bme280_driver);
+  RUN_TEST(test_bme280_without_pressure_and_start_now);
   RUN_TEST(test_bmp280_and_wrong_chip);
   RUN_TEST(test_bh1750);
   RUN_TEST(test_ina219);

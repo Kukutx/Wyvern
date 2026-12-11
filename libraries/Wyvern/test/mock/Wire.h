@@ -31,6 +31,15 @@ class TwoWire {
   int requests = 0;
 
   void begin() {}
+#if defined(MOCK_ESP32_CORE)
+  // ESP32 核心可以指定引脚和频率（0 表示默认 100 kHz）
+  bool begin(int sda, int scl, uint32_t frequency = 0) {
+    (void)sda;
+    (void)scl;
+    (void)frequency;
+    return true;
+  }
+#endif
   void end() {}
   void beginTransmission(uint8_t address) {
     current = address;

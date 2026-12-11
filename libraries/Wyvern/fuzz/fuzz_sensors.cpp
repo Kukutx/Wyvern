@@ -12,7 +12,7 @@
 // - ADS1115：读转换结果之前一定读到过“转换完成”；每个周期选中的输入都转换过、读数对应各自的输入；
 //   写进去的配置的量程、采样率、单次模式和驱动的设置一致；
 // - 时间从任意起点开始、跨大步前进，覆盖 millis() 回绕；中途改配置（SCD4x 的海拔、温度补偿、ASC、气压，
-//   ADS1115 的输入、量程、采样率）。
+//   ADS1115 的输入、量程、采样率）、要求立即测量（startNow）。
 //
 // 运行：python tools/native_fuzz.py libraries/Wyvern -k sensors --time 60
 
@@ -531,9 +531,10 @@ struct Bme280Case {
   Bme280Case(HumidityPrecision prec, uint32_t period)
       : dev(0x76, period, static_cast<Bme280::Oversampling>(1 + static_cast<uint8_t>(prec) * 2)),
         os(1u << (static_cast<uint8_t>(prec) * 2)) {}
-  // 数据手册的最长测量时间（向下取整作为下限）
-  uint32_t conversion(const FuzzBus&) const {
-    double ms = 1.25 + 2.3 * os + 2.3 * os + 0.575;
+  // 数据手册的最长测量时间（向下取整作为下限）；不测气压时少一路
+  uint32_t conversion(const FuzzBus& bus) const {
+    double ms = 1.25 + 2.3 * os;
+    if ((bus.measureCmd >> 2) & 7) ms += 2.3 * os + 0.575;
     if (dev.hasHumidity()) ms += 2.3 * os + 0.575;
     return static_cast<uint32_t>(ms);
   }
@@ -546,8 +547,10 @@ struct Bme280Case {
     const uint8_t* b = bus.last;
     const double adcP = (b[0] << 12) | (b[1] << 4) | (b[2] >> 4);
     const double adcT = (b[3] << 12) | (b[4] << 4) | (b[5] >> 4);
-    CHECK(adcT != 0x80000 && adcP != 0x80000);
-    CHECK(dev.celsius() > -205.0f && dev.celsius() < 205.0f && dev.hpa() >= 0.0f);
+    const bool pressure = (bus.measureCmd >> 2) & 7;  // 发命令时的气压过采样，0 是不测
+    CHECK(adcT != 0x80000 && (!pressure || adcP != 0x80000));
+    CHECK(dev.celsius() > -205.0f && dev.celsius() < 205.0f);
+    CHECK(pressure ? dev.hpa() >= 0.0f : isnan(dev.hpa()));
     if (!dev.hasHumidity()) CHECK(isnan(dev.humidity()));
     if (dev.hasHumidity()) CHECK(dev.humidity() >= 0.0f && dev.humidity() <= 100.0f);
     if (!bus.calibRealistic) return;
@@ -576,7 +579,7 @@ struct Bme280Case {
     v1 = c.p9 * p * p / 2147483648.0;
     v2 = p * c.p8 / 32768.0;
     p = p + (v1 + v2 + c.p7) / 16.0;
-    if (p > 1000.0 && p < 200000.0) CHECK(near(dev.hpa(), p / 100.0, 0.03));
+    if (pressure && p > 1000.0 && p < 200000.0) CHECK(near(dev.hpa(), p / 100.0, 0.03));
     if (dev.hasHumidity()) {
       const double adcH = (b[6] << 8) | b[7];
       double h = tFine - 76800.0;
@@ -644,6 +647,7 @@ void setMeasurementTime(T&, uint8_t) {}
 // 中途改配置
 template <class Case>
 void configure(Input&, FuzzBus&, Case&) {}
+void configure(Input& in, FuzzBus&, Bme280Case& c) { c.dev.setPressureEnabled(in.u8() & 1); }
 void configure(Input& in, FuzzBus&, Scd4xCase& c) {
   switch (in.u8() % 4) {
     case 0:
@@ -698,6 +702,8 @@ void run(Input& in, FuzzBus& bus, Case& c) {
       setMeasurementTime(c.dev, in.u8());
     } else if (op == 0xF3) {
       configure(in, bus, c);
+    } else if (op == 0xF4) {
+      c.dev.startNow();
     } else {
       const int before = bus.transfers;
       const bool measuringBefore = bus.measuring;

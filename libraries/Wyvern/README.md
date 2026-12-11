@@ -50,9 +50,9 @@ Arduino IDE 靠这一行找到本库，所以即使只用其中一部分，也�
 | `wyvern_state.h` | `StateMachine`：状态机的进入时间、上一个状态、“刚进入”信号，状态本身用自己的枚举 | 否 |
 | `wyvern_events.h` | `EventBus`：事件总线，定长订阅表；主循环里 `publish()` 立即分发，中断里 `post()` 排队、`dispatch()` 再分发 | 否 |
 | `wyvern_weather.h` | `dewPointC` 露点、`absoluteHumidity` 绝对湿度、`heatIndexC` 体感温度（美国国家气象局酷热指数算法）、`altitudeM` / `seaLevelHpa` 按气压算海拔和海平面气压；输入无效时得 `NAN` | 否 |
-| `wyvern_i2c.h` | `i2cWrite` / `i2cRead` / `i2cReadReg16` 等读写函数、`i2cScan` 扫描地址、`I2cSensor` 传感器驱动的公共流程（初始化、周期测量、等转换、失败重试、掉线重连）；Arduino 下多出 `i2cRecoverBus`，让卡死的总线恢复（从机拉住 SDA 时打时钟、发 STOP） | 恢复总线的部分是 |
+| `wyvern_i2c.h` | `i2cWrite` / `i2cRead` / `i2cReadReg16` 等读写函数、`i2cScan` 扫描地址、`I2cSensor` 传感器驱动的公共流程（初始化、周期测量、等转换、失败重试、掉线重连，`startNow()` 不等周期立即测）；Arduino 下多出 `measureNow` 同步测一次（深度睡眠唤醒后测完就睡的程序用）和 `i2cRecoverBus`，让卡死的总线恢复（从机拉住 SDA 时打时钟、发 STOP） | 恢复总线的部分是 |
 | `wyvern_humidity.h` | 温湿度传感器 `Sht4x`（SHT40 / 41 / 43 / 45）、`Sht3x`（SHT30 / 31 / 35）、`Aht20`（含 AHT21 / AHT25 / DHT20）：不阻塞，CRC 校验，三档精度 | 否（传 `Wire`） |
-| `wyvern_bme280.h` | `Bme280` 温度、湿度、气压（开机读芯片 ID，BMP280 也能用）：强制模式、可调过采样，补偿按数据手册的整数算法、和 Bosch 官方驱动对照过；断电重启丢了配置会自动重写 | 否（传 `Wire`） |
+| `wyvern_bme280.h` | `Bme280` 温度、湿度、气压（开机读芯片 ID，BMP280 也能用）：强制模式、可调过采样，可以不测气压（省三分之一的测量时间），补偿按数据手册的整数算法、和 Bosch 官方驱动对照过；断电重启丢了配置会自动重写 | 否（传 `Wire`） |
 | `wyvern_bh1750.h` | `Bh1750` 环境光照度：单次测量后自动掉电，三档分辨率，可调测量时间（暗处更灵敏或测直射阳光） | 否（传 `Wire`） |
 | `wyvern_ina219.h` | `Ina219` 电流、电压、功率：按采样电阻阻值自己换算（不用芯片的校准寄存器），四档量程、可设平均次数，超量程有标志 | 否（传 `Wire`） |
 | `wyvern_scd4x.h` | `Scd4x` 二氧化碳浓度、温度、湿度（SCD40 / SCD41）：周期、低功耗、单次（只有 SCD41）三种模式；初始化分步进行、不卡 `loop()`，先问数据好了没有再读，按传感器的节拍对齐；可传气压做补偿，可设海拔、温度补偿、关自动自校准 | 否（传 `Wire`） |
