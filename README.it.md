@@ -1,7 +1,7 @@
 # Wyvern
 
-[![repo-check](https://github.com/Kukutx/Wyvern/actions/workflows/repo-check.yml/badge.svg)](https://github.com/Kukutx/Wyvern/actions/workflows/repo-check.yml)
-[![templates](https://github.com/Kukutx/Wyvern/actions/workflows/templates.yml/badge.svg)](https://github.com/Kukutx/Wyvern/actions/workflows/templates.yml)
+[![repo-check](https://github.com/Kukutx/Wyvern/actions/workflows/repo-check.yml/badge.svg?branch=master)](https://github.com/Kukutx/Wyvern/actions/workflows/repo-check.yml)
+[![templates](https://github.com/Kukutx/Wyvern/actions/workflows/templates.yml/badge.svg?branch=master)](https://github.com/Kukutx/Wyvern/actions/workflows/templates.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 [中文](README.md) · [English](README.en.md) · **Italiano**
@@ -21,6 +21,7 @@ La documentazione dei singoli progetti è in cinese. Questo README e la [version
 | [plant-waterer](projects/plant-waterer/) | Arduino Uno + sensore di umidità del terreno | Irrigatore automatico: annaffia a piccole dosi quando il terreno è secco, con protezione per serbatoio vuoto, guasto del sensore e limite giornaliero, display LCD e simulazione gratuita su Velxio |
 | [ble-beacon](projects/ble-beacon/) | ESP32-C3 + BME280 | Sensore di temperatura e umidità a batteria: si sveglia ogni minuto, trasmette via Bluetooth (BTHome) solo quando i valori cambiano e per il resto del tempo resta in deep sleep; Home Assistant lo rileva da solo, senza Wi-Fi |
 | [macropad](projects/macropad/) | Raspberry Pi Pico | Tastierino macro USB: il computer lo vede come una normale tastiera; ogni tasto invia una scorciatoia, un testo o un tasto multimediale, con azioni diverse per pressione breve e prolungata, e simulazione gratuita su Velxio |
+| [fan-controller](projects/fan-controller/) | STM32F411CE Black Pill + ventola a 4 pin | Controllo ventola: regola una ventola PC a 4 pin in base a una curva di temperatura (PWM hardware a 25 kHz), ne legge i giri e passa al massimo se la ventola si blocca o il sensore si guasta; la curva si imposta via seriale e resta salvata anche senza alimentazione |
 <!-- projects:end -->
 
 ## Per iniziare

@@ -93,7 +93,8 @@
 | 按键 | PA0（KEY） | 板载按键，按下为低 |
 
 - 默认 I2C1：SCL = PB6、SDA = PB7。`Serial1`：TX = PA9、RX = PA10。
-- 部分引脚耐 5V（数据手册引脚表里标 FT 的），但用作模拟输入的引脚不耐 5V。拿不准时按 3.3V 处理。
+- 除 PA0、PB5 外的 I/O 在数据手册引脚表里都标 FT（耐 5V），但只限数字输入和开漏输出；用作模拟输入时不耐 5V，推挽输出高电平也只有 3.3V。拿不准时按 3.3V 处理。
+- 硬件定时器能直接输出高频 PWM（比如 4 针风扇要的 25 kHz），见 [fan-controller](../projects/fan-controller/)。
 - 市面上有不少用兼容芯片的板子，烧录或 USB 识别出问题时先确认芯片丝印。
 
 ## Raspberry Pi Pico（`pico`）

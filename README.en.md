@@ -1,7 +1,7 @@
 # Wyvern
 
-[![repo-check](https://github.com/Kukutx/Wyvern/actions/workflows/repo-check.yml/badge.svg)](https://github.com/Kukutx/Wyvern/actions/workflows/repo-check.yml)
-[![templates](https://github.com/Kukutx/Wyvern/actions/workflows/templates.yml/badge.svg)](https://github.com/Kukutx/Wyvern/actions/workflows/templates.yml)
+[![repo-check](https://github.com/Kukutx/Wyvern/actions/workflows/repo-check.yml/badge.svg?branch=master)](https://github.com/Kukutx/Wyvern/actions/workflows/repo-check.yml)
+[![templates](https://github.com/Kukutx/Wyvern/actions/workflows/templates.yml/badge.svg?branch=master)](https://github.com/Kukutx/Wyvern/actions/workflows/templates.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 [中文](README.md) · **English** · [Italiano](README.it.md)
@@ -21,6 +21,7 @@ Project documentation is written in Chinese. This README and the [Chinese one](R
 | [plant-waterer](projects/plant-waterer/) | Arduino Uno + soil moisture sensor | Plant waterer: waters in short pulses when the soil gets dry, with tank, sensor-fault and daily-limit protection, an LCD, and a free Velxio simulation |
 | [ble-beacon](projects/ble-beacon/) | ESP32-C3 + BME280 | Battery-powered temperature and humidity beacon: wakes once a minute, broadcasts over Bluetooth (BTHome) only when readings change, and deep-sleeps the rest of the time; Home Assistant discovers it automatically, no Wi-Fi needed |
 | [macropad](projects/macropad/) | Raspberry Pi Pico | USB macro keypad: shows up as a regular keyboard; each key sends a shortcut, a piece of text or a media key, with separate actions for tap and hold, and a free Velxio simulation |
+| [fan-controller](projects/fan-controller/) | STM32F411CE Black Pill + 4-pin fan | Fan controller: drives a 4-pin PC fan from a temperature curve (25 kHz hardware PWM), reads its speed and falls back to full speed if the fan stalls or the sensor fails; the curve is set over serial and survives power-off |
 <!-- projects:end -->
 
 ## Getting started
