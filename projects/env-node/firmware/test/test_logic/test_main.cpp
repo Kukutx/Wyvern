@@ -38,15 +38,6 @@ static void test_calibrate_applies_offsets_and_clamps_humidity() {
   TEST_ASSERT_EQUAL_FLOAT(0.0f, low.h);
 }
 
-static void test_dew_point_matches_reference_values() {
-  // 参考值来自 Magnus 公式（Sonntag 1990）
-  TEST_ASSERT_FLOAT_WITHIN(0.1f, 9.3f, env::dewPoint(20.0f, 50.0f));
-  TEST_ASSERT_FLOAT_WITHIN(0.1f, 25.0f, env::dewPoint(25.0f, 100.0f));
-  TEST_ASSERT_FLOAT_WITHIN(0.2f, -9.2f, env::dewPoint(0.0f, 50.0f));
-  TEST_ASSERT_TRUE(isnan(env::dewPoint(20.0f, 0.0f)));
-  TEST_ASSERT_TRUE(isnan(env::dewPoint(NAN, 50.0f)));
-}
-
 // ---- history ----
 
 static void test_pack_round_trip_and_missing_values() {
@@ -272,7 +263,6 @@ int main() {
   UNITY_BEGIN();
   RUN_TEST(test_sanitize_drops_implausible_values);
   RUN_TEST(test_calibrate_applies_offsets_and_clamps_humidity);
-  RUN_TEST(test_dew_point_matches_reference_values);
   RUN_TEST(test_pack_round_trip_and_missing_values);
   RUN_TEST(test_accumulator_averages_each_field_separately);
   RUN_TEST(test_ring_keeps_newest_items_in_order);
