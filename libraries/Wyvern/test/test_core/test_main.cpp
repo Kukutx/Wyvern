@@ -1,0 +1,570 @@
+// 纯逻辑：numeric / timing / filter / pid / text / battery / queue / state / events / analog
+#include <unity.h>
+
+#include <wyvern_analog.h>
+#include <wyvern_battery.h>
+#include <wyvern_events.h>
+#include <wyvern_filter.h>
+#include <wyvern_numeric.h>
+#include <wyvern_pid.h>
+#include <wyvern_queue.h>
+#include <wyvern_state.h>
+#include <wyvern_text.h>
+#include <wyvern_timing.h>
+
+using namespace wyvern;
+
+void setUp() {}
+void tearDown() {}
+
+// ---------- numeric ----------
+void test_clamp_sign_abs() {
+  TEST_ASSERT_EQUAL(5, clamp(5, 0, 10));
+  TEST_ASSERT_EQUAL(0, clamp(-3, 0, 10));
+  TEST_ASSERT_EQUAL(10, clamp(42, 0, 10));
+  TEST_ASSERT_EQUAL_FLOAT(1.5f, clamp(1.5f, 0.0f, 2.0f));
+  TEST_ASSERT_EQUAL(-1, signOf(-7));
+  TEST_ASSERT_EQUAL(0, signOf(0));
+  TEST_ASSERT_EQUAL(1, signOf(0.25f));
+  TEST_ASSERT_EQUAL(7, absOf(-7));
+}
+
+void test_deadzone_rescales() {
+  TEST_ASSERT_EQUAL(0, applyDeadzone(8, 8));
+  TEST_ASSERT_EQUAL(0, applyDeadzone(-8, 8));
+  TEST_ASSERT_EQUAL(1, applyDeadzone(9, 8));  // 出死区从 1 开始，不跳变
+  TEST_ASSERT_EQUAL(100, applyDeadzone(100, 8));
+  TEST_ASSERT_EQUAL(-100, applyDeadzone(-150, 8));  // 先限幅
+  TEST_ASSERT_EQUAL(50, applyDeadzone(50, 0));
+  TEST_ASSERT_EQUAL(1000, applyDeadzone(1000, 50, 1000));  // 自定义量程
+  TEST_ASSERT_EQUAL(0, applyDeadzone(10, 200));            // 死区大于量程也不会除以 0
+}
+
+void test_ramp_and_map() {
+  TEST_ASSERT_EQUAL(12, rampToward(0, 200, 12));
+  TEST_ASSERT_EQUAL(195, rampToward(190, 195, 12));
+  TEST_ASSERT_EQUAL(-12, rampToward(0, -200, 12));
+  TEST_ASSERT_EQUAL(50, rampToward(50, 50, 12));
+  TEST_ASSERT_EQUAL(80, rampToward(3, 80, 0));  // step<=0 直接到位
+  TEST_ASSERT_EQUAL(512, mapRange(50, 0, 100, 0, 1024));
+  TEST_ASSERT_EQUAL(1024, mapRange(150, 0, 100, 0, 1024));  // 结果限幅
+  TEST_ASSERT_EQUAL(0, mapRange(-5, 0, 100, 0, 1024));
+  TEST_ASSERT_EQUAL(100, mapRange(0, 0, 1023, 100, 0));  // 反向区间
+  TEST_ASSERT_EQUAL(7, mapRange(3, 5, 5, 7, 9));         // 空区间不除以 0
+  // 大区间：32 位 long 上 2048 * 1000000 会溢出，这里不会
+  TEST_ASSERT_EQUAL(500122L, mapRange(2048, 0, 4095, 0, 1000000L));
+  TEST_ASSERT_EQUAL(-2147483647L, mapRange(2147483647L, -2147483647L, 2147483647L, 2147483647L, -2147483647L));
+  TEST_ASSERT_EQUAL(0L, mapRange(0, -2147483647L, 2147483647L, 2147483647L, -2147483647L));
+  TEST_ASSERT_FLOAT_WITHIN(1e-4f, 0.25f, mapRangef(1.0f, 0.0f, 4.0f, 0.0f, 1.0f));
+}
+
+// ---------- timing ----------
+void test_every_fixed_cadence() {
+  Every tick(100);
+  TEST_ASSERT_TRUE(tick.due(1000));  // 第一次立即触发
+  TEST_ASSERT_FALSE(tick.due(1050));
+  TEST_ASSERT_TRUE(tick.due(1130));  // 晚到 30ms
+  TEST_ASSERT_TRUE(tick.due(1200));  // 节拍仍是 1100、1200，不累积漂移
+  TEST_ASSERT_FALSE(tick.due(1250));
+  TEST_ASSERT_TRUE(tick.due(1900));   // 落后多个周期：只触发一次
+  TEST_ASSERT_FALSE(tick.due(1950));  // 从 1900 重新计时
+  TEST_ASSERT_TRUE(tick.due(2000));
+
+  Every later(50, false);
+  TEST_ASSERT_FALSE(later.due(10));
+  TEST_ASSERT_TRUE(later.due(60));
+}
+
+void test_every_survives_millis_wrap() {
+  Every tick(100);
+  uint32_t t = 0xFFFFFFF0u;
+  TEST_ASSERT_TRUE(tick.due(t));
+  TEST_ASSERT_FALSE(tick.due(t + 50));  // 已回绕
+  TEST_ASSERT_TRUE(tick.due(t + 100));
+}
+
+void test_lease() {
+  Lease l;
+  TEST_ASSERT_FALSE(l.active(0));
+  l.grant(1000, 500);
+  TEST_ASSERT_TRUE(l.active(1000));
+  TEST_ASSERT_EQUAL_UINT32(200, l.remaining(1300));
+  TEST_ASSERT_FALSE(l.active(1500));
+  TEST_ASSERT_EQUAL_UINT32(0, l.remaining(1600));
+  // 过期一旦被发现就清掉，millis() 回绕一圈回到原窗口（1100 ≡ 1100 + 2^32）也不会复活
+  TEST_ASSERT_FALSE(l.active(1100));
+  l.grant(0xFFFFFF00u, 0x200);
+  TEST_ASSERT_TRUE(l.active(0x80));  // 跨回绕仍有效
+  l.revoke();
+  TEST_ASSERT_FALSE(l.active(0x81));
+  l.grant(5, 0);
+  TEST_ASSERT_FALSE(l.active(5));  // 时长 0 = 不生效
+}
+
+void test_debouncer() {
+  Debouncer b(20);
+  TEST_ASSERT_FALSE(b.update(true, 0));
+  TEST_ASSERT_FALSE(b.update(false, 5));  // 抖动
+  TEST_ASSERT_FALSE(b.update(true, 10));
+  TEST_ASSERT_FALSE(b.update(true, 25));  // 才稳定 15ms
+  TEST_ASSERT_TRUE(b.update(true, 30));
+  TEST_ASSERT_TRUE(b.rose());
+  TEST_ASSERT_FALSE(b.fell());
+  TEST_ASSERT_FALSE(b.update(true, 40));
+  TEST_ASSERT_FALSE(b.rose());  // rose 只在变化那次为真
+  b.update(false, 50);
+  TEST_ASSERT_TRUE(b.update(false, 70));
+  TEST_ASSERT_TRUE(b.fell());
+  TEST_ASSERT_FALSE(b.state());
+}
+
+void test_blinker() {
+  Blinker slow = Blinker::slow();
+  TEST_ASSERT_TRUE(slow.level(0));
+  TEST_ASSERT_TRUE(slow.level(499));
+  TEST_ASSERT_FALSE(slow.level(500));
+  TEST_ASSERT_TRUE(slow.level(1000));
+  TEST_ASSERT_TRUE(Blinker::on().level(12345));
+  TEST_ASSERT_FALSE(Blinker::off().level(12345));
+  Blinker hb = Blinker::heartbeat();  // 亮 灭 亮 灭 灭 ...
+  TEST_ASSERT_TRUE(hb.level(0));
+  TEST_ASSERT_FALSE(hb.level(100));
+  TEST_ASSERT_TRUE(hb.level(200));
+  TEST_ASSERT_FALSE(hb.level(300));
+  TEST_ASSERT_FALSE(hb.level(900));
+  TEST_ASSERT_TRUE(hb.level(1000));
+}
+
+// ---------- filter ----------
+void test_ema() {
+  Ema e(0.5f);
+  TEST_ASSERT_FALSE(e.primed());
+  TEST_ASSERT_EQUAL_FLOAT(10.0f, e.update(10.0f));  // 第一个样本直接作初值
+  TEST_ASSERT_EQUAL_FLOAT(15.0f, e.update(20.0f));
+  e.setAlpha(3.0f);  // 限幅到 1
+  TEST_ASSERT_EQUAL_FLOAT(4.0f, e.update(4.0f));
+  e.reset();
+  TEST_ASSERT_EQUAL_FLOAT(-2.0f, e.update(-2.0f));
+}
+
+void test_median() {
+  MedianFilter<float, 3> m;
+  TEST_ASSERT_EQUAL_FLOAT(0.0f, m.value());
+  TEST_ASSERT_EQUAL_FLOAT(30.0f, m.update(30.0f));
+  m.update(31.0f);
+  TEST_ASSERT_EQUAL_FLOAT(31.0f, m.update(400.0f));  // 偶发跳变被滤掉
+  TEST_ASSERT_EQUAL_FLOAT(31.0f, m.update(29.0f));
+  TEST_ASSERT_EQUAL(3, (int)m.size());
+  MedianFilter<int, 5> mi;
+  int seq[] = {5, 1, 4, 2, 3};
+  for (int v : seq) mi.update(v);
+  TEST_ASSERT_EQUAL(3, mi.value());
+}
+
+void test_hysteresis() {
+  Hysteresis h(30.0f, 45.0f);
+  TEST_ASSERT_FALSE(h.update(40.0f));
+  TEST_ASSERT_TRUE(h.update(46.0f));
+  TEST_ASSERT_TRUE(h.update(35.0f));  // 在区间内保持
+  TEST_ASSERT_FALSE(h.update(29.0f));
+  Hysteresis swapped(45.0f, 30.0f, true);  // 参数写反也能用
+  TEST_ASSERT_TRUE(swapped.update(31.0f));
+  TEST_ASSERT_FALSE(swapped.update(29.0f));
+}
+
+// ---------- pid ----------
+void test_pid_basic_and_limits() {
+  Pid p(2.0f, 0.0f, 0.0f, -100.0f, 100.0f);
+  TEST_ASSERT_EQUAL_FLOAT(20.0f, p.update(10.0f, 0.0f, 0.01f));
+  TEST_ASSERT_EQUAL_FLOAT(100.0f, p.update(1000.0f, 0.0f, 0.01f));  // 输出限幅
+  TEST_ASSERT_EQUAL_FLOAT(100.0f, p.update(1000.0f, 0.0f, 0.0f));   // dt<=0 保持上次输出
+  p.setOutputLimits(50.0f, -50.0f);                                 // 上下限写反了也按小、大处理
+  TEST_ASSERT_EQUAL_FLOAT(50.0f, p.update(1000.0f, 0.0f, 0.01f));
+  TEST_ASSERT_EQUAL_FLOAT(-50.0f, p.update(-1000.0f, 0.0f, 0.01f));
+}
+
+void test_pid_integral_antiwindup() {
+  Pid p(0.0f, 10.0f, 0.0f, 0.0f, 50.0f);
+  for (int i = 0; i < 1000; i++) p.update(100.0f, 0.0f, 0.1f);  // 长时间饱和
+  TEST_ASSERT_EQUAL_FLOAT(50.0f, p.integral());                 // 积分不超过输出上限
+  float out = p.update(-100.0f, 0.0f, 0.1f);                    // 反向误差一来立刻退饱和
+  TEST_ASSERT_TRUE(out < 50.0f);
+  p.reset();
+  TEST_ASSERT_EQUAL_FLOAT(0.0f, p.integral());
+}
+
+void test_pid_derivative_on_measurement() {
+  Pid p(0.0f, 0.0f, 1.0f, -100.0f, 100.0f);
+  TEST_ASSERT_EQUAL_FLOAT(0.0f, p.update(0.0f, 5.0f, 0.1f));     // 第一次没有微分
+  TEST_ASSERT_EQUAL_FLOAT(0.0f, p.update(50.0f, 5.0f, 0.1f));    // 改设定值不会突跳
+  TEST_ASSERT_EQUAL_FLOAT(-10.0f, p.update(50.0f, 6.0f, 0.1f));  // 测量值上升 → 负的微分
+}
+
+// ---------- text ----------
+struct FakeStream {
+  const char* data;
+  size_t pos;
+  int available() { return data[pos] ? 1 : 0; }
+  int read() { return data[pos] ? data[pos++] : -1; }
+};
+
+void test_line_reader() {
+  LineReader<8> r;
+  FakeStream s = {"ab\r\ncd\nxyz", 0};
+  TEST_ASSERT_TRUE(r.poll(s));
+  TEST_ASSERT_EQUAL_STRING("ab", r.line());
+  TEST_ASSERT_TRUE(r.poll(s));  // \r\n 不会多出空行
+  TEST_ASSERT_EQUAL_STRING("cd", r.line());
+  TEST_ASSERT_FALSE(r.poll(s));  // xyz 还没换行
+  TEST_ASSERT_TRUE(r.feed('\n'));
+  TEST_ASSERT_EQUAL_STRING("xyz", r.line());
+}
+
+void test_line_reader_overflow_drops_whole_line() {
+  LineReader<4> r;
+  FakeStream s = {"toolong\r\nok\n", 0};
+  TEST_ASSERT_TRUE(r.poll(s));  // 超长的整行丢弃，下一行正常
+  TEST_ASSERT_EQUAL_STRING("ok", r.line());
+  LineReader<4> r2;
+  const char* t = "12345\r\n";
+  for (const char* c = t; *c; c++) r2.feed(*c);
+  TEST_ASSERT_TRUE(r2.overflowed());  // "\r\n" 的第二个换行不覆盖标志
+}
+
+void test_parse_ints() {
+  int v[4];
+  TEST_ASSERT_EQUAL(4, parseInts("0,100,70,1", v, 4));
+  TEST_ASSERT_EQUAL(100, v[1]);
+  TEST_ASSERT_EQUAL(3, parseInts(" -5 , 6,7 ", v, 4));
+  TEST_ASSERT_EQUAL(-5, v[0]);
+  TEST_ASSERT_EQUAL(0, parseInts("", v, 4));
+  TEST_ASSERT_EQUAL(-1, parseInts("1,,2", v, 4));
+  TEST_ASSERT_EQUAL(-1, parseInts("1,2,", v, 4));
+  TEST_ASSERT_EQUAL(-1, parseInts("1,x", v, 4));
+  TEST_ASSERT_EQUAL(-1, parseInts("1;2", v, 4));
+  TEST_ASSERT_EQUAL(-1, parseInts("1,2,3,4,5", v, 4));  // 太多
+  TEST_ASSERT_EQUAL(-1, parseInts("99999999999999999999", v, 4));
+  TEST_ASSERT_EQUAL(2, parseInts("3 4", v, 4, ' '));
+  TEST_ASSERT_EQUAL(-1, parseInts("3  4", v, 4, ' '));  // 分隔符是空格时，连续两个就是空字段
+  TEST_ASSERT_EQUAL(-1, parseInts("1,\v2", v, 4));      // 只把空格和制表符当填充
+}
+
+// ---------- battery ----------
+void test_battery() {
+  TEST_ASSERT_FLOAT_WITHIN(0.02f, 8.4f, batteryVolts(2686, 100, 47));  // 100k / 47k 分压
+  TEST_ASSERT_EQUAL_FLOAT(0.0f, batteryVolts(1000, 100, 0));
+  BatteryLevel l = classifyBattery(7.4f, BatteryLevel::Unknown, 6.8f, 6.4f, 0.2f);
+  TEST_ASSERT_EQUAL(BatteryLevel::Ok, l);
+  l = classifyBattery(6.3f, l, 6.8f, 6.4f, 0.2f);
+  TEST_ASSERT_EQUAL(BatteryLevel::Critical, l);
+  l = classifyBattery(6.5f, l, 6.8f, 6.4f, 0.2f);  // 回差内仍为 Critical
+  TEST_ASSERT_EQUAL(BatteryLevel::Critical, l);
+  l = classifyBattery(6.7f, l, 6.8f, 6.4f, 0.2f);
+  TEST_ASSERT_EQUAL(BatteryLevel::Low, l);
+  TEST_ASSERT_EQUAL(BatteryLevel::Unknown, classifyBattery(0.0f, l, 6.8f, 6.4f, 0.2f));
+  TEST_ASSERT_EQUAL_STRING("critical", batteryLevelName(BatteryLevel::Critical));
+  TEST_ASSERT_EQUAL_STRING("ok", batteryLevelName(BatteryLevel::Ok));
+  TEST_ASSERT_EQUAL_STRING("low", batteryLevelName(BatteryLevel::Low));
+  TEST_ASSERT_EQUAL_STRING("unknown", batteryLevelName(BatteryLevel::Unknown));
+  TEST_ASSERT_EQUAL(100, liIonPercent(8.4f, 2));
+  TEST_ASSERT_EQUAL(0, liIonPercent(6.4f, 2));
+  TEST_ASSERT_EQUAL(50, liIonPercent(3.85f));
+  int p = liIonPercent(3.725f);
+  TEST_ASSERT_TRUE(p > 20 && p < 30);
+}
+
+// ---------- queue ----------
+void test_isr_queue_fifo_and_full() {
+  IsrQueue<int, 4> q;
+  TEST_ASSERT_TRUE(q.empty());
+  TEST_ASSERT_EQUAL(4, q.capacity());
+  int v = -1;
+  TEST_ASSERT_FALSE(q.pop(v));
+  TEST_ASSERT_FALSE(q.peek(v));
+  TEST_ASSERT_EQUAL(-1, v);  // 空时不改 out
+  for (int i = 1; i <= 4; i++) TEST_ASSERT_TRUE(q.push(i));
+  TEST_ASSERT_TRUE(q.full());
+  TEST_ASSERT_FALSE(q.push(5));  // 满了不覆盖旧数据
+  TEST_ASSERT_FALSE(q.push(6));
+  TEST_ASSERT_EQUAL(2, q.takeDropped());
+  TEST_ASSERT_EQUAL(0, q.takeDropped());  // 只报告上次以来的
+  TEST_ASSERT_TRUE(q.peek(v));
+  TEST_ASSERT_EQUAL(1, v);
+  TEST_ASSERT_EQUAL(4, q.size());
+  for (int i = 1; i <= 4; i++) {
+    TEST_ASSERT_TRUE(q.pop(v));
+    TEST_ASSERT_EQUAL(i, v);
+  }
+  TEST_ASSERT_TRUE(q.empty());
+}
+
+void test_isr_queue_index_wraps() {
+  // 8 位下标跑过很多圈（256 不是容量的倍数时也要对）
+  IsrQueue<uint16_t, 8> q;
+  uint16_t next = 0, expect = 0, v = 0;
+  for (int round = 0; round < 1000; round++) {
+    uint8_t n = static_cast<uint8_t>(1 + round % 8);
+    for (uint8_t i = 0; i < n; i++) TEST_ASSERT_TRUE(q.push(next++));
+    TEST_ASSERT_EQUAL(n, q.size());
+    while (q.pop(v)) TEST_ASSERT_EQUAL(expect++, v);
+  }
+  TEST_ASSERT_EQUAL(next, expect);
+  TEST_ASSERT_EQUAL(0, q.takeDropped());
+}
+
+void test_isr_queue_clear_and_dropped_wrap() {
+  IsrQueue<uint8_t, 2> q;
+  q.push(1);
+  q.push(2);
+  for (int i = 0; i < 300; i++) q.push(3);
+  TEST_ASSERT_EQUAL(300 % 256, q.takeDropped());
+  q.clear();
+  TEST_ASSERT_TRUE(q.empty());
+  TEST_ASSERT_TRUE(q.push(7));
+  uint8_t v = 0;
+  TEST_ASSERT_TRUE(q.pop(v));
+  TEST_ASSERT_EQUAL(7, v);
+}
+
+struct Sample {
+  uint32_t t;
+  int16_t value;
+};
+
+void test_isr_queue_struct_elements() {
+  IsrQueue<Sample, 16> q;
+  TEST_ASSERT_TRUE(q.push(Sample{100, -5}));
+  TEST_ASSERT_TRUE(q.push(Sample{200, 7}));
+  Sample s = {0, 0};
+  TEST_ASSERT_TRUE(q.pop(s));
+  TEST_ASSERT_EQUAL_UINT32(100, s.t);
+  TEST_ASSERT_EQUAL(-5, s.value);
+}
+
+// ---------- state ----------
+enum class Mode : uint8_t { Idle, Run, Stop };
+
+void test_state_machine_entered_and_elapsed() {
+  StateMachine<Mode> m(Mode::Idle);
+  TEST_ASSERT_TRUE(m.is(Mode::Idle));
+  TEST_ASSERT_EQUAL_UINT32(0, m.elapsed(5000));  // 第一次 update 之前不计时
+  TEST_ASSERT_TRUE(m.update(1000) == Mode::Idle);
+  TEST_ASSERT_TRUE(m.entered());  // 初始状态也算刚进入
+  TEST_ASSERT_TRUE(m.entered());  // 同一轮里多次查询一致
+  TEST_ASSERT_EQUAL_UINT32(0, m.transitions());
+  m.update(1100);
+  TEST_ASSERT_FALSE(m.entered());
+  TEST_ASSERT_EQUAL_UINT32(100, m.elapsed(1100));
+
+  m.go(Mode::Run, 1200);
+  TEST_ASSERT_FALSE(m.entered());  // 新状态从下一轮开始算“刚进入”
+  TEST_ASSERT_TRUE(m.is(Mode::Run));
+  TEST_ASSERT_TRUE(m.previous() == Mode::Idle);
+  TEST_ASSERT_TRUE(m.update(1250) == Mode::Run);
+  TEST_ASSERT_TRUE(m.entered());
+  TEST_ASSERT_EQUAL_UINT32(50, m.elapsed(1250));
+  TEST_ASSERT_FALSE(m.timedOut(1250, 51));
+  TEST_ASSERT_TRUE(m.timedOut(1251, 51));
+  m.update(1300);
+  TEST_ASSERT_FALSE(m.entered());
+
+  m.go(Mode::Run, 1400);  // 同一状态不算切换
+  m.update(1400);
+  TEST_ASSERT_FALSE(m.entered());
+  TEST_ASSERT_EQUAL_UINT32(200, m.elapsed(1400));
+  TEST_ASSERT_EQUAL_UINT32(1, m.transitions());
+
+  m.restart(1500);  // 要重新进入用 restart
+  m.update(1500);
+  TEST_ASSERT_TRUE(m.entered());
+  TEST_ASSERT_EQUAL_UINT32(0, m.elapsed(1500));
+  TEST_ASSERT_EQUAL_UINT32(2, m.transitions());
+}
+
+void test_state_machine_millis_wrap_and_double_go() {
+  StateMachine<Mode> m(Mode::Idle);
+  m.update(0xFFFFFF00u);
+  m.go(Mode::Run, 0xFFFFFFF0u);
+  m.go(Mode::Stop, 0xFFFFFFF8u);  // 同一轮里连转两次：previous 是中间那个
+  TEST_ASSERT_TRUE(m.previous() == Mode::Run);
+  m.update(0x10u);
+  TEST_ASSERT_TRUE(m.entered());
+  TEST_ASSERT_EQUAL_UINT32(0x18u, m.elapsed(0x10u));  // 跨过 millis() 回绕
+}
+
+// ---------- events ----------
+struct BusEvent {
+  uint8_t topic;
+  int32_t value;
+};
+
+struct Recorder {
+  int calls = 0;
+  int32_t sum = 0;
+  uint8_t lastTopic = 0;
+};
+
+static char callOrder[8];
+static uint8_t callCount = 0;
+
+static void recordA(const BusEvent& e, void* ctx) {
+  Recorder* r = static_cast<Recorder*>(ctx);
+  r->calls++;
+  r->sum += e.value;
+  r->lastTopic = e.topic;
+  if (callCount < sizeof(callOrder)) callOrder[callCount++] = 'A';
+}
+
+static void recordB(const BusEvent& e, void* ctx) {
+  (void)e;
+  static_cast<Recorder*>(ctx)->calls++;
+  if (callCount < sizeof(callOrder)) callOrder[callCount++] = 'B';
+}
+
+void test_event_bus_subscribe_publish() {
+  EventBus<BusEvent, 3, 4> bus;
+  Recorder r1, r2, r3;
+  callCount = 0;
+  TEST_ASSERT_EQUAL(0, bus.publish(BusEvent{1, 5}));  // 没人订阅
+  TEST_ASSERT_TRUE(bus.subscribe(recordA, &r1));
+  TEST_ASSERT_TRUE(bus.subscribe(recordB, &r2));
+  TEST_ASSERT_FALSE(bus.subscribe(recordA, &r1));  // 重复
+  TEST_ASSERT_TRUE(bus.subscribe(recordA, &r3));   // 同一函数、不同 context 可以
+  TEST_ASSERT_FALSE(bus.subscribe(recordB, &r3));  // 满了
+  TEST_ASSERT_FALSE(bus.subscribe(nullptr));
+  TEST_ASSERT_EQUAL(3, bus.subscribers());
+
+  TEST_ASSERT_EQUAL(3, bus.publish(BusEvent{7, 10}));
+  TEST_ASSERT_EQUAL(1, r1.calls);
+  TEST_ASSERT_EQUAL(10, r1.sum);
+  TEST_ASSERT_EQUAL(7, r1.lastTopic);
+  TEST_ASSERT_EQUAL(1, r2.calls);
+  TEST_ASSERT_EQUAL(1, r3.calls);
+  TEST_ASSERT_EQUAL_MEMORY("ABA", callOrder, 3);  // 按订阅顺序
+
+  TEST_ASSERT_TRUE(bus.unsubscribe(recordB, &r2));
+  TEST_ASSERT_FALSE(bus.unsubscribe(recordB, &r2));
+  TEST_ASSERT_FALSE(bus.unsubscribe(nullptr));  // 不会把空位置当成订阅
+  TEST_ASSERT_EQUAL(2, bus.subscribers());
+  TEST_ASSERT_EQUAL(2, bus.publish(BusEvent{1, 1}));
+  TEST_ASSERT_EQUAL(1, r2.calls);
+  TEST_ASSERT_TRUE(bus.subscribe(recordB, &r2));  // 空出的位置可以再用
+}
+
+void test_event_bus_post_and_dispatch() {
+  EventBus<BusEvent, 2, 4> bus;
+  Recorder r;
+  bus.subscribe(recordA, &r);
+  for (int32_t i = 1; i <= 6; i++) bus.post(BusEvent{2, i});  // 队列 4 个，丢 2 个
+  TEST_ASSERT_EQUAL(4, bus.pending());
+  TEST_ASSERT_EQUAL(2, bus.takeDropped());
+  TEST_ASSERT_EQUAL(0, r.calls);  // post 不立即分发
+  TEST_ASSERT_EQUAL(4, bus.dispatch());
+  TEST_ASSERT_EQUAL(4, r.calls);
+  TEST_ASSERT_EQUAL(1 + 2 + 3 + 4, r.sum);
+  TEST_ASSERT_EQUAL(0, bus.dispatch());
+  TEST_ASSERT_EQUAL(0, bus.pending());
+}
+
+static EventBus<BusEvent, 3, 4>* selfBus = nullptr;
+static int selfCalls = 0;
+
+static void unsubscribeSelf(const BusEvent& e, void* ctx) {
+  (void)e;
+  (void)ctx;
+  selfCalls++;
+  selfBus->unsubscribe(unsubscribeSelf);
+}
+
+static void republish(const BusEvent& e, void* ctx) {
+  (void)ctx;
+  if (e.topic == 1) selfBus->publish(BusEvent{2, e.value + 1});  // 嵌套分发
+}
+
+void test_event_bus_reentrancy() {
+  EventBus<BusEvent, 3, 4> bus;
+  selfBus = &bus;
+  selfCalls = 0;
+  Recorder r;
+  bus.subscribe(unsubscribeSelf);
+  bus.subscribe(republish);
+  bus.subscribe(recordA, &r);
+  bus.publish(BusEvent{1, 10});
+  TEST_ASSERT_EQUAL(1, selfCalls);  // 退订自己之后不再被调用
+  TEST_ASSERT_EQUAL(2, r.calls);    // 嵌套发布的 {2, 11} 和原来的 {1, 10}
+  TEST_ASSERT_EQUAL(21, r.sum);
+  TEST_ASSERT_EQUAL(2, bus.subscribers());
+  selfBus = nullptr;
+}
+
+// ---------- analog ----------
+void test_analog_to_millivolts() {
+  TEST_ASSERT_EQUAL_UINT32(0, detail::analogToMilliVolts(0, 5000, 10));
+  TEST_ASSERT_EQUAL_UINT32(5000, detail::analogToMilliVolts(1023, 5000, 10));
+  TEST_ASSERT_EQUAL_UINT32(2502, detail::analogToMilliVolts(512, 5000, 10));      // 2502.44 四舍五入
+  TEST_ASSERT_EQUAL_UINT32(1650, detail::analogToMilliVolts(2047, 3300, 12));     // 1649.6
+  TEST_ASSERT_EQUAL_UINT32(3300, detail::analogToMilliVolts(9999, 3300, 12));     // 超过满量程按满量程
+  TEST_ASSERT_EQUAL_UINT32(65535, detail::analogToMilliVolts(65535, 65535, 16));  // 32 位不溢出
+  TEST_ASSERT_EQUAL_UINT32(0, detail::analogToMilliVolts(100, 3300, 0));
+  TEST_ASSERT_EQUAL_UINT32(0, detail::analogToMilliVolts(100, 3300, 17));
+}
+
+void test_running_stats() {
+  RunningStats st;
+  TEST_ASSERT_EQUAL_UINT32(0, st.count());
+  TEST_ASSERT_EQUAL_FLOAT(0.0f, st.mean());
+  TEST_ASSERT_EQUAL_FLOAT(0.0f, st.stddev());
+  const float xs[] = {2, 4, 4, 4, 5, 5, 7, 9};
+  for (float x : xs) st.add(x);
+  st.add(NAN);  // 不计入
+  TEST_ASSERT_EQUAL_UINT32(8, st.count());
+  TEST_ASSERT_EQUAL_FLOAT(5.0f, st.mean());
+  TEST_ASSERT_EQUAL_FLOAT(2.0f, st.lowest());
+  TEST_ASSERT_EQUAL_FLOAT(9.0f, st.highest());
+  TEST_ASSERT_FLOAT_WITHIN(1e-5f, 32.0f / 7.0f, st.variance());  // 样本方差
+  TEST_ASSERT_FLOAT_WITHIN(1e-5f, sqrtf(32.0f / 7.0f), st.stddev());
+  st.reset();
+  st.add(-3.0f);
+  TEST_ASSERT_EQUAL_FLOAT(-3.0f, st.lowest());
+  TEST_ASSERT_EQUAL_FLOAT(-3.0f, st.highest());
+  TEST_ASSERT_EQUAL_FLOAT(0.0f, st.variance());
+
+  // 大偏移量上的小波动：朴素的 Σx² − n·mean² 在 float 下会算出负数或 0
+  RunningStats big;
+  for (int i = 0; i < 10000; i++) big.add(100000.0f + static_cast<float>(i % 2));
+  TEST_ASSERT_FLOAT_WITHIN(0.01f, 0.5f, big.stddev());
+}
+
+int main() {
+  UNITY_BEGIN();
+  RUN_TEST(test_clamp_sign_abs);
+  RUN_TEST(test_deadzone_rescales);
+  RUN_TEST(test_ramp_and_map);
+  RUN_TEST(test_every_fixed_cadence);
+  RUN_TEST(test_every_survives_millis_wrap);
+  RUN_TEST(test_lease);
+  RUN_TEST(test_debouncer);
+  RUN_TEST(test_blinker);
+  RUN_TEST(test_ema);
+  RUN_TEST(test_median);
+  RUN_TEST(test_hysteresis);
+  RUN_TEST(test_pid_basic_and_limits);
+  RUN_TEST(test_pid_integral_antiwindup);
+  RUN_TEST(test_pid_derivative_on_measurement);
+  RUN_TEST(test_line_reader);
+  RUN_TEST(test_line_reader_overflow_drops_whole_line);
+  RUN_TEST(test_parse_ints);
+  RUN_TEST(test_running_stats);
+  RUN_TEST(test_battery);
+  RUN_TEST(test_analog_to_millivolts);
+  RUN_TEST(test_isr_queue_fifo_and_full);
+  RUN_TEST(test_isr_queue_index_wraps);
+  RUN_TEST(test_isr_queue_clear_and_dropped_wrap);
+  RUN_TEST(test_isr_queue_struct_elements);
+  RUN_TEST(test_state_machine_entered_and_elapsed);
+  RUN_TEST(test_state_machine_millis_wrap_and_double_go);
+  RUN_TEST(test_event_bus_subscribe_publish);
+  RUN_TEST(test_event_bus_post_and_dispatch);
+  RUN_TEST(test_event_bus_reentrancy);
+  return UNITY_END();
+}

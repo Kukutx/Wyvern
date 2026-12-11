@@ -1,5 +1,6 @@
 #pragma once
 // 所有可调参数集中在这里。改引脚、热点名、速度上限时只改这个文件。
+// 常见的配置错误（引脚冲突、用了只能输入的引脚、阈值颠倒等）由 config_check.h 在编译时拦下。
 
 // ---------- 运行模式 ----------
 // 0 = 真板：ESP32 自己开 WiFi 热点，手机直连
@@ -63,8 +64,7 @@ static_assert(sizeof(AP_PASSWORD) >= 9 && sizeof(AP_PASSWORD) <= 64, "AP_PASSWOR
 #define INVERT_RIGHT 0
 
 // ---------- PWM ----------
-#define PWM_FREQ_HZ   20000   // 20 kHz，超出人耳范围，电机不啸叫
-#define PWM_BITS      8       // 占空比 0..255
+#define PWM_FREQ_HZ   20000   // 20 kHz，超出人耳范围，电机不啸叫；占空比固定 8 位（0..255）
 // 速度上限（0..255）。2 节 18650（约 7.4V）驱动 3~6V 的 TT 减速电机时，
 // 建议不超过 200，相当于平均电压约 5.8V。
 #define MAX_DUTY      200
@@ -103,6 +103,7 @@ static_assert(sizeof(AP_PASSWORD) >= 9 && sizeof(AP_PASSWORD) <= 64, "AP_PASSWOR
 #define PIN_TRIG     18
 #define PIN_ECHO     19       // 5V 版 HC-SR04 的 Echo 需经分压后再接 ESP32，见 README
 #define OBSTACLE_CM  20       // 前方小于此距离时禁止前进（仍可后退和原地转向）
+#define SONAR_MAX_CM 400      // 量程上限，超出视为没测到；/api/info 会报给 AI 网关
 #define SONAR_PERIOD_MS 60    // 测距间隔，太短会收到上一次的回波
 
 // ---------- 可选硬件（默认关闭，接好对应模块后改成 1） ----------

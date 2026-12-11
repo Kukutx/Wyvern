@@ -5,12 +5,14 @@ on:
     branches: [master]   # PR 分支靠 pull_request 触发，避免每次推送跑两遍
     paths:
       - "projects/smart-car/**"
+      - "libraries/Wyvern/**"
       - "tools/native_test.py"
       - "ruff.toml"
       - ".github/workflows/smart-car.yml"
   pull_request:
     paths:
       - "projects/smart-car/**"
+      - "libraries/Wyvern/**"
       - "tools/native_test.py"
       - "ruff.toml"
       - ".github/workflows/smart-car.yml"
@@ -43,7 +45,7 @@ jobs:
           path: ~/.platformio
           key: pio-${{ runner.os }}-${{ hashFiles('projects/smart-car/firmware/platformio.ini') }}
       - run: pip install platformio
-      - name: 单元测试（混控、闭环、里程计、循迹、电池、指令解析、访问控制）
+      - name: 单元测试（指令解析、访问控制、配置检查；通用逻辑的测试在 libraries.yml）
         run: pio test -e native
       - name: 编译期检查生效（口令格式、热点密码、OTA 口令写错时编译失败）
         run: |
