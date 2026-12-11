@@ -5,13 +5,14 @@
 
 from __future__ import annotations
 
+import base64
 import logging
 
 import anthropic
 
 from ..guard import RateLimiter
-from ..prompts import SYSTEM_PROMPT
-from ..tools import TOOL_SPECS, Toolbox
+from ..prompts import build_system_prompt
+from ..tools import ToolResult, Toolbox
 
 log = logging.getLogger(__name__)
 
@@ -30,11 +31,24 @@ _FALLBACK_MODELS = {"claude-opus-5-5", "claude-opus-5", "claude-sonnet-5-5", "cl
 _FALLBACK_BETA = "server-side-fallback-2026-07-01"
 
 
-def claude_tools() -> list[dict]:
+def claude_tools(specs: list[dict]) -> list[dict]:
     return [
         {"name": t["name"], "description": t["description"], "input_schema": t["parameters"], "strict": True}
-        for t in TOOL_SPECS
+        for t in specs
     ]
+
+
+def tool_result_block(tool_use_id: str, result: ToolResult) -> dict:
+    """工具结果；有图片时把图片放进同一个 tool_result，模型能直接看到。"""
+    if not result.images:
+        return {"type": "tool_result", "tool_use_id": tool_use_id, "content": result.text}
+    content: list[dict] = [{"type": "text", "text": result.text}]
+    for img in result.images:
+        content.append({
+            "type": "image",
+            "source": {"type": "base64", "media_type": img.media_type, "data": base64.b64encode(img.data).decode()},
+        })
+    return {"type": "tool_result", "tool_use_id": tool_use_id, "content": content}
 
 
 class ClaudeProvider:
@@ -48,18 +62,17 @@ class ClaudeProvider:
         self.effort = effort
         self.client = client or anthropic.Anthropic(timeout=REQUEST_TIMEOUT_S)
         self.limiter = limiter or RateLimiter(DEFAULT_RATE_PER_MIN, DEFAULT_BURST)
-        self.tools = claude_tools()
         self.messages: list[dict] = []
 
     def reset(self) -> None:
         self.messages = []
 
-    def _create(self):
+    def _create(self, system: str, tools: list[dict]):
         kwargs: dict = {
             "model": self.model,
             "max_tokens": 16000,
-            "system": SYSTEM_PROMPT,
-            "tools": self.tools,
+            "system": system,
+            "tools": tools,
             "messages": self.messages,
             # 自动缓存：工具循环里每一步都会重发前面的全部内容，缓存后这部分按约一成计价
             "cache_control": {"type": "ephemeral"},
@@ -87,6 +100,10 @@ class ClaudeProvider:
 
     def chat(self, user_text: str) -> str:
         self.toolbox.new_turn()
+        # 工具和提示词按小车能力生成；同一辆车每次内容相同，不影响提示词缓存
+        info = self.toolbox.motion.info
+        system = build_system_prompt(info, self.toolbox.camera is not None)
+        tools = claude_tools(self.toolbox.specs)
         if len(self.messages) > MAX_HISTORY_MESSAGES:
             log.info("对话历史超过 %d 条，开始新对话", MAX_HISTORY_MESSAGES)
             self.reset()
@@ -97,7 +114,7 @@ class ClaudeProvider:
                 self._rollback(start)
                 return f"请求太频繁，已停车。约 {self.limiter.retry_after():.0f} 秒后再试。"
             try:
-                resp = self._create()
+                resp = self._create(system, tools)
             except anthropic.AuthenticationError:
                 self._rollback(start)
                 return "Claude 认证失败：请运行 `ant auth login` 或设置 ANTHROPIC_API_KEY。"
@@ -139,10 +156,7 @@ class ClaudeProvider:
                 return "".join(b.text for b in resp.content if b.type == "text").strip() or "（完成）"
 
             try:
-                results = [
-                    {"type": "tool_result", "tool_use_id": b.id, "content": self.toolbox.call(b.name, b.input)}
-                    for b in tool_uses
-                ]
+                results = [tool_result_block(b.id, self.toolbox.call(b.name, b.input)) for b in tool_uses]
             except Exception:
                 self._rollback(start)
                 raise
