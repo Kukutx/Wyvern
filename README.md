@@ -6,7 +6,7 @@
 
 **中文** · [English](README.en.md) · [Italiano](README.it.md)
 
-Wyvern 是一个硬件与嵌入式开发的项目仓库。Arduino、ESP32、STM32、RP2040 上的传感器、控制和软硬件集成项目都放在这里，共用一套目录约定、构建流程、文档写法和检查工具：新项目一条命令生成，推送后自动跑单元测试、编译固件，支持仿真的开发板还会检查 Velxio 仿真工程。
+Wyvern 是一个硬件与嵌入式开发的项目仓库。Arduino、ESP32、STM32、RP2040 上的传感器、控制和软硬件集成项目都放在这里，共用一套目录约定、构建流程、文档写法和检查工具：新项目一条命令生成，每个 PR 和 master 上的提交都会自动跑单元测试、编译固件，支持仿真的开发板还会检查 Velxio 仿真工程。
 
 名字取自欧洲纹章里的双足飞龙：体型小、动作快，和小型嵌入式设备的特点相近。
 
@@ -73,7 +73,7 @@ Wyvern/
 - **可测试**：能抽成纯逻辑的代码放进头文件，在电脑上跑单元测试（`pio test -e native`），不依赖开发板。
 - **安全兜底在固件里**：超时停机、限位、过流保护不依赖网络、电脑或云端服务。
 - **先仿真再上板**：没有实物时先用 [Velxio](https://velxio.dev/) 验证逻辑。
-- **CI**：每个项目一个 GitHub Actions 工作流，构建步骤共用 [`.github/actions/firmware`](.github/actions/firmware/action.yml)，推送后自动测试、编译并上传固件。
+- **CI**：每个项目一个 GitHub Actions 工作流，构建步骤共用 [`.github/actions/firmware`](.github/actions/firmware/action.yml)。开 PR 或合并到 master 时自动测试、编译并上传固件。
 
 详细规则见 [CONTRIBUTING.md](CONTRIBUTING.md)。
 

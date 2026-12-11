@@ -6,7 +6,7 @@
 
 [中文](README.md) · [English](README.en.md) · **Italiano**
 
-Wyvern raccoglie progetti hardware ed embedded: sensori, controllo e integrazione hardware–software su Arduino, ESP32, STM32 e RP2040. Tutti i progetti condividono la stessa struttura, la stessa pipeline di build, lo stesso stile di documentazione e gli stessi controlli. Un nuovo progetto si crea con un solo comando; a ogni push partono i test unitari e la compilazione del firmware e, sulle schede che Velxio sa simulare, la CI verifica anche il progetto di simulazione.
+Wyvern raccoglie progetti hardware ed embedded: sensori, controllo e integrazione hardware–software su Arduino, ESP32, STM32 e RP2040. Tutti i progetti condividono la stessa struttura, la stessa pipeline di build, lo stesso stile di documentazione e gli stessi controlli. Un nuovo progetto si crea con un solo comando; per ogni pull request e ogni commit su master partono i test unitari e la compilazione del firmware e, sulle schede che Velxio sa simulare, la CI verifica anche il progetto di simulazione.
 
 Il nome viene dalla viverna dell'araldica europea: un drago piccolo e agile, con due sole zampe, adatto a dispositivi embedded di piccole dimensioni.
 
@@ -75,7 +75,7 @@ Wyvern/
 - **Logica testabile**: tutto ciò che non tocca l'hardware va in header con test unitari eseguiti sul computer (`pio test -e native`).
 - **La sicurezza sta nel firmware**: timeout, limiti e arresti non dipendono dalla rete, da un PC o da un servizio cloud.
 - **Prima la simulazione**: senza la scheda a portata di mano, verifica la logica su [Velxio](https://velxio.dev/).
-- **CI**: un workflow GitHub Actions per progetto, tutti basati sui passi comuni di [`.github/actions/firmware`](.github/actions/firmware/action.yml). A ogni push si eseguono i test, si compila il firmware e lo si carica come artifact.
+- **CI**: un workflow GitHub Actions per progetto, tutti basati sui passi comuni di [`.github/actions/firmware`](.github/actions/firmware/action.yml). Per ogni pull request e ogni commit su master si eseguono i test, si compila il firmware e lo si carica come artifact.
 
 Le regole complete sono in [CONTRIBUTING.md](CONTRIBUTING.md) (in cinese).
 

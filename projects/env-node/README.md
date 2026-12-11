@@ -117,7 +117,7 @@ cd firmware
 pio test -e native     # 纯逻辑单元测试（读数检查、历史、退避、命令解析、各种输出格式），不需要开发板
 ```
 
-推送后 GitHub Actions 会跑单元测试，并编译真板固件、带 `secrets.h` 的版本和仿真固件，配置在 [`.github/workflows/env-node.yml`](../../.github/workflows/env-node.yml)。
+开 PR 或合并到 master 后，GitHub Actions 会跑单元测试，并编译真板固件、带 `secrets.h` 的版本和仿真固件，配置在 [`.github/workflows/env-node.yml`](../../.github/workflows/env-node.yml)。
 
 ## 仿真
 

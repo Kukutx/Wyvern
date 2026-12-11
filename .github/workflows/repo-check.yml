@@ -3,7 +3,9 @@
 name: repo-check
 
 on:
+  # 推到 master 时跑；其他分支通过 PR 触发，避免同一次提交跑两遍
   push:
+    branches: [master]
   pull_request:
   workflow_dispatch:
 

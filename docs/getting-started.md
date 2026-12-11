@@ -94,7 +94,7 @@ cd projects/hello/firmware
 pio test -e native
 ```
 
-`native` 环境需要电脑上有 C++ 编译器：macOS 装 Xcode 命令行工具（`xcode-select --install`），Linux 装 `g++`，Windows 装 [MSYS2](https://www.msys2.org/) 后在其中运行 `pacman -S mingw-w64-ucrt-x86_64-gcc` 并把 `C:\msys64\ucrt64\bin` 加进 PATH。嫌麻烦可以只在 CI 里跑：推送后 GitHub Actions 会自动执行。
+`native` 环境需要电脑上有 C++ 编译器：macOS 装 Xcode 命令行工具（`xcode-select --install`），Linux 装 `g++`，Windows 装 [MSYS2](https://www.msys2.org/) 后在其中运行 `pacman -S mingw-w64-ucrt-x86_64-gcc` 并把 `C:\msys64\ucrt64\bin` 加进 PATH。嫌麻烦可以只在 CI 里跑：开 PR 后 GitHub Actions 会自动执行。
 
 ## 6. 提交前
 

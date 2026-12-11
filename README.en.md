@@ -6,7 +6,7 @@
 
 [中文](README.md) · **English** · [Italiano](README.it.md)
 
-Wyvern is a home for hardware and embedded projects: sensors, control and hardware–software integration on Arduino, ESP32, STM32 and RP2040. Every project follows the same layout, build pipeline, documentation style and checks. A new project is one command away, and every push runs the unit tests and builds the firmware; on boards that Velxio can simulate, CI also checks the simulation project.
+Wyvern is a home for hardware and embedded projects: sensors, control and hardware–software integration on Arduino, ESP32, STM32 and RP2040. Every project follows the same layout, build pipeline, documentation style and checks. A new project is one command away, and every pull request and every commit on master runs the unit tests and builds the firmware; on boards that Velxio can simulate, CI also checks the simulation project.
 
 The name comes from the wyvern of European heraldry: a small, quick, two-legged dragon, which suits small embedded devices.
 
@@ -75,7 +75,7 @@ Wyvern/
 - **Testable logic**: anything that does not touch hardware goes into headers with unit tests that run on your computer (`pio test -e native`).
 - **Safety lives in the firmware**: timeouts, limits and cut-offs never depend on the network, a PC or a cloud service.
 - **Simulate first**: without the hardware at hand, check the logic in [Velxio](https://velxio.dev/).
-- **CI**: one GitHub Actions workflow per project, all sharing the steps in [`.github/actions/firmware`](.github/actions/firmware/action.yml). Each push runs the tests, builds the firmware and uploads it as an artifact.
+- **CI**: one GitHub Actions workflow per project, all sharing the steps in [`.github/actions/firmware`](.github/actions/firmware/action.yml). Pull requests and commits on master run the tests, build the firmware and upload it as an artifact.
 
 The full rules are in [CONTRIBUTING.md](CONTRIBUTING.md) (Chinese).
 

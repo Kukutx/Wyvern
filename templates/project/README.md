@@ -71,7 +71,7 @@ cd firmware
 pio test -e native     # 纯逻辑单元测试，在电脑上运行，不需要开发板
 ```
 
-推送后 GitHub Actions 会自动跑单元测试并编译固件，配置在 [`.github/workflows/{{name}}.yml`](../../.github/workflows/{{name}}.yml)。
+开 PR 或合并到 master 后，GitHub Actions 会自动跑单元测试并编译固件，配置在 [`.github/workflows/{{name}}.yml`](../../.github/workflows/{{name}}.yml)。
 {{#sim}}
 
 ## 仿真

@@ -3,7 +3,9 @@
 name: plant-waterer
 
 on:
+  # 推到 master 时跑；其他分支通过 PR 触发，避免同一次提交跑两遍
   push:
+    branches: [master]
     paths:
       - "projects/plant-waterer/**"
       - ".github/workflows/plant-waterer.yml"

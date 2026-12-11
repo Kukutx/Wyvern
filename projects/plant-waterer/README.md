@@ -136,7 +136,7 @@ cd firmware
 pio test -e native     # 纯逻辑单元测试：状态机、参数校验、按键、命令解析、LCD 排版，不需要开发板
 ```
 
-推送后 GitHub Actions 会跑单元测试，并编译真板固件和仿真固件，配置在 [`.github/workflows/plant-waterer.yml`](../../.github/workflows/plant-waterer.yml)。
+开 PR 或合并到 master 后，GitHub Actions 会跑单元测试，并编译真板固件和仿真固件，配置在 [`.github/workflows/plant-waterer.yml`](../../.github/workflows/plant-waterer.yml)。
 
 ## 仿真
 
