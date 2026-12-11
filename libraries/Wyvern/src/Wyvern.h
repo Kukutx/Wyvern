@@ -26,6 +26,12 @@
 //     wyvern_queue.h       IsrQueue 中断与主循环之间传数据的定长队列（不关中断）
 //     wyvern_state.h       StateMachine 状态机计时、“刚进入”信号
 //     wyvern_events.h      EventBus 事件总线：定长订阅表，主循环里立即分发或从中断排队
+//     wyvern_weather.h     露点、绝对湿度、体感温度（酷热指数）、按气压算海拔和海平面气压
+//   I2C 传感器驱动（模板，传 Wire 或任何同样接口的对象；不阻塞、带校验、掉线自己恢复，可在电脑上测试）
+//     wyvern_i2c.h         读写寄存器、i2cScan 扫描地址、I2cSensor 驱动公共流程   → i2cRecoverBus 总线恢复
+//     wyvern_humidity.h    温湿度：Sht4x、Sht3x、Aht20（含 AHT21 / AHT25 / DHT20）
+//     wyvern_bh1750.h      Bh1750 环境光照度
+//     wyvern_ina219.h      Ina219 电流、电压、功率
 //   纯逻辑 + 硬件封装（逻辑部分可在电脑上测试，Arduino 下多出右边的类）
 //     wyvern_analog.h      读数换算毫伏                               → 各平台 ADC 满量程、参考电压，readMilliVolts
 //     wyvern_button.h      ButtonLogic 单击 / 双击 / 长按 / 连发      → Button
@@ -43,7 +49,6 @@
 //     wyvern_pulse_counter.h PulseCounter：码盘、霍尔、流量计脉冲计数
 //     wyvern_servo.h         ServoOut：50Hz 舵机输出
 //     wyvern_watchdog.h      Watchdog：跨平台硬件看门狗（AVR、ESP32、ESP8266、STM32、RP2040、mbed、Uno R4）
-//     wyvern_i2c.h           i2cRecoverBus 卡死的 I2C 总线恢复、i2cScan 扫描设备地址
 //   单独包含（本文件不包含；整个程序只能有一个源文件包含它们，草图里另写一行 #include）
 //     wyvern_ota.h           AuthBackoff 口令退避、Gate 空闲才开端口 → ESP32 无线升级（延迟确认、失败回滚）
 
@@ -54,6 +59,7 @@
 
 #include "wyvern_analog.h"
 #include "wyvern_battery.h"
+#include "wyvern_bh1750.h"
 #include "wyvern_button.h"
 #include "wyvern_cli.h"
 #include "wyvern_config.h"
@@ -62,6 +68,9 @@
 #include "wyvern_drive_goal.h"
 #include "wyvern_events.h"
 #include "wyvern_filter.h"
+#include "wyvern_humidity.h"
+#include "wyvern_i2c.h"
+#include "wyvern_ina219.h"
 #include "wyvern_json.h"
 #include "wyvern_keypad.h"
 #include "wyvern_line_follow.h"
@@ -81,11 +90,11 @@
 #include "wyvern_thermistor.h"
 #include "wyvern_timing.h"
 #include "wyvern_tone.h"
+#include "wyvern_weather.h"
 
 #if defined(ARDUINO)
 #include "wyvern_hbridge.h"
 #include "wyvern_hcsr04.h"
-#include "wyvern_i2c.h"
 #include "wyvern_pulse_counter.h"
 #include "wyvern_pwm.h"
 #include "wyvern_servo.h"

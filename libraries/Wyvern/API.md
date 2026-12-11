@@ -28,6 +28,14 @@
 - [wyvern_queue.h](#wyvern_queueh)：IsrQueue 中断与主循环之间传数据的定长队列（不关中断）
 - [wyvern_state.h](#wyvern_stateh)：StateMachine 状态机计时、“刚进入”信号
 - [wyvern_events.h](#wyvern_eventsh)：EventBus 事件总线：定长订阅表，主循环里立即分发或从中断排队
+- [wyvern_weather.h](#wyvern_weatherh)：露点、绝对湿度、体感温度（酷热指数）、按气压算海拔和海平面气压
+
+**I2C 传感器驱动（模板，传 Wire 或任何同样接口的对象；不阻塞、带校验、掉线自己恢复，可在电脑上测试）**
+
+- [wyvern_i2c.h](#wyvern_i2ch)：读写寄存器、i2cScan 扫描地址、I2cSensor 驱动公共流程 → i2cRecoverBus 总线恢复
+- [wyvern_humidity.h](#wyvern_humidityh)：温湿度：Sht4x、Sht3x、Aht20（含 AHT21 / AHT25 / DHT20）
+- [wyvern_bh1750.h](#wyvern_bh1750h)：Bh1750 环境光照度
+- [wyvern_ina219.h](#wyvern_ina219h)：Ina219 电流、电压、功率
 
 **纯逻辑 + 硬件封装（逻辑部分可在电脑上测试，Arduino 下多出右边的类）**
 
@@ -49,7 +57,6 @@
 - [wyvern_pulse_counter.h](#wyvern_pulse_counterh)：PulseCounter：码盘、霍尔、流量计脉冲计数
 - [wyvern_servo.h](#wyvern_servoh)：ServoOut：50Hz 舵机输出
 - [wyvern_watchdog.h](#wyvern_watchdogh)：Watchdog：跨平台硬件看门狗（AVR、ESP32、ESP8266、STM32、RP2040、mbed、Uno R4）
-- [wyvern_i2c.h](#wyvern_i2ch)：i2cRecoverBus 卡死的 I2C 总线恢复、i2cScan 扫描设备地址
 
 **单独包含（本文件不包含；整个程序只能有一个源文件包含它们，草图里另写一行 #include）**
 
@@ -785,6 +792,233 @@ void loop() {
 - `uint8_t pending() const`
 - `uint8_t subscribers() const`
 
+## wyvern_weather.h
+
+温湿度、气压的常用换算：露点、绝对湿度、体感温度（酷热指数）、海拔与海平面气压。
+
+```cpp
+float dew = wyvern::dewPointC(sensor.celsius(), sensor.humidity());
+if (wallCelsius < dew + 1.0f) Serial.println("墙面快要结露");
+float feels = wyvern::heatIndexC(25.0f, 80.0f);
+float msl = wyvern::seaLevelHpa(bme.readPressure() / 100.0f, 120.0f);  // 所在海拔 120 m
+```
+
+- 输入是 NaN（传感器还没读到）时结果是 NaN，不会把无效读数算成看似正常的值；露点和绝对湿度在湿度不大于 0 时也是 NaN（对数没有定义）。
+- 露点、绝对湿度用 Magnus 公式（Sonntag 1990 系数），-45～60 °C 内露点误差约 0.35 °C。
+- 体感温度按美国国家气象局（NWS）的酷热指数算法：先用简式，结果在 26.7 °C（80 °F）以上时改用 Rothfusz 回归式并做低湿、高湿修正。只适用于炎热天气，低温时结果接近气温本身。
+- 海拔和海平面气压按国际标准大气的气压高度公式，适合几千米以内；天气变化会让同一地点的读数差几十米，要准确海拔就用当地气象站给的海平面气压。
+
+- `inline float dewPointC(float celsius, float humidity)`：露点（°C）：空气降到这个温度就会结露
+- `inline float absoluteHumidity(float celsius, float humidity)`：绝对湿度（g/m³）：每立方米空气里的水汽质量，比较室内外湿度、判断开窗能不能除湿时用
+- `inline float heatIndexC(float celsius, float humidity)`：体感温度（°C），即酷热指数
+- `inline float altitudeM(float hpa, float seaLevel = 1013.25f)`：按气压估算海拔（m）。seaLevel 是当地当时的海平面气压（hPa），不知道时用标准大气的 1013.25
+- `inline float seaLevelHpa(float hpa, float altitudeMeters)`：把所在海拔测到的气压换算成海平面气压（hPa），天气预报和气象站报的都是这个值
+
+## wyvern_i2c.h
+
+I2C 工具：读写设备的小函数、按周期测量的传感器的公共流程（I2cSensor），总线卡死时恢复，扫描设备地址。
+
+```cpp
+void setup() {
+  if (!wyvern::i2cRecoverBus(SDA, SCL)) Serial.println("[i2c] 总线恢复失败，检查接线和上拉");
+  Wire.begin();
+  uint8_t found[8];
+  uint8_t n = wyvern::i2cScan(Wire, found, sizeof(found));
+  uint16_t config;
+  if (wyvern::i2cReadReg16(Wire, 0x40, 0x00, config)) Serial.println(config, HEX);
+}
+```
+
+- 读写函数、i2cScan 和 I2cSensor 都是模板：传 Wire、Wire1 或任何有 beginTransmission / write / endTransmission / requestFrom / available / read 的对象。本头文件不包含 Wire.h，不用 I2C 的草图不会因此多编译 Wire 库；电脑上测试时传一个模拟总线。
+- 卡死的原因：主控在一次读的中途复位（重新上电、看门狗、烧录），从机还在等时钟，一直把 SDA 拉低。这时 Wire 的所有操作都会失败或超时，从机本身不复位就不会好。
+- i2cRecoverBus() 按 I2C 规范的做法：在 SCL 上最多打 9 个时钟让从机把剩下的位送完，SDA 释放后再发一个 STOP。要在 Wire.begin() 之前调用（或先 Wire.end()），因为它直接操作这两个引脚。引脚按开漏方式驱动：拉低时输出低电平，释放时切回带上拉的输入，不会把总线推高。
+
+I2cSensor 是按周期测量的传感器驱动的公共流程：初始化 → 发测量命令 → 等转换 → 读结果，一步一步推进，不阻塞。wyvern_humidity.h、wyvern_bh1750.h、wyvern_ina219.h 里的驱动都继承它，用法都一样：
+
+```cpp
+wyvern::Sht4x sht;
+void setup() { Wire.begin(); sht.begin(Wire, millis()); }
+void loop() {
+  if (sht.update(Wire, millis())) Serial.println(sht.celsius());
+  if (!sht.ok()) { /* 没接、掉线或连续读错 */ }
+}
+```
+
+- update() 每轮 loop 调用，一次最多做一步总线操作（几百微秒），读到新数据的那一轮返回 true。测量按周期进行，周期从发命令的时刻算起，不会因为等转换越拖越长。
+- begin() 可以不调用：update() 第一次就会初始化。设备没接或初始化失败时，每个周期重试一次；连续失败 3 次（不应答、校验错、一直忙）后重新初始化，传感器断电重启后会自己恢复。
+- 读失败时数值保持上一次的，ok() 变成 false；errors() 是累计失败次数，可以放进状态报告。
+- 自己写驱动：继承 I2cSensor<自己的类>，构造时传地址和周期，再实现下面四个函数，初始化、周期测量、等转换、失败重试和掉线重连都不用再写。这四个函数可以是 private，加一行 friend class wyvern::I2cSensor<自己的类>;
+
+```cpp
+template <class W> bool init(W& wire, uint16_t& settleMs);  // 复位、写配置；settleMs 是到第一次测量要等多久
+template <class W> bool start(W& wire);                     // 发测量命令
+uint16_t conversionMs() const;                              // 发命令后多久能读
+template <class W> SensorRead read(W& wire);                // 读结果、校验、换算
+```
+
+- `template <class TwoWireT> bool i2cProbe(TwoWireT& wire, uint8_t address)`：设备是否应答这个地址
+- `template <class TwoWireT> bool i2cWrite(TwoWireT& wire, uint8_t address, const uint8_t* data, uint8_t len)`：写 len 个字节（一次传输，结尾发 STOP）。地址和每个字节都应答才返回 true
+- `template <class TwoWireT> bool i2cRead(TwoWireT& wire, uint8_t address, uint8_t* buf, uint8_t len)`：读 len 个字节。设备给的字节数不对时返回 false，多出来的字节读掉丢弃
+- `template <class TwoWireT> bool i2cReadReg16(TwoWireT& wire, uint8_t address, uint8_t reg, uint16_t& value)`：16 位寄存器（高字节在前，INA219、INA226 等）：先写寄存器地址，再读两个字节
+- `template <class TwoWireT> bool i2cWriteReg16(TwoWireT& wire, uint8_t address, uint8_t reg, uint16_t value)`
+- `template <class TwoWireT> uint8_t i2cScan(TwoWireT& wire, uint8_t* found = nullptr, uint8_t capacity = 0)`：扫描 7 位地址 0x08~0x77（0x00~0x07、0x78~0x7F 是保留地址），应答的地址按从小到大写进 found，最多写 capacity 个；返回应答的设备总数（可能比 capacity 多）
+
+### `enum class SensorRead : uint8_t`
+
+驱动读结果的三种情况：读到了、设备还在转换（过几毫秒再读）、失败（不应答或校验错）
+
+- `Done`
+- `Busy`
+- `Failed`
+
+### `template <class Derived> class I2cSensor`
+
+按周期测量的 I2C 传感器驱动的公共流程，用法和自己写驱动的方法见本文件开头
+
+- `template <class TwoWireT> bool begin(TwoWireT& wire, uint32_t now = 0)`：立即初始化一次，返回设备是否应答并完成初始化。失败时 update() 会继续按周期重试
+- `template <class TwoWireT> bool update(TwoWireT& wire, uint32_t now)`：每轮 loop 调用，读到新数据的那一轮返回 true
+- `bool ok() const`：有过读数，且最近没有连续失败 3 次
+- `uint32_t errors() const`：累计失败次数（初始化、发命令、读结果）
+- `uint8_t consecutiveErrors() const`
+- `uint8_t address() const`
+- `uint32_t period() const`
+- `void setPeriod(uint32_t ms)`：改测量周期，下一次测量起生效
+
+- `inline bool i2cRecoverBus(uint8_t sda, uint8_t scl, uint8_t halfPeriodUs = 5)`（需要 Arduino）：让卡住的 I2C 总线恢复空闲。返回 true 表示 SDA、SCL 都已是高电平。halfPeriodUs 是时钟半周期，默认 5 µs（约 100 kHz）。SCL 一直被拉低（短路、从机死锁）时返回 false
+
+## wyvern_humidity.h
+
+温湿度传感器：Sensirion SHT4x（SHT40、SHT41、SHT43、SHT45）、SHT3x（SHT30、SHT31、SHT35），Aosong AHT20（含 AHT21、AHT25、DHT20）。不阻塞，读数带 CRC 校验，掉线后自己恢复。
+
+```cpp
+wyvern::Sht4x sensor;          // 或 wyvern::Sht3x sensor; / wyvern::Aht20 sensor;
+void setup() {
+  Wire.begin();
+  if (!sensor.begin(Wire, millis())) Serial.println("没找到温湿度传感器");
+}
+void loop() {
+  if (sensor.update(Wire, millis())) {
+    Serial.print(sensor.celsius(), 1);
+    Serial.print(" °C  ");
+    Serial.println(sensor.humidity(), 1);
+  }
+}
+```
+
+- 流程、失败重试、ok() / errors() 见 wyvern_i2c.h 的 I2cSensor。默认每秒测一次，构造时可改。
+- 地址：SHT4x 默认 0x44（型号带 B 的是 0x45）；SHT3x 0x44，ADDR 脚接高电平时 0x45；AHT20 固定 0x38。
+- 精度档：SHT4x 高 / 中 / 低档转换最长约 8.3 / 4.5 / 1.6 ms，SHT3x 约 15.5 / 6.5 / 4.5 ms，档位越低噪声越大、功耗越小。AHT20 没有档位，一次约 80 ms。
+- 湿度限制在 0～100 %RH：SHT4x 按换算公式可能算出略超出的值，Sensirion 建议截到这个范围。
+- 露点、体感温度这些换算在 wyvern_weather.h。
+- sensirionWords() 和各型号的换算函数是纯逻辑，可以单独用来解码别的方式读来的数据。
+
+- `inline bool sensirionWords(const uint8_t* b, uint16_t& first, uint16_t& second)`：Sensirion 的 6 字节测量结果：两个 16 位数（高字节在前），各跟 1 字节 CRC-8。两个 CRC 都对才返回 true
+- `inline float sensirionCelsius(uint16_t raw)`：SHT3x、SHT4x 温度原始值换算 °C
+- `inline float sht4xHumidity(uint16_t raw)`：SHT4x 湿度原始值换算 %RH（截到 0～100）
+- `inline float sht3xHumidity(uint16_t raw)`：SHT3x 湿度原始值换算 %RH
+- `inline bool aht20Decode(const uint8_t* b, float& celsius, float& humidity)`：AHT20 的 7 字节结果（状态、湿度 20 位、温度 20 位、CRC）：CRC 对时换算并返回 true。不检查忙标志
+
+### `enum class HumidityPrecision : uint8_t`
+
+精度档（SHT4x、SHT3x 通用）
+
+- `High`
+- `Medium`
+- `Low`
+
+### `class Sht4x : public I2cSensor<Sht4x>`
+
+- `explicit Sht4x(uint8_t address = 0x44, HumidityPrecision precision = HumidityPrecision::High, uint32_t periodMs = 1000)`
+- `float celsius() const`：最近一次读数；还没读到时是 NaN
+- `float humidity() const`
+
+### `class Sht3x : public I2cSensor<Sht3x>`
+
+- `explicit Sht3x(uint8_t address = 0x44, HumidityPrecision precision = HumidityPrecision::High, uint32_t periodMs = 1000)`
+- `float celsius() const`
+- `float humidity() const`
+
+### `class Aht20 : public I2cSensor<Aht20>`
+
+- `explicit Aht20(uint8_t address = 0x38, uint32_t periodMs = 1000)`
+- `float celsius() const`
+- `float humidity() const`
+
+## wyvern_bh1750.h
+
+BH1750 环境光传感器（GY-30、GY-302 模块），单位勒克斯。不阻塞，掉线后自己恢复。
+
+```cpp
+wyvern::Bh1750 light;                      // 默认地址 0x23，1 lx 分辨率，每秒测一次
+void setup() { Wire.begin(); light.begin(Wire, millis()); }
+void loop() {
+  if (light.update(Wire, millis())) Serial.println(light.lux());
+}
+```
+
+- 地址：ADDR 脚接地或悬空 0x23，接高电平 0x5C。
+- 每次测量用单次模式：测完传感器自己进入掉电状态（约 1 µA），下一个周期再唤醒测一次。
+- 分辨率：High 1 lx、High2 0.5 lx（最长约 180 ms），Low 4 lx（最长约 24 ms）。
+- setMeasurementTime() 改测量时间寄存器（31～254，默认 69）：调大在暗处更灵敏，测量时间和上限照比例变化（254 时最长约 660 ms、上限约 1.5 万 lx）；调小可测到约 12 万 lx 的直射阳光。换算已经按它修正。
+- 流程、失败重试、ok() / errors() 见 wyvern_i2c.h 的 I2cSensor。
+
+### `class Bh1750 : public I2cSensor<Bh1750>`
+
+- `explicit Bh1750(uint8_t address = 0x23, Resolution resolution = Resolution::High, uint32_t periodMs = 1000)`
+- `bool setMeasurementTime(uint8_t mtreg)`：31～254，超出范围返回 false、不改。下一次测量前重新初始化，写进传感器
+- `uint8_t measurementTime() const`
+- `float lux() const`：最近一次读数（lx）；还没读到时是 NaN
+- `static float toLux(uint16_t raw, uint8_t mtreg, Resolution resolution)`：原始读数换算 lx：raw / 1.2 × 69 / mtreg，High2 再除以 2
+
+#### `enum class Resolution : uint8_t`
+
+- `High`
+- `High2`
+- `Low`
+
+## wyvern_ina219.h
+
+INA219 电流 / 电压 / 功率监测（常见的 GY-219 模块，板载 0.1 Ω 采样电阻）。不阻塞，掉线后自己恢复。
+
+```cpp
+wyvern::Ina219 power;                      // 默认地址 0x40、0.1 Ω、±320 mV 量程，每 100 ms 读一次
+void setup() { Wire.begin(); power.begin(Wire, millis()); }
+void loop() {
+  if (power.update(Wire, millis())) {
+    Serial.print(power.busVolts(), 2);
+    Serial.print(" V  ");
+    Serial.print(power.milliamps(), 1);
+    Serial.println(" mA");
+  }
+}
+```
+
+- 地址 0x40～0x4F，由 A0、A1 两个脚决定（都接地是 0x40）。
+- 芯片连续转换，驱动只读采样电阻电压和总线电压两个寄存器，电流、功率按采样电阻阻值自己算，不用芯片的校准寄存器；换采样电阻时改构造参数即可。
+- 量程是采样电阻上的最大电压：±40、80、160、320 mV。0.1 Ω 时依次对应 0.4、0.8、1.6、3.2 A。超出量程时读数停在满量程，saturated() 为 true。电流有正负，方向按 VIN+ → VIN- 为正。
+- samples 是每次转换平均的次数（1～128，向下取到 2 的幂），越大越平滑；每路转换约 0.53 ms × samples。
+- 总线电压是 VIN- 对地的电压（负载两端），量程 0～26 V（芯片上限，寄存器可读到 32 V）。
+- 流程、失败重试、ok() / errors() 见 wyvern_i2c.h 的 I2cSensor。
+
+### `class Ina219 : public I2cSensor<Ina219>`
+
+- `explicit Ina219(uint8_t address = 0x40, float shuntOhms = 0.1f, Range range = Range::Shunt320mV, uint8_t samples = 1, uint32_t periodMs = 100)`
+- `float busVolts() const`：总线电压（V）、采样电阻电压（mV）、电流（mA）、功率（mW）；还没读到时是 NaN
+- `float shuntMillivolts() const`
+- `float milliamps() const`
+- `float milliwatts() const`
+- `bool saturated() const`：最近一次读数达到量程上限（实际电流可能更大）
+- `uint16_t configValue() const`：写进配置寄存器的值：32 V 总线量程、所选的采样电阻量程、两路平均次数、连续转换
+- `static float shuntRegToMillivolts(uint16_t reg)`：寄存器换算：采样电阻电压寄存器（有符号，LSB 10 µV）→ mV；总线电压寄存器（高 13 位，LSB 4 mV）→ V
+- `static float busRegToVolts(uint16_t reg)`
+
+#### `enum class Range : uint8_t`
+
+- `Shunt40mV`
+- `Shunt80mV`
+- `Shunt160mV`
+- `Shunt320mV`
+
 ## wyvern_analog.h
 
 模拟输入：各平台 analogRead() 的默认满量程和参考电压，读数换算成毫伏，多次采样取平均。不同核心的默认值不一样（ESP32 是 12 位，大多数是 10 位；Uno 是 5V，其他多是 3.3V），草图里不用再按平台各写一份。
@@ -1380,27 +1614,6 @@ void loop() {
 - `bool running() const`
 - `static bool supported()`：这个平台有没有看门狗实现
 - `static bool causedLastReset()`：上次复位是不是看门狗引起的（ESP32、ESP8266、STM32、RP2040、mbed 核心里支持的芯片；其他平台返回 false）
-
-## wyvern_i2c.h
-
-I2C 工具：总线卡死时恢复，扫描总线上有哪些设备。
-
-```cpp
-void setup() {
-  if (!wyvern::i2cRecoverBus(SDA, SCL)) Serial.println("[i2c] 总线恢复失败，检查接线和上拉");
-  Wire.begin();
-  uint8_t found[8];
-  uint8_t n = wyvern::i2cScan(Wire, found, sizeof(found));
-}
-```
-
-- 卡死的原因：主控在一次读的中途复位（重新上电、看门狗、烧录），从机还在等时钟，一直把 SDA 拉低。这时 Wire 的所有操作都会失败或超时，从机本身不复位就不会好。
-- i2cRecoverBus() 按 I2C 规范的做法：在 SCL 上最多打 9 个时钟让从机把剩下的位送完，SDA 释放后再发一个 STOP。要在 Wire.begin() 之前调用（或先 Wire.end()），因为它直接操作这两个引脚。
-- 引脚按开漏方式驱动：拉低时输出低电平，释放时切回带上拉的输入，不会把总线推高。
-- i2cScan() 是模板，传 Wire、Wire1 或任何有 beginTransmission / endTransmission 的对象都行；本头文件不包含 Wire.h，不用 I2C 的草图不会因此多编译 Wire 库。
-
-- `inline bool i2cRecoverBus(uint8_t sda, uint8_t scl, uint8_t halfPeriodUs = 5)`（需要 Arduino）：让卡住的 I2C 总线恢复空闲。返回 true 表示 SDA、SCL 都已是高电平。halfPeriodUs 是时钟半周期，默认 5 µs（约 100 kHz）。SCL 一直被拉低（短路、从机死锁）时返回 false
-- `template <class TwoWireT> uint8_t i2cScan(TwoWireT& wire, uint8_t* found = nullptr, uint8_t capacity = 0)`（需要 Arduino）：扫描 7 位地址 0x08~0x77（0x00~0x07、0x78~0x7F 是保留地址），应答的地址按从小到大写进 found，最多写 capacity 个；返回应答的设备总数（可能比 capacity 多）
 
 ## wyvern_ota.h
 

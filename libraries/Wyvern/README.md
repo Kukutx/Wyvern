@@ -1,6 +1,6 @@
 # Wyvern 共享库
 
-Wyvern 各项目共用的固件基础件：非阻塞定时与多任务调度、状态机与事件总线、中断队列、传感器滤波与统计、查表插值、PID、日志与串口命令行、可调参数表、JSON 输出、CRC 校验、掉电保存的设置、看门狗、I2C 总线恢复、模拟输入换算、两轮差速底盘、直流电机和步进电机驱动、继电器和水泵保护、蜂鸣器提示音、按键、矩阵键盘与旋钮、超声波、码盘、舵机、热敏电阻，以及 ESP32 无线升级。全部是头文件，不分配堆内存；纯逻辑部分在电脑上有单元测试和模糊测试，硬件部分支持 AVR、Arduino Uno R4、ESP32（Arduino 核心 2.x、3.x、4.x）、STM32、ESP8266、RP2040（arduino-pico 和 mbed 两种核心）和其他 Arduino mbed 板。
+Wyvern 各项目共用的固件基础件：非阻塞定时与多任务调度、状态机与事件总线、中断队列、传感器滤波与统计、查表插值、PID、日志与串口命令行、可调参数表、JSON 输出、CRC 校验、掉电保存的设置、看门狗、I2C 总线恢复、温湿度 / 光照 / 电流传感器驱动、露点和体感温度换算、模拟输入换算、两轮差速底盘、直流电机和步进电机驱动、继电器和水泵保护、蜂鸣器提示音、按键、矩阵键盘与旋钮、超声波、码盘、舵机、热敏电阻，以及 ESP32 无线升级。全部是头文件，不分配堆内存；纯逻辑部分在电脑上有单元测试和模糊测试，硬件部分支持 AVR、Arduino Uno R4、ESP32（Arduino 核心 2.x、3.x、4.x）、STM32、ESP8266、RP2040（arduino-pico 和 mbed 两种核心）和其他 Arduino mbed 板。
 
 ## 引用
 
@@ -49,6 +49,11 @@ Arduino IDE 靠这一行找到本库，所以即使只用其中一部分，也�
 | `wyvern_queue.h` | `IsrQueue`：中断和主循环之间传数据的定长队列，不关中断，满了计数丢弃；多核芯片上也安全 | 否 |
 | `wyvern_state.h` | `StateMachine`：状态机的进入时间、上一个状态、“刚进入”信号，状态本身用自己的枚举 | 否 |
 | `wyvern_events.h` | `EventBus`：事件总线，定长订阅表；主循环里 `publish()` 立即分发，中断里 `post()` 排队、`dispatch()` 再分发 | 否 |
+| `wyvern_weather.h` | `dewPointC` 露点、`absoluteHumidity` 绝对湿度、`heatIndexC` 体感温度（美国国家气象局酷热指数算法）、`altitudeM` / `seaLevelHpa` 按气压算海拔和海平面气压；输入无效时得 `NAN` | 否 |
+| `wyvern_i2c.h` | `i2cWrite` / `i2cRead` / `i2cReadReg16` 等读写函数、`i2cScan` 扫描地址、`I2cSensor` 传感器驱动的公共流程（初始化、周期测量、等转换、失败重试、掉线重连）；Arduino 下多出 `i2cRecoverBus`，让卡死的总线恢复（从机拉住 SDA 时打时钟、发 STOP） | 恢复总线的部分是 |
+| `wyvern_humidity.h` | 温湿度传感器 `Sht4x`（SHT40 / 41 / 43 / 45）、`Sht3x`（SHT30 / 31 / 35）、`Aht20`（含 AHT21 / AHT25 / DHT20）：不阻塞，CRC 校验，三档精度 | 否（传 `Wire`） |
+| `wyvern_bh1750.h` | `Bh1750` 环境光照度：单次测量后自动掉电，三档分辨率，可调测量时间（暗处更灵敏或测直射阳光） | 否（传 `Wire`） |
+| `wyvern_ina219.h` | `Ina219` 电流、电压、功率：按采样电阻阻值自己换算（不用芯片的校准寄存器），四档量程、可设平均次数，超量程有标志 | 否（传 `Wire`） |
 | `wyvern_analog.h` | 读数换算毫伏；Arduino 下给出各平台 `analogRead()` 的默认满量程 `kAnalogMax`、参考电压，`readMilliVolts()` 多次采样取平均（ESP32 用核心带校准的读法） | 逻辑部分否 |
 | `wyvern_button.h` | `ButtonLogic` 单击 / 双击 / 长按 / 连发；`Button` 读引脚 | 逻辑部分否 |
 | `wyvern_keypad.h` | `KeyMatrixLogic` 矩阵键盘整帧消抖、按下 / 松开事件排队；`Keypad` 逐行扫描 3×4、4×4 薄膜键盘（非扫描行保持高阻，多键同按不短路），`getKey()` 取字符 | 逻辑部分否 |
@@ -64,7 +69,6 @@ Arduino IDE 靠这一行找到本库，所以即使只用其中一部分，也�
 | `wyvern_pulse_counter.h` | `PulseCounter`：码盘、霍尔、流量计计数，可消抖 | 是 |
 | `wyvern_servo.h` | `ServoOut`：50Hz 舵机输出（ESP32、STM32、ESP8266、RP2040、Arduino mbed） | 是 |
 | `wyvern_watchdog.h` | `Watchdog`：硬件看门狗，各平台统一 `begin` / `feed`，可查上次是否看门狗复位 | 是 |
-| `wyvern_i2c.h` | `i2cRecoverBus` 让卡死的 I2C 总线恢复（从机拉住 SDA 时打时钟、发 STOP），`i2cScan` 列出应答的设备地址 | 是 |
 
 下面的头文件不在 `Wyvern.h` 里：它们定义了全局符号，整个程序只能有一个源文件包含，用到时在草图里另写一行 `#include`。
 
@@ -94,6 +98,8 @@ Arduino IDE 靠这一行找到本库，所以即使只用其中一部分，也�
 - `DoorMonitor`：门磁报警，中断把跳变放进队列，主循环消抖、用状态机计时
 - `I2cScanner`：开机恢复 I2C 总线，每 5 秒列出总线上的设备地址
 - `ModbusSensor`：经 RS485 每 2 秒读一次 Modbus 温湿度变送器（XY-MD02 一类），失败时打印原因
+- `RoomClimate`：温湿度（SHT4x / SHT3x / AHT20 开机自动识别）和光照，每 2 秒输出一行 JSON，含露点、绝对湿度、体感温度
+- `PowerMeter`：INA219 功率计，累计 mWh、mAh，每秒输出一行 JSON
 
 ## 各平台说明
 
@@ -137,7 +143,7 @@ python tools/native_test.py libraries/Wyvern --all-envs --flag=-m32   # 32 位 l
 python tools/check_examples.py --cxx clang++                           # 全部示例在 7 种模拟平台上编译，警告当错误
 ```
 
-模糊测试在 `fuzz/` 下（libFuzzer + ASan/UBSan，CI 自动发现）：`python tools/native_fuzz.py libraries/Wyvern --time 60`。解析器对照一份按文法逐字符写的参考实现；JSON 输出用严格的解析器读回；运动控制检查输出有限、在限幅内，步进规划无论中途怎么改指令最后都停在目标上；开关保护和一份按 64 位时间写的参考模型逐步对照；查表结果落在相邻两点之间；Modbus 回复的判定和取值对照另写的参考实现；乐曲播放对照按公式算出的时刻。
+模糊测试在 `fuzz/` 下（libFuzzer + ASan/UBSan，CI 自动发现）：`python tools/native_fuzz.py libraries/Wyvern --time 60`。解析器对照一份按文法逐字符写的参考实现；JSON 输出用严格的解析器读回；运动控制检查输出有限、在限幅内，步进规划无论中途怎么改指令最后都停在目标上；开关保护和一份按 64 位时间写的参考模型逐步对照；查表结果落在相邻两点之间；Modbus 回复的判定和取值对照另写的参考实现；乐曲播放对照按公式算出的时刻；I2C 传感器驱动在总线随机不应答、少回、回错数据时，接受的读数一定 CRC 正确、和另写的参考解码一致，且发命令后等够数据手册的转换时间才读。
 
 硬件层的测试用 `test/mock/Arduino.h` 模拟引脚、PWM 和中断，同一份 `test_hw` 分别按 AVR、ESP32 2.x、ESP32 3.x、STM32、ESP8266、Arduino mbed、arduino-pico 编译运行，覆盖各平台的条件编译分支。真板交叉编译由 CI 完成：`ci/platformio.ini` 列出的每块开发板（Uno、Uno R4、ESP32 核心 2.x / 3.x / 4.x、STM32、ESP8266、Pico 的 mbed 和 arduino-pico 核心，平台都固定到确切版本）都会编译一遍全部示例，各示例的 RAM / Flash 占用写在运行摘要里。
 
