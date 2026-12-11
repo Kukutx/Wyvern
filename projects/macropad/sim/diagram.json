@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "author": "Wyvern",
+  "editor": "velxio",
+  "parts": [
+    { "type": "wokwi-raspberry-pi-pico", "id": "pico", "top": 0, "left": 0, "attrs": {} },
+    { "type": "wokwi-pushbutton", "id": "copy", "top": -60, "left": 160, "attrs": { "color": "blue" } },
+    { "type": "wokwi-pushbutton", "id": "play", "top": 40, "left": 160, "attrs": { "color": "green" } }
+  ],
+  "connections": [
+    [ "copy:1.l", "pico:GP2", "blue", [] ],
+    [ "copy:2.l", "pico:GND.1", "black", [] ],
+    [ "play:1.l", "pico:GP5", "green", [] ],
+    [ "play:2.l", "pico:GND.2", "black", [] ]
+  ]
+}
