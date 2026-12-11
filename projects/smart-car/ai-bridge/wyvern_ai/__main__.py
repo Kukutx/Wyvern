@@ -268,6 +268,8 @@ def main(argv: list[str] | None = None) -> None:
     p_replay.add_argument("--world", default="", help="重放用的场景，默认用记录里的")
     p_worlds = sub.add_parser("worlds", help="列出模拟器场景")
     p_worlds.add_argument("--export", default="", metavar="名称", help="把一个场景导出成 JSON")
+    sub.add_parser("mcp", parents=[common],
+                   help="作为 MCP 服务器运行（stdio），让 Claude Desktop 等 MCP 客户端直接控车")
     p_look = sub.add_parser("look", parents=[common], help="拍一张照片")
     p_look.add_argument("--out", default="", help="保存路径，默认 look.jpg / look.png")
     p_cal = sub.add_parser("calibrate", parents=[common], help="标定速度")
@@ -309,6 +311,10 @@ def main(argv: list[str] | None = None) -> None:
             cmd_calibrate(rt, args.seconds)
         elif args.cmd == "map":
             cmd_map(rt, args.out, args.explore)
+        elif args.cmd == "mcp":
+            from .mcp_server import serve as serve_mcp
+
+            serve_mcp(rt)
     except CarError as e:
         sys.exit(f"小车通信失败：{e}")
     finally:
