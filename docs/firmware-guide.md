@@ -77,6 +77,7 @@ if (now - lastReadMs >= READ_PERIOD_MS) {   // 无符号减法，millis() 回绕
 - 运行时间不要直接用 `millis() / 1000`，它 49.7 天归零一次。用共享库的 `wyvern::Uptime`（wyvern_timing.h）按整秒累加，ESP32 也可以用 64 位的 `esp_timer_get_time()`。
 - 需要多步的动作（浇水 3 秒、停 1 分钟、再测量）写成状态机，每次 `loop()` 只推进一步。
 - 网络连接、传感器读取失败要能重试，不能卡死主循环。WiFi 重连用递增的间隔（模板里的 `net.h`）。
+- I2C 传感器优先用共享库的驱动：BME280 / BMP280、SHT4x、SHT3x、AHT20、BH1750、INA219（`wyvern_bme280.h`、`wyvern_humidity.h` 等）。它们发出测量命令后不等待，转换完成才去读，带校验、掉线自己恢复，`ok()` 直接告诉你读数还能不能信。Adafruit 的 BME280、SHT4x、SHT31、AHTX0 驱动则在读取时用 `delay()` 等转换完成。库里没有的传感器，继承 `wyvern::I2cSensor` 写驱动，只需实现初始化、发命令、读结果三步（见 `wyvern_i2c.h`）。
 
 ## 中断
 
