@@ -3,13 +3,13 @@
 //
 // 运行：python tools/native_fuzz.py libraries/Wyvern -k motion --time 60
 
-#include <fuzzer/FuzzedDataProvider.h>
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 
 #include <algorithm>
+#include <limits>
 #include <vector>
 
 #include "wyvern_button.h"
@@ -33,6 +33,56 @@ using namespace wyvern;
 
 namespace {
 
+// 按 libFuzzer 的 FuzzedDataProvider 的取值方式从输入里取参数（整数从末尾取字节，浮点按比例落在区间内）。
+// 不直接用它：clang 19 起它的头文件要求 C++17，而库和测试都按 C++11 编译。
+class FuzzInput {
+ public:
+  FuzzInput(const uint8_t* data, size_t size) : data_(data), size_(size) {}
+
+  size_t remaining_bytes() const { return size_; }
+
+  template <typename T>
+  T ConsumeIntegralInRange(T lo, T hi) {
+    if (lo > hi) abort();
+    const uint64_t range = static_cast<uint64_t>(hi) - static_cast<uint64_t>(lo);
+    uint64_t result = 0;
+    size_t bits = 0;
+    while (bits < sizeof(T) * 8 && (range >> bits) > 0 && size_ != 0) {
+      --size_;
+      result = (result << 8) | data_[size_];
+      bits += 8;
+    }
+    if (range != std::numeric_limits<uint64_t>::max()) result = result % (range + 1);
+    return static_cast<T>(static_cast<uint64_t>(lo) + result);
+  }
+
+  template <typename T>
+  T ConsumeIntegral() {
+    return ConsumeIntegralInRange<T>(std::numeric_limits<T>::min(), std::numeric_limits<T>::max());
+  }
+
+  bool ConsumeBool() { return (ConsumeIntegral<uint8_t>() & 1) != 0; }
+
+  template <typename T>
+  T ConsumeFloatingPointInRange(T lo, T hi) {
+    if (lo > hi) abort();
+    T range;
+    T result = lo;
+    if (hi > 0 && lo < 0 && hi > lo + std::numeric_limits<T>::max()) {
+      range = hi / 2 - lo / 2;
+      if (ConsumeBool()) result += range;
+    } else {
+      range = hi - lo;
+    }
+    const T p = static_cast<T>(ConsumeIntegral<uint32_t>()) / static_cast<T>(std::numeric_limits<uint32_t>::max());
+    return result + range * p;
+  }
+
+ private:
+  const uint8_t* data_;
+  size_t size_;
+};
+
 // 走一次 poll，检查返回值与位置变化一致、速度有限
 int8_t pollChecked(StepPlanner& p, uint32_t now, float speedCap) {
   long before = p.position();
@@ -45,7 +95,7 @@ int8_t pollChecked(StepPlanner& p, uint32_t now, float speedCap) {
 }
 
 // 从静止出发、参数不变：单调走向目标，不越过，到达时速度为 0
-void fuzzStepperTrip(FuzzedDataProvider& fdp) {
+void fuzzStepperTrip(FuzzInput& fdp) {
   StepPlanner p;
   float maxSpeed = static_cast<float>(fdp.ConsumeIntegralInRange<int>(50, 5000));
   int accelPick = fdp.ConsumeIntegralInRange<int>(0, 20000);
@@ -74,7 +124,7 @@ void fuzzStepperTrip(FuzzedDataProvider& fdp) {
 }
 
 // 运动中随意改目标、改速度、减速停、急停，最后参数不再变时一定能停在目标上
-void fuzzStepperCommands(FuzzedDataProvider& fdp) {
+void fuzzStepperCommands(FuzzInput& fdp) {
   StepPlanner p;
   float maxSpeed = 1000.0f, cap = maxSpeed;
   p.setMaxSpeed(maxSpeed);
@@ -111,15 +161,18 @@ void fuzzStepperCommands(FuzzedDataProvider& fdp) {
     }
     if (p.speed() == 0.0f) cap = maxSpeed;  // 停下后速度上限回到当前设置
   }
-  for (int i = 0; i < 400000 && p.running(); ++i) {
-    now += 100;
+  // 最坏情况（3000 步/秒时把加速度改成 100）要先冲过头约 45000 步，再以 50 步/秒走回来，模拟时间十几分钟。
+  // 轮询间隔按当前速度取步距的一半（0.1~10ms）：不漏步，也不用固定 0.1ms 跑上千万次
+  for (int i = 0; i < 2000000 && p.running(); ++i) {
+    float halfStepUs = 500000.0f / (fabsf(p.speed()) + 1.0f);
+    now += static_cast<uint32_t>(std::min(10000.0f, std::max(100.0f, halfStepUs)));
     pollChecked(p, now, cap);
   }
   CHECK(!p.running());
   CHECK(p.position() == p.target());
 }
 
-void fuzzPid(FuzzedDataProvider& fdp) {
+void fuzzPid(FuzzInput& fdp) {
   float kp = fdp.ConsumeFloatingPointInRange<float>(-100.0f, 100.0f);
   float ki = fdp.ConsumeFloatingPointInRange<float>(-100.0f, 100.0f);
   float kd = fdp.ConsumeFloatingPointInRange<float>(-100.0f, 100.0f);
@@ -137,7 +190,7 @@ void fuzzPid(FuzzedDataProvider& fdp) {
   }
 }
 
-void fuzzFilters(FuzzedDataProvider& fdp) {
+void fuzzFilters(FuzzInput& fdp) {
   Ema ema(fdp.ConsumeFloatingPointInRange<float>(-1.0f, 2.0f));  // 越界的 alpha 应被限幅
   MedianFilter<int, 5> med;
   std::vector<int> window;
@@ -167,7 +220,7 @@ void fuzzFilters(FuzzedDataProvider& fdp) {
   }
 }
 
-void fuzzMixing(FuzzedDataProvider& fdp) {
+void fuzzMixing(FuzzInput& fdp) {
   DriveLimits lim;
   lim.deadzone = fdp.ConsumeIntegralInRange<int>(-10, 120);
   lim.maxDuty = fdp.ConsumeIntegralInRange<int>(-10, 400);
@@ -194,7 +247,7 @@ void fuzzMixing(FuzzedDataProvider& fdp) {
   CHECK(m >= std::min(outLo, outHi) && m <= std::max(outLo, outHi));
 }
 
-void fuzzDriveGoal(FuzzedDataProvider& fdp) {
+void fuzzDriveGoal(FuzzInput& fdp) {
   DriveGoalParams p;
   p.minDuty = fdp.ConsumeIntegralInRange<int>(0, 255);
   p.slowTicks = fdp.ConsumeIntegralInRange<long>(0, 10000);
@@ -224,7 +277,7 @@ void fuzzDriveGoal(FuzzedDataProvider& fdp) {
 }
 
 // 参考模型：AB 电平按格雷码排成 0..3 的位置，相邻差 +1 / -1，差 2 是非法跳变
-void fuzzQuadrature(FuzzedDataProvider& fdp) {
+void fuzzQuadrature(FuzzInput& fdp) {
   static const int kPos[4] = {0, 3, 1, 2};  // 下标 (a<<1)|b：00→0，01→3，10→1，11→2
   QuadratureDecoder dec;
   bool a = fdp.ConsumeBool(), b = fdp.ConsumeBool();
@@ -248,7 +301,7 @@ void fuzzQuadrature(FuzzedDataProvider& fdp) {
   CHECK(countToDetents(count, spd) == -countToDetents(-count, spd));  // 正反转对称
 }
 
-void fuzzButton(FuzzedDataProvider& fdp) {
+void fuzzButton(FuzzInput& fdp) {
   uint16_t dc = fdp.ConsumeBool() ? 0 : fdp.ConsumeIntegralInRange<uint16_t>(1, 500);
   uint16_t lp = fdp.ConsumeIntegralInRange<uint16_t>(0, 2000);
   uint16_t rep = fdp.ConsumeIntegralInRange<uint16_t>(0, 300);
@@ -293,7 +346,7 @@ void fuzzButton(FuzzedDataProvider& fdp) {
 
 extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
   if (size < 1) return 0;
-  FuzzedDataProvider fdp(data + 1, size - 1);
+  FuzzInput fdp(data + 1, size - 1);
   switch (data[0] % 8) {
     case 0:
       fuzzStepperTrip(fdp);
