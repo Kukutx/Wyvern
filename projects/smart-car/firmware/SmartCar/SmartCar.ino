@@ -636,10 +636,11 @@ void setup() {
         break;
       case WStype_TEXT: {
         if (!(authed & bit)) break;
-        char buf[48];
-        size_t n = len < sizeof(buf) - 1 ? len : sizeof(buf) - 1;
-        memcpy(buf, payload, n);
-        buf[n] = '\0';
+        // 和 HTTP 一样严格：超长或中间夹着 '\0' 的消息整条丢弃，不截断后再解析
+        if (len > proto::MAX_CMD_LEN || memchr(payload, 0, len) != nullptr) break;
+        char buf[proto::MAX_CMD_LEN + 1];
+        memcpy(buf, payload, len);
+        buf[len] = '\0';
         parseCommand(buf, FAILSAFE_MS);
         break;
       }
