@@ -393,10 +393,10 @@ function pointerPos(e) {
 }
 
 // 鼠标、手写笔：点按加途经点，拖动画线。
-// 触屏：点按加途经点；直接拖是滚动页面，按住片刻（振动一下）再拖才是画线。
+// 触屏：点按加途经点；直接拖是滚动页面，按住片刻（振动一下）再拖才是画线。地图放大时页面不滚动，直接拖就画线。
 canvas.addEventListener('pointerdown', e => {
   if (e.button !== 0 || !lastPose || drawing) return;
-  const touch = e.pointerType === 'touch';
+  const touch = e.pointerType === 'touch' && !$('#mapCard').classList.contains('expanded');
   if (!touch) {
     e.preventDefault();
     canvas.setPointerCapture(e.pointerId);
@@ -447,6 +447,24 @@ const finishDrawing = e => {
 canvas.addEventListener('pointerup', finishDrawing);
 canvas.addEventListener('pointercancel', finishDrawing);
 
+// 放大地图：铺满顶栏以下的区域，方便在手机上画路线
+function setMapBig(on) {
+  const card = $('#mapCard');
+  if (on) {
+    window.scrollTo(0, 0);       // 顶栏不吸顶：先滚回顶部，让急停按钮露在放大的地图上面
+    document.documentElement.style.setProperty('--top-h', Math.ceil($('.top').getBoundingClientRect().bottom + 8) + 'px');
+  }
+  card.classList.toggle('expanded', on);
+  document.documentElement.classList.toggle('map-big', on);
+  const btn = $('#mapBig');
+  btn.setAttribute('aria-pressed', String(on));
+  btn.querySelector('use').setAttribute('href', on ? '#i-shrink' : '#i-expand');
+  view = null;
+  drawMap();
+  if (!on) card.scrollIntoView({ block: 'nearest' });
+}
+$('#mapBig').addEventListener('click', () => setMapBig(!$('#mapCard').classList.contains('expanded')));
+
 $('#routeUndo').addEventListener('click', () => { route.pop(); renderRoute(); });
 $('#routeClear').addEventListener('click', () => { route = []; renderRoute(); });
 $('#routeGo').addEventListener('click', () => {
@@ -476,6 +494,7 @@ function jobFinished(j) {
 hooks.status.push(s => {
   const wasHidden = $('#mapCard').hidden;
   $('#mapCard').hidden = !s.pose || !S.get('showMap');
+  if ($('#mapCard').hidden && $('#mapCard').classList.contains('expanded')) setMapBig(false);
   if (s.pose) {
     addPose(s.pose, s.status ? s.status.distance_cm : null);
     $('#mapTitle').textContent = t(info.sim ? 'mapSim' : { odometry: 'mapOdo' }[s.pose.source] || 'mapEst');

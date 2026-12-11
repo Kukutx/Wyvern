@@ -116,6 +116,16 @@
 :root { --map-free: #0f141b; --map-occ: #c9d1d9; }
 :root[data-theme=light] { --map-free: #ffffff; --map-occ: #39424e; }
 .note.warn { color: var(--warn); }
+/* 放大地图：盖住对话和侧栏，顶栏（急停）仍然露在上面 */
+.icon-btn.sm { width: 32px; height: 32px; border-radius: 8px; margin: -6px -6px -6px 0; }
+#mapCard.expanded {
+  position: fixed; z-index: 20; inset: var(--top-h, 64px) 0 0 0; border-radius: 0; border-width: 1px 0 0;
+  overflow-y: auto; overscroll-behavior: contain;
+  padding: 12px max(16px, env(safe-area-inset-right)) max(14px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+}
+#mapCard.expanded > * { max-width: 760px; margin-left: auto; margin-right: auto; }
+#mapCard.expanded #map { touch-action: pinch-zoom; width: min(100%, calc(100dvh - var(--top-h, 64px) - 200px)); min-width: 240px; max-width: 760px; }
+:root.map-big { overflow: hidden; }
 .places { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .places .chip { min-height: 30px; font-size: 12px; }
 .route { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 8px; }

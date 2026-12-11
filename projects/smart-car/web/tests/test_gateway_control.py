@@ -254,3 +254,33 @@ def test_phone_layout_is_one_scrolling_page(gateway, probe):
     }""")
     assert layout["side"] == "contents"
     assert layout["order"] == sorted(layout["order"])     # 状态在对话上面，其余卡片依次在下面
+
+
+def test_enlarged_map_keeps_estop_and_draws_with_plain_drag(gateway, probe):
+    _, p = open_page(gateway, probe, viewport={"width": 390, "height": 844}, is_mobile=True)
+    page = p.page
+    page.wait_for_selector("#mapCard:not([hidden])")
+    page.locator("#mapBig").scroll_into_view_if_needed()
+    page.click("#mapBig")
+    page.wait_for_selector("#mapCard.expanded")
+    assert page.get_attribute("#mapBig", "aria-pressed") == "true"
+    # 急停按钮没有被放大的地图盖住
+    covered = page.evaluate("""() => {
+      const r = document.querySelector('#stop').getBoundingClientRect();
+      return !document.querySelector('#stop').contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+    }""")
+    assert not covered
+    page.wait_for_timeout(300)
+    box = page.locator("#map").bounding_box()
+    cx, cy = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+    cdp = page.context.new_cdp_session(page)
+    touch(cdp, "touchStart", cx - 60, cy + 40)
+    for k in range(1, 10):
+        touch(cdp, "touchMove", cx - 60 + k * 12, cy + 40 - k * 8)
+    touch(cdp, "touchEnd")
+    page.wait_for_timeout(200)
+    assert int(page.text_content("#routeInfo").split()[0]) >= 1
+    page.click("#mapBig")
+    page.wait_for_selector("#mapCard:not(.expanded)")
+    assert page.evaluate("() => document.documentElement.classList.contains('map-big')") is False
+    assert p.errors == [], p.errors

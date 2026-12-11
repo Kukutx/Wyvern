@@ -728,5 +728,10 @@
     "zh": "紫色",
     "en": "purple",
     "it": "viola"
+  },
+  "mapBig": {
+    "zh": "放大地图",
+    "en": "Enlarge map",
+    "it": "Ingrandisci la mappa"
   }
 }
