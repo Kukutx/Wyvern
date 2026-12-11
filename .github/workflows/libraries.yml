@@ -59,6 +59,14 @@ jobs:
           ruff format --check "${files[@]}"
       - name: clang-format（共享库）
         run: find libraries -name '*.h' -o -name '*.cpp' -o -name '*.ino' | xargs clang-format --dry-run --Werror
+      # Arduino 官方的库规范检查：library.properties 字段、示例目录结构、头文件名等
+      - name: arduino-lint
+        uses: arduino/arduino-lint-action@9a3603836c75e41753e531167395edeb90ba5dae # v3.0.0
+        with:
+          path: libraries/Wyvern
+          project-type: library
+          compliance: strict
+          library-manager: "false"
 
   # 本机单元测试：纯逻辑 + 模拟 Arduino 层，6 种模拟平台（只有 PlatformIO 能按环境切换模拟平台）
   native:
