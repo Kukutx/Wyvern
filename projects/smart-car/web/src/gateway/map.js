@@ -628,6 +628,6 @@ hooks.status.push(s => {
 });
 hooks.info.push(() => { view = null; loadMap(); renderRoute(); });
 hooks.theme.push(() => { cssCache = null; renderGrid(true); drawMap(); });
-hooks.lang.push(() => { renderPlaces(); renderRoute(); });
+hooks.lang.push(() => { renderPlaces(); renderRoute(); drawMap(); });   // 画布上的物体名也换语言
 hooks.reset.push(() => { trail = []; view = null; shownPose = null; drawMap(); });
 if (window.ResizeObserver) new ResizeObserver(() => drawMap()).observe(canvas);
