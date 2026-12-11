@@ -28,6 +28,19 @@ class Sonar {
     return cm_;
   }
 
+  // 立即测一次（阻塞最多 25ms），扫描时用
+  float measureNow() {
+#if ENABLE_ULTRASONIC
+    last_ = millis();
+    digitalWrite(PIN_TRIG, HIGH);
+    delayMicroseconds(10);
+    digitalWrite(PIN_TRIG, LOW);
+    unsigned long us = pulseIn(PIN_ECHO, HIGH, 25000UL);
+    cm_ = us == 0 ? -1.0f : us / 58.0f;
+#endif
+    return cm_;
+  }
+
   float cm() const { return cm_; }
 
  private:
