@@ -108,6 +108,14 @@ function announce(msg) {
   setTimeout(() => { el.textContent = msg; }, 30);
 }
 
+// ---------- 滑块：已选部分用强调色填充（CSS 读 --r，0~1） ----------
+function fillRange(el) {
+  const min = +el.min || 0, max = +el.max || 100;
+  el.style.setProperty('--r', ((+el.value - min) / (max - min || 1)).toFixed(4));
+}
+function setRange(el, v) { el.value = v; fillRange(el); }
+document.addEventListener('input', e => { if (e.target.type === 'range') fillRange(e.target); });
+
 // ---------- 分段选择（radiogroup），支持方向键切换 ----------
 function bindSeg(el, value, onPick) {
   const btns = $$('[role=radio]', el);

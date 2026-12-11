@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import threading
 
+FAKE_TOKEN = "tok-123456789"  # noqa: S105  gitleaks:allow 测试用假口令
+
 
 class SlowProvider:
     """两步动作之间停一下，好让页面在“执行中”时看到实时步骤。"""
@@ -89,13 +91,13 @@ def test_escape_is_emergency_stop(gateway, probe):
 
 
 def test_token_from_link_and_banner(gateway, probe):
-    _, url = gateway(SlowProvider, token="tok-123456789")  # noqa: S106 测试口令
+    _, url = gateway(SlowProvider, token=FAKE_TOKEN)
     p = probe(viewport={"width": 1280, "height": 800})
     p.page.goto(url)
     p.page.wait_for_selector("#banner:not([hidden])")
     assert p.page.get_attribute("#link", "data-state") == "bad"
     q = probe(viewport={"width": 1280, "height": 800})
-    q.page.goto(url + "#token=tok-123456789")
+    q.page.goto(url + "#token=" + FAKE_TOKEN)
     q.page.wait_for_selector("#link[data-state=ok]")
     assert "#token" not in q.page.url
     assert q.errors == [], q.errors
@@ -108,3 +110,15 @@ def test_italian_interface(gateway, probe):
     assert p.page.get_attribute("#text", "placeholder").startswith("es. vai avanti")
     assert p.page.text_content("#stop span") == "Stop"
     assert p.page.get_attribute("html", "lang") == "it-IT"
+
+
+def test_settings_switches_keep_their_width(gateway, probe):
+    _, url = gateway(SlowProvider)
+    p = probe()
+    p.page.goto(url)
+    p.page.click("#setBtn")
+    widths = p.page.evaluate(
+        "() => [...document.querySelectorAll('.switch')]"
+        ".filter(e => e.offsetParent).map(e => e.getBoundingClientRect().width)"
+    )
+    assert widths and all(w == 46 for w in widths), widths

@@ -72,7 +72,7 @@
 }
 .composer textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; }
 .composer textarea.interim { color: var(--dim); }
-#mic[aria-pressed=true] { background: var(--danger); color: var(--danger-fg); animation: pulse 1.2s infinite; }
+#mic[aria-pressed=true] { background: var(--danger-bg); color: var(--danger-fg); animation: pulse 1.2s infinite; }
 #send { min-height: 44px; }
 #send.busy svg { animation: spin 1s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }

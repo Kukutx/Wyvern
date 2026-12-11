@@ -17,6 +17,8 @@ from wyvern_ai.car import CarError
 from wyvern_ai.runtime import Settings, build
 from wyvern_ai.web import content_security_policy, create_server, host_allowed, is_loopback, make_handler
 
+FAKE_TOKEN = "s3cret-token-123"  # noqa: S105  gitleaks:allow 测试用假口令
+
 
 class FakeProvider:
     model = "fake"
@@ -127,12 +129,12 @@ def test_body_and_text_limits(gateway):
 
 
 def test_token_required_except_page_and_stop(gateway):
-    _, port = gateway(token="s3cret-token-123")  # noqa: S106 测试口令
+    _, port = gateway(token=FAKE_TOKEN)
     assert call(port, "GET", "/")[0] == 200
     status, _, body = call(port, "GET", "/api/status")
     assert status == 401 and body["code"] == "unauthorized"
     assert call(port, "GET", "/api/status", headers={"X-Token": "wrong"})[0] == 401
-    assert call(port, "GET", "/api/status", headers={"X-Token": "s3cret-token-123"})[0] == 200
+    assert call(port, "GET", "/api/status", headers={"X-Token": FAKE_TOKEN})[0] == 200
     assert call(port, "POST", "/api/chat", {"text": "go"})[0] == 401
     assert call(port, "POST", "/api/stop", b"")[0] == 200   # 停车永远放行
 
@@ -259,7 +261,7 @@ def test_create_server_token_and_urls(monkeypatch):
         assert len(token) >= 20 and all(u.endswith(f"#token={token}") for u in urls)
     finally:
         server.server_close()
-    monkeypatch.setenv("WYVERN_WEB_TOKEN", "from-env-token")
+    monkeypatch.setenv("WYVERN_WEB_TOKEN", FAKE_TOKEN)
     server, token, _ = create_server(rt, "0.0.0.0", 0)  # noqa: S104 同上
     server.server_close()
-    assert token == "from-env-token"  # noqa: S105 测试口令
+    assert token == FAKE_TOKEN

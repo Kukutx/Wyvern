@@ -5,6 +5,10 @@ from __future__ import annotations
 import re
 import time
 
+import pytest
+
+FAKE_TOKEN = "abcdef123456"  # noqa: S105  gitleaks:allow 测试用假口令
+
 
 def wait_for(cond, timeout=3.0, step=0.05):
     end = time.time() + timeout
@@ -171,7 +175,7 @@ def test_every_language_fills_every_label(fake_car, probe):
 
 
 def test_token_flow(fake_car, probe):
-    _car, url = fake_car(token="abcdef123456")  # noqa: S106 测试口令
+    _car, url = fake_car(token=FAKE_TOKEN)
     p = probe()
     p.page.goto(url)
     drag(p.page, "#stMain .base", 0, -100, hold_ms=200)
@@ -179,7 +183,7 @@ def test_token_flow(fake_car, probe):
     p.page.wait_for_selector("#banner:not([hidden])")
     assert p.page.get_attribute("#link", "data-state") == "bad"
     p.page.click("#bannerBtn")
-    p.page.fill("#optToken", "abcdef123456")
+    p.page.fill("#optToken", FAKE_TOKEN)
     p.page.click("#tokenForm button[type=submit]")
     p.page.keyboard.press("Escape")
     p.page.wait_for_function("document.querySelector('#link').dataset.state === 'ok'")
@@ -187,7 +191,7 @@ def test_token_flow(fake_car, probe):
 
     # 链接里带 #token= 时自动读入并从地址栏抹掉
     q = probe()
-    q.page.goto(url + "#token=abcdef123456")
+    q.page.goto(url + "#token=" + FAKE_TOKEN)
     q.page.wait_for_function("document.querySelector('#link').dataset.state === 'ok'")
     assert "#token" not in q.page.url
 
@@ -227,3 +231,26 @@ def test_landscape_layout_has_no_overflow(fake_car, probe):
         stop = p.page.locator("#stop").bounding_box()
         assert stop["y"] + stop["height"] <= 390, layout
     assert re.match(r"^\d+$", p.page.text_content("#dist"))
+
+
+def steer_fill(page) -> float:
+    return float(page.evaluate("() => getComputedStyle(document.querySelector('#optSteer')).getPropertyValue('--r')"))
+
+
+def test_settings_controls_keep_their_shape(fake_car, probe):
+    """开关不被同行文字撑宽；滑块的填充比例跟着数值走。"""
+    _, url = fake_car()
+    p = probe()
+    p.page.goto(url)
+    open_settings(p.page)
+    widths = p.page.evaluate(
+        "() => [...document.querySelectorAll('.switch')]"
+        ".filter(e => e.offsetParent).map(e => e.getBoundingClientRect().width)"
+    )
+    assert widths and all(w == 46 for w in widths), widths
+    ratio = steer_fill(p.page)
+    assert ratio == pytest.approx((80 - 30) / (100 - 30), abs=1e-3)
+    p.page.focus("#optSteer")
+    p.page.keyboard.press("End")
+    ratio = steer_fill(p.page)
+    assert ratio == 1

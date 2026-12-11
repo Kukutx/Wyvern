@@ -134,5 +134,9 @@ jobs:
         run: python web/build.py --check
       - run: pip install -e "ai-bridge[dev]" playwright
       - run: python -m playwright install --with-deps chromium
-      - name: 构建与浏览器测试（遥控页、AI 网关页）
+      - name: 安装 axe-core（无障碍扫描用，固定版本）
+        run: npm install --no-save --prefix "$RUNNER_TEMP/axe" axe-core@4.14.1
+      - name: 构建、浏览器测试和无障碍扫描（遥控页、AI 网关页）
         run: pytest -q web/tests
+        env:
+          WYVERN_AXE: ${{ runner.temp }}/axe/node_modules/axe-core/axe.min.js

@@ -517,7 +517,7 @@ const speedSeg = bindSeg($('#speedSeg'), null, v => setSpeed(+v));
 function setSpeed(v) { S.set('speed', clamp(Math.round(v / 5) * 5, 20, 100)); }
 function renderSpeed() {
   const v = S.get('speed');
-  $('#speed').value = v;
+  setRange($('#speed'), v);
   $('#speedVal').textContent = v + '%';
   speedSeg([30, 60, 100].includes(v) ? v : null);
 }
@@ -590,7 +590,7 @@ $('#hapticField').hidden = !navigator.vibrate;
 const bindRange = (sel, key) => {
   const el = $(sel);
   const out = $('#' + key + 'Val');
-  const render = () => { el.value = S.get(key); out.textContent = S.get(key) + '%'; };
+  const render = () => { setRange(el, S.get(key)); out.textContent = S.get(key) + '%'; };
   el.addEventListener('input', () => { S.set(key, +el.value); render(); });
   render();
   return render;
