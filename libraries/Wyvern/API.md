@@ -10,7 +10,7 @@
 
 - [wyvern_numeric.h](#wyvern_numerich)：clamp、死区、斜坡、区间映射
 - [wyvern_timing.h](#wyvern_timingh)：Every 周期任务、Lease 指令有效期、Debouncer 消抖、Blinker 闪灯
-- [wyvern_filter.h](#wyvern_filterh)：Ema 滑动平均、MedianFilter 中值滤波、Hysteresis 迟滞比较
+- [wyvern_filter.h](#wyvern_filterh)：Ema 滑动平均、MedianFilter 中值滤波、Hysteresis 迟滞比较、RunningStats 统计
 - [wyvern_pid.h](#wyvern_pidh)：Pid 控制器
 - [wyvern_text.h](#wyvern_texth)：LineReader 按行读串口、parseInts 解析逗号分隔整数
 - [wyvern_diff_drive.h](#wyvern_diff_driveh)：两轮差速：摇杆混控、障碍拦截、斜坡
@@ -105,7 +105,7 @@
 
 ## wyvern_filter.h
 
-传感器读数处理：指数滑动平均（Ema）、中值滤波（MedianFilter）、迟滞比较（Hysteresis）。不依赖 Arduino，可在电脑上单测。
+传感器读数处理：指数滑动平均（Ema）、中值滤波（MedianFilter）、迟滞比较（Hysteresis）、一段时间内的统计（RunningStats）。不依赖 Arduino，可在电脑上单测。
 
 ### `class Ema`
 
@@ -135,6 +135,19 @@
 - `bool update(float v)`
 - `bool state() const`
 - `void force(bool s)`
+
+### `class RunningStats`
+
+一段时间内读数的个数、平均值、最小、最大和标准差，不保存样本（Welford 算法，长时间累加也不丢精度）。用来做遥测（每秒报一次平均和波动）、看传感器噪声有多大、量 loop() 耗时。wyvern::RunningStats loopUs; loopUs.add(static_cast<float>(micros() - start)); if (report.due(now)) { Serial.println(loopUs.highest()); loopUs.reset(); } 最小、最大叫 lowest() / highest()：AVR 的 Arduino.h 把 min、max 定义成了宏。
+
+- `void add(float x)`：加入一个读数；NaN 不计入
+- `void reset()`
+- `uint32_t count() const`
+- `float mean() const`：没有读数时下面几个都返回 0
+- `float lowest() const`
+- `float highest() const`
+- `float variance() const`：样本方差（除以 n - 1）；少于两个读数时为 0
+- `float stddev() const`
 
 ## wyvern_pid.h
 

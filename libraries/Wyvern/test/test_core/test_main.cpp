@@ -509,6 +509,32 @@ void test_analog_to_millivolts() {
   TEST_ASSERT_EQUAL_UINT32(0, detail::analogToMilliVolts(100, 3300, 17));
 }
 
+void test_running_stats() {
+  RunningStats st;
+  TEST_ASSERT_EQUAL_UINT32(0, st.count());
+  TEST_ASSERT_EQUAL_FLOAT(0.0f, st.mean());
+  TEST_ASSERT_EQUAL_FLOAT(0.0f, st.stddev());
+  const float xs[] = {2, 4, 4, 4, 5, 5, 7, 9};
+  for (float x : xs) st.add(x);
+  st.add(NAN);  // 不计入
+  TEST_ASSERT_EQUAL_UINT32(8, st.count());
+  TEST_ASSERT_EQUAL_FLOAT(5.0f, st.mean());
+  TEST_ASSERT_EQUAL_FLOAT(2.0f, st.lowest());
+  TEST_ASSERT_EQUAL_FLOAT(9.0f, st.highest());
+  TEST_ASSERT_FLOAT_WITHIN(1e-5f, 32.0f / 7.0f, st.variance());  // 样本方差
+  TEST_ASSERT_FLOAT_WITHIN(1e-5f, sqrtf(32.0f / 7.0f), st.stddev());
+  st.reset();
+  st.add(-3.0f);
+  TEST_ASSERT_EQUAL_FLOAT(-3.0f, st.lowest());
+  TEST_ASSERT_EQUAL_FLOAT(-3.0f, st.highest());
+  TEST_ASSERT_EQUAL_FLOAT(0.0f, st.variance());
+
+  // 大偏移量上的小波动：朴素的 Σx² − n·mean² 在 float 下会算出负数或 0
+  RunningStats big;
+  for (int i = 0; i < 10000; i++) big.add(100000.0f + static_cast<float>(i % 2));
+  TEST_ASSERT_FLOAT_WITHIN(0.01f, 0.5f, big.stddev());
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_clamp_sign_abs);
@@ -528,6 +554,7 @@ int main() {
   RUN_TEST(test_line_reader);
   RUN_TEST(test_line_reader_overflow_drops_whole_line);
   RUN_TEST(test_parse_ints);
+  RUN_TEST(test_running_stats);
   RUN_TEST(test_battery);
   RUN_TEST(test_analog_to_millivolts);
   RUN_TEST(test_isr_queue_fifo_and_full);

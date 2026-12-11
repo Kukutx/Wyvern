@@ -8,7 +8,7 @@
 //   纯逻辑（不依赖 Arduino，可在电脑上测试）
 //     wyvern_numeric.h     clamp、死区、斜坡、区间映射
 //     wyvern_timing.h      Every 周期任务、Lease 指令有效期、Debouncer 消抖、Blinker 闪灯
-//     wyvern_filter.h      Ema 滑动平均、MedianFilter 中值滤波、Hysteresis 迟滞比较
+//     wyvern_filter.h      Ema 滑动平均、MedianFilter 中值滤波、Hysteresis 迟滞比较、RunningStats 统计
 //     wyvern_pid.h         Pid 控制器
 //     wyvern_text.h        LineReader 按行读串口、parseInts 解析逗号分隔整数
 //     wyvern_diff_drive.h  两轮差速：摇杆混控、障碍拦截、斜坡
