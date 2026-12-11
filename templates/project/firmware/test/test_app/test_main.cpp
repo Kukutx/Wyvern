@@ -66,6 +66,20 @@ static void test_heartbeat() {
   TEST_ASSERT_FALSE(app::ledLevel(app::LedMode::Off, 0, 1000, 60));
 }
 
+static void test_uptime_survives_millis_wraparound() {
+  app::Uptime up;
+  TEST_ASSERT_EQUAL_UINT32(0, up.update(999));
+  TEST_ASSERT_EQUAL_UINT32(1, up.update(1000));
+  TEST_ASSERT_EQUAL_UINT32(65, up.update(65432));
+  // 一直推进到 millis() 回绕之后：每次 10 秒，共 50 天
+  uint32_t now = 65432;
+  for (uint32_t i = 0; i < 50UL * 24 * 360; ++i) {
+    now += 10000UL;
+    up.update(now);
+  }
+  TEST_ASSERT_EQUAL_UINT32(65 + 50UL * 86400UL, up.seconds());
+}
+
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_parse_commands);
@@ -74,5 +88,6 @@ int main(int, char**) {
   RUN_TEST(test_line_buffer_splits_lines);
   RUN_TEST(test_line_buffer_drops_overlong_line);
   RUN_TEST(test_heartbeat);
+  RUN_TEST(test_uptime_survives_millis_wraparound);
   return UNITY_END();
 }

@@ -117,6 +117,8 @@ cd firmware
 pio test -e native     # 纯逻辑单元测试（读数检查、历史、退避、命令解析、各种输出格式），不需要开发板
 ```
 
+`firmware/fuzz/` 里是模糊测试：任意串口输入都不能越界，命令解析不受大小写和空白影响，JSON 字符串转义后能原样解回，数值格式和节点 ID 始终合法。运行方法见 [固件约定](../../docs/firmware-guide.md#模糊测试)。
+
 开 PR 或合并到 master 后，GitHub Actions 会跑单元测试，并编译真板固件、带 `secrets.h` 的版本和仿真固件，配置在 [`.github/workflows/env-node.yml`](../../.github/workflows/env-node.yml)。
 
 ## 仿真
@@ -167,5 +169,6 @@ env-node/
     │   ├── node_logic.h       # 退避、健康判断、分桶、命令解析（纯逻辑）
     │   ├── text_out.h         # 文本输出工具（纯逻辑）
     │   └── report.h           # JSON、CSV、Prometheus、自动发现格式（纯逻辑）
-    └── test/                  # pio test -e native
+    ├── test/                  # pio test -e native
+    └── fuzz/                  # 模糊测试：串口命令、JSON 转义、数值格式、节点 ID
 ```

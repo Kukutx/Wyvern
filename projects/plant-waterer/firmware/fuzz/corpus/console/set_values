@@ -1,0 +1,9 @@
+set start 30
+set target 70
+set pulse 10
+set soak 120
+set pulses 4
+set cooldown 15
+set daily 300
+set dry 600
+set wet 250

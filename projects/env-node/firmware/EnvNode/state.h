@@ -3,6 +3,7 @@
 
 #include <Arduino.h>
 #include <WiFi.h>
+#include <esp_timer.h>
 #include <stdio.h>
 
 #include "config.h"
@@ -28,7 +29,8 @@ inline State& state() {
   return s;
 }
 
-inline uint32_t uptimeS() { return millis() / 1000UL; }
+// millis() 是 32 位，约 49.7 天回绕；运行时间用 64 位的 esp_timer 计算
+inline uint32_t uptimeS() { return static_cast<uint32_t>(esp_timer_get_time() / 1000000LL); }
 
 // 至少成功读过一次，且最近没有连续失败
 inline bool sensorOk() { return state().everOk && state().health.ok(); }

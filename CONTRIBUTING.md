@@ -15,7 +15,7 @@
 
 2. **填内容**：搜索 `TODO(new-project)`，逐个替换成真实内容。`python tools/wyvern.py check` 会列出还没填的地方。
 3. **物料和接线**：物料写进 `hardware/bom.csv`，接线写进 `docs/wiring.md`，规则见 [接线与物料清单规范](docs/wiring-and-bom.md)。
-4. **固件**：按 [固件约定](docs/firmware-guide.md) 写，能抽成纯逻辑的部分写单元测试。
+4. **固件**：按 [固件约定](docs/firmware-guide.md) 写，能抽成纯逻辑的部分写单元测试；解析外部输入的代码和状态机再补模糊测试（`firmware/fuzz/`）。
 5. **仿真**（开发板支持时）：在 `sim/diagram.json` 里搭电路，`sim/scenario.yaml` 写至少一个能证明核心功能正常的测试场景，见 [Velxio 仿真](docs/velxio.md)。
 6. **检查后提交**：`python tools/wyvern.py check --fix` 通过后开 PR。
 

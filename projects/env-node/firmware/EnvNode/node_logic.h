@@ -150,8 +150,9 @@ inline void makeNodeId(char* out, size_t cap, const char* name, const uint8_t ma
     const char* fallback = "node";
     while (*fallback && len + suffix + 1 < cap) out[len++] = *fallback++;
   }
-  if (len + suffix + 1 <= cap) {
-    out[len++] = '-';
+  const bool dash = len > 0;  // 名字一个字符都放不下时只留 MAC 后缀，不以连字符开头
+  if (len + (dash ? suffix : suffix - 1) + 1 <= cap) {
+    if (dash) out[len++] = '-';
     for (int i = 3; i < 6; ++i) {
       out[len++] = kHex[mac[i] >> 4];
       out[len++] = kHex[mac[i] & 0xF];

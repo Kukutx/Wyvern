@@ -71,6 +71,8 @@ cd firmware
 pio test -e native     # 纯逻辑单元测试，在电脑上运行，不需要开发板
 ```
 
+`firmware/fuzz/` 里是模糊测试，用随机输入检查串口解析等纯逻辑，运行方法见 [固件约定](../../docs/firmware-guide.md#模糊测试)。
+
 开 PR 或合并到 master 后，GitHub Actions 会自动跑单元测试并编译固件，配置在 [`.github/workflows/{{name}}.yml`](../../.github/workflows/{{name}}.yml)。
 {{#sim}}
 

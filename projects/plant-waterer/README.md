@@ -136,6 +136,8 @@ cd firmware
 pio test -e native     # 纯逻辑单元测试：状态机、参数校验、按键、命令解析、LCD 排版，不需要开发板
 ```
 
+`firmware/fuzz/` 里有两个模糊测试：串口命令改参数（任何输入都不能把参数改成不合法的组合），以及浇水状态机（随机的时间、湿度、水箱、按键和参数变化下，缺水或锁定时水泵一定关着、单次开泵不超过上限、该浇的时候一定会浇，包括连续运行几个月之后）。运行方法见 [固件约定](../../docs/firmware-guide.md#模糊测试)。
+
 开 PR 或合并到 master 后，GitHub Actions 会跑单元测试，编译真板固件和仿真固件，再用本地仿真把 `sim/scenario.yaml` 完整跑一遍，配置在 [`.github/workflows/plant-waterer.yml`](../../.github/workflows/plant-waterer.yml)。
 
 ## 仿真
@@ -185,6 +187,8 @@ plant-waterer/
     │   ├── soil.h             # 读数换算与平滑（纯逻辑）
     │   ├── button.h           # 按键去抖与长按（纯逻辑）
     │   ├── console.h          # 串口命令解析（纯逻辑）
-    │   └── display.h          # LCD 排版（纯逻辑）
-    └── test/                  # pio test -e native
+    │   ├── display.h          # LCD 排版（纯逻辑）
+    │   └── uptime.h           # 不受 millis() 回绕影响的运行时间（纯逻辑）
+    ├── test/                  # pio test -e native
+    └── fuzz/                  # 模糊测试（libFuzzer）
 ```

@@ -205,6 +205,11 @@ static void test_node_id_is_sanitized_and_has_mac_suffix() {
   char small[12];
   env::makeNodeId(small, sizeof(small), "kitchen", mac);
   TEST_ASSERT_EQUAL_STRING("kitc-a1b2c3", small);  // 刚好 11 个字符
+  char tiny[8];
+  env::makeNodeId(tiny, sizeof(tiny), "kitchen", mac);
+  TEST_ASSERT_EQUAL_STRING("a1b2c3", tiny);  // 名字放不下时不以连字符开头
+  env::makeNodeId(tiny, 3, "kitchen", mac);
+  TEST_ASSERT_EQUAL_STRING("", tiny);
 }
 
 static void test_parse_commands() {

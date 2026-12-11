@@ -14,6 +14,7 @@
 #include "display.h"
 #include "settings.h"
 #include "soil.h"
+#include "uptime.h"
 
 #if USE_LCD
 #include <LiquidCrystal_I2C.h>
@@ -31,6 +32,7 @@ plant::Smoother g_rawAvg(0.2f); // 收全部读数，校准用
 plant::Button g_button(BUTTON_DEBOUNCE_MS, BUTTON_LONG_MS);
 plant::Button g_tank(2000, 0xFFFFFFFFUL);  // 浮球开关：状态稳定 2 秒才算数（水面会晃）
 plant::LineBuffer<SERIAL_LINE_MAX> g_line;
+plant::Uptime g_uptime;
 
 int g_raw = -1;
 uint8_t g_soilFails = 0;
@@ -113,7 +115,7 @@ void printBool(const __FlashStringHelper* key, bool value) {
 void printStatus(uint32_t now) {
   const plant::Settings& s = g_settings;
   Serial.print(F("{\"fw\":\"" FW_VERSION "\",\"uptime_s\":"));
-  Serial.print(now / 1000UL);
+  Serial.print(g_uptime.update(now));
   Serial.print(F(",\"moisture\":"));
   if (isnan(moisture())) {
     Serial.print(F("null"));
@@ -356,6 +358,7 @@ void setup() {
 
 void loop() {
   const uint32_t now = millis();
+  g_uptime.update(now);
 
   if (now - g_lastSoilMs >= SOIL_SAMPLE_MS) {
     g_lastSoilMs = now;

@@ -15,6 +15,7 @@
 static app::LineBuffer<SERIAL_LINE_MAX> g_line;
 static app::LedMode g_ledMode = app::LedMode::Auto;
 static bool g_ledLevel = false;
+static app::Uptime g_uptime;
 
 static void writeLed(bool on) {
   g_ledLevel = on;
@@ -36,7 +37,7 @@ static const char* ledModeName(app::LedMode mode) {
 // 状态统一输出成一行 JSON，方便电脑端脚本解析
 static void printStatus() {
   Serial.print(F("{\"fw\":\"" FW_VERSION "\",\"uptime_s\":"));
-  Serial.print(millis() / 1000UL);
+  Serial.print(g_uptime.update(millis()));
   Serial.print(F(",\"led\":\""));
   Serial.print(ledModeName(g_ledMode));
 {{#wifi}}
@@ -106,6 +107,7 @@ void setup() {
 
 void loop() {
   const uint32_t now = millis();
+  g_uptime.update(now);
 
   while (Serial.available() > 0) {
     if (g_line.feed(static_cast<char>(Serial.read()))) handleLine(g_line.line());

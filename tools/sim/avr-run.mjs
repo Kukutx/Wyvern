@@ -8,6 +8,7 @@
 // 支持的元件：开发板（wokwi-arduino-uno / -nano）、电位器（control: value）、按键（control: pressed）、
 // LCD1602 I2C（应答 I2C 并还原屏幕文字），LED 和电阻只是连线。场景步骤：wait-serial、write-serial、
 // delay、set-control、expect-pin；take-screenshot 跳过并打印 LCD 内容。
+// --echo 把固件的串口输出原样写到 stderr，和每步的结果分开。
 // --timeout 和 velxio-cli run 一样，是整个场景的仿真时间预算（毫秒），默认 10000。
 // 完整的电路仿真（传感器模型、网络、截图对比）仍以 Velxio 为准，见 docs/velxio.md。
 
@@ -143,7 +144,7 @@ class Machine {
     this.serial = Buffer.alloc(0);
     this.usart.onByteTransmit = (b) => {
       this.serial = Buffer.concat([this.serial, Buffer.from([b])]);
-      if (this.echo) process.stdout.write(Buffer.from([b]));
+      if (this.echo) process.stderr.write(Buffer.from([b]));
     };
     this.rxQueue = [];
     this.twi = new AVRTWI(this.cpu, twiConfig, FREQ);

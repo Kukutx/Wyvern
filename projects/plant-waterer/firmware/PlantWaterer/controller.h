@@ -22,9 +22,6 @@ enum class Phase : uint8_t { Idle, Watering, Soaking, Cooldown, TankEmpty, Senso
 
 enum class Trigger : uint8_t { None, Auto, Manual };
 
-// now 是否已到达或越过 t（millis() 回绕安全）
-inline bool reached(uint32_t now, uint32_t t) { return static_cast<int32_t>(now - t) >= 0; }
-
 const uint32_t kDayMs = 86400000UL;
 // 回到空闲后至少等这么久才会自动开始浇水：开机、加水、传感器恢复后先让读数稳定
 const uint32_t kIdleSettleMs = 3000UL;
@@ -49,17 +46,20 @@ inline const char* phaseName(Phase p) {
   }
 }
 
+// 计时全部用“经过了多少毫秒”累加，不比较 millis() 的绝对时间点：millis() 每 49.7 天回绕一次，
+// 用有符号差值判断先后只在 24.8 天内有效，设备连续运行一个月后会把“早已过去”误判成“还没到”。
+// 只要求两次调用之间不超过 49 天。
 class Controller {
  public:
   void begin(uint32_t now) {
     phase_ = Phase::Idle;
-    phaseStart_ = now;
+    trigger_ = Trigger::None;
     lastNow_ = now;
-    dayStart_ = now;
-    nextAutoAt_ = now;
+    elapsedMs_ = 0;
+    cooldownLeftMs_ = 0;
+    dayMs_ = 0;
     usedMs_ = 0;
     pulse_ = 0;
-    trigger_ = Trigger::None;
     locked_ = false;
     moisture_ = NAN;
   }
@@ -68,34 +68,34 @@ class Controller {
   void update(uint32_t now, float moisture, bool tankOk, const Settings& s) {
     account(now);
     if (locked_) {
-      if (phase_ != Phase::Lockout) enter(Phase::Lockout, now);
+      if (phase_ != Phase::Lockout) enter(Phase::Lockout);
       return;
     }
     if (!tankOk) {
-      if (phase_ != Phase::TankEmpty) enter(Phase::TankEmpty, now);
+      if (phase_ != Phase::TankEmpty) enter(Phase::TankEmpty);
       return;
     }
     if (isnan(moisture)) {
-      if (phase_ != Phase::SensorFault) enter(Phase::SensorFault, now);
+      if (phase_ != Phase::SensorFault) enter(Phase::SensorFault);
       return;
     }
     moisture_ = moisture;
-    if (phase_ == Phase::TankEmpty || phase_ == Phase::SensorFault) rest(now);
+    if (phase_ == Phase::TankEmpty || phase_ == Phase::SensorFault) rest();
 
     switch (phase_) {
       case Phase::Idle:
-        if (moisture < s.startPct && reached(now, phaseStart_ + kIdleSettleMs) && budgetLeftMs(s) > 0) {
-          startCycle(now, Trigger::Auto, s);
+        if (moisture < s.startPct && elapsedMs_ >= kIdleSettleMs && budgetLeftMs(s) > 0) {
+          startCycle(Trigger::Auto, s);
         }
         break;
       case Phase::Watering:
-        if (reached(now, phaseStart_ + pulseMs_)) enter(Phase::Soaking, now);
+        if (elapsedMs_ >= pulseMs_) enter(Phase::Soaking);
         break;
       case Phase::Soaking:
-        if (reached(now, phaseStart_ + s.soakS * 1000UL)) afterSoak(now, s);
+        if (elapsedMs_ >= s.soakS * 1000UL) afterSoak(s);
         break;
       case Phase::Cooldown:
-        if (reached(now, nextAutoAt_)) enter(Phase::Idle, now);
+        if (cooldownLeftMs_ == 0) enter(Phase::Idle);
         break;
       default:
         break;
@@ -106,7 +106,7 @@ class Controller {
   bool manualWater(uint32_t now, const Settings& s) {
     if (phase_ != Phase::Idle && phase_ != Phase::Cooldown) return false;
     account(now);
-    startCycle(now, Trigger::Manual, s);
+    startCycle(Trigger::Manual, s);
     return true;
   }
 
@@ -114,17 +114,18 @@ class Controller {
   bool stop(uint32_t now, const Settings& s) {
     if (phase_ != Phase::Watering && phase_ != Phase::Soaking) return false;
     account(now);
-    nextAutoAt_ = now + s.cooldownMin * 60000UL;
-    enter(Phase::Cooldown, now);
+    cooldownLeftMs_ = s.cooldownMin * 60000UL;
+    enter(Phase::Cooldown);
     return true;
   }
 
   // 解除“浇了没用”的锁定（按键长按、串口 clear）
   bool clearFault(uint32_t now) {
     if (!locked_) return false;
+    account(now);
     locked_ = false;
-    nextAutoAt_ = now;
-    enter(Phase::Idle, now);
+    cooldownLeftMs_ = 0;
+    enter(Phase::Idle);
     return true;
   }
 
@@ -145,86 +146,92 @@ class Controller {
 
   // 当前阶段还剩多少毫秒（开泵、渗透、间隔等待），其他阶段为 0
   uint32_t remainingMs(uint32_t now, const Settings& s) const {
-    uint32_t end;
+    const uint32_t since = now - lastNow_;  // 距上次 update 的时间
+    const uint32_t elapsed = addSat(elapsedMs_, since);
     switch (phase_) {
       case Phase::Watering:
-        end = phaseStart_ + pulseMs_;
-        break;
+        return left(pulseMs_, elapsed);
       case Phase::Soaking:
-        end = phaseStart_ + s.soakS * 1000UL;
-        break;
+        return left(s.soakS * 1000UL, elapsed);
       case Phase::Cooldown:
-        end = nextAutoAt_;
-        break;
+        return left(cooldownLeftMs_, since);
       default:
         return 0;
     }
-    return reached(now, end) ? 0 : end - now;
   }
 
  private:
-  void enter(Phase p, uint32_t now) {
+  // 不用 UINT32_MAX：avr-libc 在 C++ 里要定义 __STDC_LIMIT_MACROS 才提供
+  static uint32_t addSat(uint32_t a, uint32_t b) { return a > 0xFFFFFFFFUL - b ? 0xFFFFFFFFUL : a + b; }
+  static uint32_t left(uint32_t total, uint32_t used) { return used >= total ? 0 : total - used; }
+
+  void enter(Phase p) {
     phase_ = p;
-    phaseStart_ = now;
+    elapsedMs_ = 0;
   }
 
-  // 统计开泵时间；每满 24 小时清零一次
+  // 推进内部时钟：当前阶段已用时间、间隔倒计时、开泵用量；每满 24 小时用量清零
   void account(uint32_t now) {
-    if (pumpOn()) usedMs_ += now - lastNow_;
+    uint32_t d = now - lastNow_;
     lastNow_ = now;
-    while (reached(now, dayStart_ + kDayMs)) {
-      dayStart_ += kDayMs;
+    if (pumpOn()) usedMs_ = addSat(usedMs_, d);
+    elapsedMs_ = addSat(elapsedMs_, d);
+    cooldownLeftMs_ = left(cooldownLeftMs_, d);
+    while (d >= kDayMs - dayMs_) {
+      d -= kDayMs - dayMs_;
+      dayMs_ = 0;
       usedMs_ = 0;
     }
+    dayMs_ += d;
   }
 
   // 回到空闲；间隔还没到就继续等
-  void rest(uint32_t now) { enter(reached(now, nextAutoAt_) ? Phase::Idle : Phase::Cooldown, now); }
+  void rest() { enter(cooldownLeftMs_ == 0 ? Phase::Idle : Phase::Cooldown); }
 
-  void startCycle(uint32_t now, Trigger t, const Settings& s) {
+  void startCycle(Trigger t, const Settings& s) {
     trigger_ = t;
     pulse_ = 0;
     cycleStartMoisture_ = moisture_;
-    startPulse(now, s);
+    startPulse(s);
   }
 
-  void startPulse(uint32_t now, const Settings& s) {
+  void startPulse(const Settings& s) {
     ++pulse_;
     pulseMs_ = s.pulseS * 1000UL;
     if (trigger_ == Trigger::Auto) {
-      const uint32_t left = budgetLeftMs(s);
-      if (pulseMs_ > left) pulseMs_ = left;
+      const uint32_t remaining = budgetLeftMs(s);
+      if (pulseMs_ > remaining) pulseMs_ = remaining;
     }
-    enter(Phase::Watering, now);
+    enter(Phase::Watering);
   }
 
-  void afterSoak(uint32_t now, const Settings& s) {
+  void afterSoak(const Settings& s) {
     if (trigger_ == Trigger::Manual) {  // 手动只浇一次
-      rest(now);
+      rest();
       return;
     }
     const bool done = moisture_ >= s.targetPct;
     if (!done && pulse_ < s.maxPulses && budgetLeftMs(s) > 0) {
-      startPulse(now, s);
+      startPulse(s);
       return;
     }
     if (!done && pulse_ >= s.maxPulses && !(moisture_ - cycleStartMoisture_ >= MIN_RISE_PCT)) {
       locked_ = true;
-      enter(Phase::Lockout, now);
+      enter(Phase::Lockout);
       return;
     }
-    nextAutoAt_ = now + s.cooldownMin * 60000UL;
-    enter(Phase::Cooldown, now);
+    cooldownLeftMs_ = s.cooldownMin * 60000UL;
+    enter(Phase::Cooldown);
   }
 
   Phase phase_ = Phase::Idle;
   Trigger trigger_ = Trigger::None;
-  uint32_t phaseStart_ = 0;
-  uint32_t pulseMs_ = 0;
   uint32_t lastNow_ = 0;
-  uint32_t dayStart_ = 0;
-  uint32_t nextAutoAt_ = 0;
-  uint32_t usedMs_ = 0;
+  uint32_t elapsedMs_ = 0;       // 进入当前阶段后经过的时间（封顶，不回绕）
+  uint32_t pulseMs_ = 0;         // 这次开泵的时长
+  uint32_t cooldownLeftMs_ = 0;  // 距下次允许自动浇水还剩的时间
+  uint32_t dayMs_ = 0;           // 当前 24 小时统计周期已过去的时间
+  uint32_t usedMs_ = 0;          // 当前统计周期内的开泵用量
   float moisture_ = NAN;
   float cycleStartMoisture_ = NAN;
   uint8_t pulse_ = 0;

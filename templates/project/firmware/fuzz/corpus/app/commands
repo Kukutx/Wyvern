@@ -1,0 +1,8 @@
+help
+status
+led on
+LED OFF
+  led   auto  
+?
+led blink
+led on now

@@ -210,6 +210,64 @@ static void test_survives_millis_wraparound() {
   TEST_ASSERT_UINT32_WITHIN(100, 5000, c.usedTodayMs());
 }
 
+// 以 1 分钟步长推进很长的时间（模拟连续运行数周）
+static void runLong(Controller& c, uint32_t& now, uint32_t minutes, float moisture, const plant::Settings& s,
+                    bool tank = true) {
+  for (uint32_t i = 0; i < minutes; ++i) {
+    now += 60000UL;
+    c.update(now, moisture, tank, s);
+  }
+}
+
+static const uint32_t kMinutesPerDay = 24UL * 60UL;
+
+// 连续运行超过 24.8 天（millis() 有符号差值的有效范围）后土变干，仍要立即开始浇水
+static void test_waters_after_a_month_of_wet_soil() {
+  const plant::Settings s = settings();
+  Controller c;
+  uint32_t now = 0;
+  c.begin(now);
+  runLong(c, now, 30 * kMinutesPerDay, 60.0f, s);
+  TEST_ASSERT_EQUAL(static_cast<int>(Phase::Idle), static_cast<int>(c.phase()));
+  run(c, now, 3100, 20.0f, s);
+  TEST_ASSERT_TRUE(c.pumpOn());
+}
+
+// 间隔等待中传感器故障持续一个月，恢复后不能因为旧的时间点再等几周
+static void test_long_fault_does_not_extend_cooldown() {
+  const plant::Settings s = settings();
+  Controller c;
+  uint32_t now = 0;
+  c.begin(now);
+  run(c, now, 3000 + 65000UL, 20.0f, s);
+  run(c, now, 65000UL * 2, 60.0f, s);
+  TEST_ASSERT_EQUAL(static_cast<int>(Phase::Cooldown), static_cast<int>(c.phase()));
+  runLong(c, now, 30 * kMinutesPerDay, NAN, s);
+  TEST_ASSERT_EQUAL(static_cast<int>(Phase::SensorFault), static_cast<int>(c.phase()));
+  run(c, now, 100, 20.0f, s);
+  TEST_ASSERT_EQUAL(static_cast<int>(Phase::Idle), static_cast<int>(c.phase()));
+  TEST_ASSERT_EQUAL_UINT32(0, c.remainingMs(now, s));
+  run(c, now, 3000, 20.0f, s);
+  TEST_ASSERT_TRUE(c.pumpOn());
+}
+
+// 两次 update 间隔很久（比如一整天）：用量照样按 24 小时清零，阶段照样结束
+static void test_large_time_steps() {
+  plant::Settings s = settings();
+  Controller c;
+  uint32_t now = 0;
+  c.begin(now);
+  run(c, now, 3100, 20.0f, s);
+  TEST_ASSERT_TRUE(c.pumpOn());
+  now += 10UL * 60000UL;  // 10 分钟没有调用
+  c.update(now, 20.0f, true, s);
+  TEST_ASSERT_FALSE(c.pumpOn());
+  TEST_ASSERT_EQUAL_UINT32(10UL * 60000UL + 100UL, c.usedTodayMs());
+  now += 3UL * plant::kDayMs;
+  c.update(now, 60.0f, true, s);
+  TEST_ASSERT_EQUAL_UINT32(0, c.usedTodayMs());
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_idle_when_soil_is_wet);
@@ -222,5 +280,8 @@ int main() {
   RUN_TEST(test_daily_budget_limits_automatic_watering);
   RUN_TEST(test_manual_water_and_stop);
   RUN_TEST(test_survives_millis_wraparound);
+  RUN_TEST(test_waters_after_a_month_of_wet_soil);
+  RUN_TEST(test_long_fault_does_not_extend_cooldown);
+  RUN_TEST(test_large_time_steps);
   return UNITY_END();
 }

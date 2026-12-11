@@ -34,7 +34,7 @@ def make_repo(tmp: Path) -> Path:
     (root / "projects").mkdir()
     (root / "README.md").write_text(MIN_README, encoding="utf-8")
     # 模板里链接到的仓库级文档，放空壳即可
-    for doc in ("velxio.md", "wiring-and-bom.md", "boards.md"):
+    for doc in ("velxio.md", "wiring-and-bom.md", "boards.md", "firmware-guide.md"):
         (root / "docs").mkdir(exist_ok=True)
         (root / "docs" / doc).write_text("# stub\n", encoding="utf-8")
     (root / "tools").mkdir()

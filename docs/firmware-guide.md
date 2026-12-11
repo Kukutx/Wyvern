@@ -63,6 +63,8 @@ if (now - lastReadMs >= READ_PERIOD_MS) {   // 无符号减法，millis() 回绕
 ```
 
 - 比较时间一律写成 `now - last >= period`，不要写 `now >= last + period`，后者在 `millis()` 约 49.7 天回绕时出错。
+- 也不要存一个绝对的截止时间点，再用有符号差值 `(int32_t)(now - deadline) >= 0` 判断到没到：它只在 24.8 天内有效。如果条件可能很久都不满足（比如土一直是湿的），过了 24.8 天“早就到了”会被当成“还没到”，设备要再等几周才动作。状态机里的计时改成累加经过的毫秒，见 plant-waterer 的 [`controller.h`](../projects/plant-waterer/firmware/PlantWaterer/controller.h)。
+- 运行时间不要直接用 `millis() / 1000`，它 49.7 天归零一次。用模板 `app.h` 里的 `Uptime` 按整秒累加，ESP32 也可以用 64 位的 `esp_timer_get_time()`。
 - 需要多步的动作（浇水 3 秒、停 1 分钟、再测量）写成状态机，每次 `loop()` 只推进一步。
 - 网络连接、传感器读取失败要能重试，不能卡死主循环。WiFi 重连用递增的间隔（模板里的 `net.h`）。
 
@@ -91,6 +93,22 @@ pio test -e native
 - 每个纯逻辑头文件对应一个 `test/test_<模块>/test_main.cpp`，用 [Unity](https://github.com/ThrowTheSwitch/Unity) 断言。
 - 重点测边界：阈值两侧、最大最小值、计时器回绕、错误输入、超长输入。
 - 修 bug 时先写一个能复现它的测试。
+
+### 模糊测试
+
+解析串口或网络输入的代码、状态机，除了单元测试再写模糊测试，让 libFuzzer 自动构造输入去找越界、溢出和逻辑漏洞：
+
+- 固件目录下的 `fuzz/fuzz_<名字>.cpp` 是一个目标，实现 `extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size)`；种子输入放在 `fuzz/corpus/<名字>/`，和代码一起提交。头文件目录与 native 单测相同。
+- 目标里用断言写不变量，比如：解析结果不受大小写影响、设置失败时参数原样不动、缺水时水泵一定关着、该浇水时一定会浇。内存越界和未定义行为由 AddressSanitizer / UndefinedBehaviorSanitizer 负责。
+- 发现的问题先补一个能复现它的种子或单元测试，再修。
+- 新项目模板自带 `fuzz/fuzz_app.cpp`；更完整的例子见 env-node 的 [`fuzz_serial.cpp`](../projects/env-node/firmware/fuzz/fuzz_serial.cpp) 和 plant-waterer 的 [`fuzz_controller.cpp`](../projects/plant-waterer/firmware/fuzz/fuzz_controller.cpp)。
+
+```bash
+python tools/native_fuzz.py                                              # 发现所有目标，各跑 30 秒
+python tools/native_fuzz.py projects/<项目>/firmware -k <名字> --time 300   # 只跑一个，跑久一点
+```
+
+需要带 compiler-rt 的 clang：Ubuntu 上 `apt install clang libclang-rt-18-dev`；macOS 自带的 Apple clang 不含 libFuzzer，要用 Homebrew 的 llvm。CI 的模糊测试工作流会自动发现这些目标。
 
 ## 依赖版本
 

@@ -8,6 +8,7 @@
 #include "display.h"
 #include "settings.h"
 #include "soil.h"
+#include "uptime.h"
 
 using plant::Cmd;
 using plant::Phase;
@@ -255,6 +256,18 @@ static void test_lcd_line2_by_phase() {
   TEST_ASSERT_EQUAL_STRING("Refill the tank ", out);
 }
 
+static void test_uptime_survives_millis_wraparound() {
+  plant::Uptime up;
+  TEST_ASSERT_EQUAL_UINT32(0, up.update(999));
+  TEST_ASSERT_EQUAL_UINT32(1, up.update(1000));
+  uint32_t now = 1000;
+  for (uint32_t i = 0; i < 50UL * 24 * 360; ++i) {  // 每次 10 秒，共 50 天，期间 millis() 回绕
+    now += 10000UL;
+    up.update(now);
+  }
+  TEST_ASSERT_EQUAL_UINT32(1 + 50UL * 86400UL, up.seconds());
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_moisture_percent_for_capacitive_sensor);
@@ -273,5 +286,6 @@ int main() {
   RUN_TEST(test_line_buffer);
   RUN_TEST(test_lcd_line1);
   RUN_TEST(test_lcd_line2_by_phase);
+  RUN_TEST(test_uptime_survives_millis_wraparound);
   return UNITY_END();
 }
