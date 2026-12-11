@@ -2,7 +2,8 @@
 """用 libFuzzer 对固件里的纯逻辑代码做模糊测试（解析器、鉴权等），同时开 ASan/UBSan。
 
 约定：固件目录（含 platformio.ini 和 [env:native]）下的 fuzz/fuzz_<名字>.cpp 是一个模糊测试目标，
-fuzz/corpus/<名字>/ 是提交进仓库的种子输入。头文件目录和宏定义与 native 单测相同（见 native_test.py）。
+fuzz/corpus/<名字>/ 是提交进仓库的种子输入。头文件目录和宏定义与 native 单测相同（见 native_test.py），
+语言标准固定为 C++17，可以用 <fuzzer/FuzzedDataProvider.h>。
 
 用法：
   python tools/native_fuzz.py                                        # 发现仓库里所有目标，各跑 30 秒
@@ -43,6 +44,9 @@ def discover() -> list[Path]:
 
 def build(firmware: Path, src: Path, cxx: str, verbose: bool) -> Path | None:
     includes, other = native_flags(firmware)
+    # 模糊测试一律按 C++17 编译：clang 19 起 libFuzzer 的 FuzzedDataProvider.h 需要 C++17，
+    # 而固件 [env:native] 多是 -std=c++11。被测代码是否符合 C++11 由 native 单测和板子编译把关。
+    other = [f for f in other if not f.startswith("-std=")] + ["-std=gnu++17"]
     out = CACHE / "fuzz-build"
     out.mkdir(parents=True, exist_ok=True)
     exe = out / f"{firmware.parent.name}-{src.stem}"
