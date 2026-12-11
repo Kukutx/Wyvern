@@ -32,7 +32,7 @@
 {{/wifi}}
 
 // ---------- 引脚 ----------
-#define PIN_LED        {{led_pin}}   // {{led_note}}
+#define PIN_STATUS_LED {{led_pin}}  // {{led_note}}
 #define LED_ACTIVE_LOW {{led_active_low}}
 
 // ---------- 串口 ----------

@@ -18,7 +18,7 @@ static bool g_ledLevel = false;
 
 static void writeLed(bool on) {
   g_ledLevel = on;
-  digitalWrite(PIN_LED, (on != (LED_ACTIVE_LOW != 0)) ? HIGH : LOW);
+  digitalWrite(PIN_STATUS_LED, (on != (LED_ACTIVE_LOW != 0)) ? HIGH : LOW);
 }
 
 static const char* ledModeName(app::LedMode mode) {
@@ -85,7 +85,7 @@ static void handleLine(const char* line) {
 }
 
 void setup() {
-  pinMode(PIN_LED, OUTPUT);
+  pinMode(PIN_STATUS_LED, OUTPUT);
   writeLed(false);
 
   Serial.begin(SERIAL_BAUD);

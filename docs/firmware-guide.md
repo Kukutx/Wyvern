@@ -92,12 +92,18 @@ pio test -e native
 - 重点测边界：阈值两侧、最大最小值、计时器回绕、错误输入、超长输入。
 - 修 bug 时先写一个能复现它的测试。
 
+## 依赖版本
+
+`platformio.ini` 里的 `platform` 和 `lib_deps` 都固定大版本（如 `platformio/espressif32 @ ^9.0.0`、`adafruit/Adafruit BME280 Library @ ^2.3.0`），避免上游发布新大版本时项目突然编译不过。升级时改版本号、推送，让 CI 验证。新项目的开发板版本来自 [`templates/boards.json`](../templates/boards.json)。
+
+截至 2026 年 12 月，`espressif32` 9.x 对应 ESP32 Arduino 核心 4.0（基于 ESP-IDF 6.1），网上不少教程还是 1.x、2.x 时代的写法（如 LEDC 的 `ledcSetup`），照搬前先确认 API 是否已变。
+
 ## 版本
 
 `config.h` 里的 `FW_VERSION` 按 `主.次.修订` 递增：行为变化升次版本号，只修 bug 升修订号。`status` 命令会输出版本号，排查问题时先确认版本。
 
 ## 代码风格
 
-- 固件代码按 C++11 写：Uno、Nano 和 ESP32 的 Arduino 2.x 核心默认用 `gnu++11` 编译，AVR 上也没有 `<vector>`、`<string>` 这些标准库。单元测试在电脑上用 C++17，不受这个限制。
+- 要在 Uno、Nano 上跑的代码按 C++11 写：AVR 工具链默认用 `gnu++11` 编译，也没有 `<vector>`、`<string>` 这些标准库。只给 ESP32、STM32、RP2040 写的代码可以用更新的标准。单元测试在电脑上用 C++17。
 - 优先 `constexpr`、`enum class`、`static` 函数和命名空间，少用全局可变变量。
 - 注释写 “为什么”，不复述代码。

@@ -60,7 +60,7 @@
 
 | 参数 | 默认 | 什么时候改 |
 | --- | --- | --- |
-| `PIN_LED` | {{led_pin}} | LED 接在别的引脚上 |
+| `PIN_STATUS_LED` | {{led_pin}} | LED 接在别的引脚上 |
 | `HEARTBEAT_PERIOD_MS` | 1000 | 想让心跳灯闪得快一点或慢一点 |
 | `STATUS_PERIOD_MS` | 0 | 想定时自动打印状态 |
 
