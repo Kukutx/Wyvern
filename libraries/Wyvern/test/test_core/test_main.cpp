@@ -1,7 +1,8 @@
-// 纯逻辑：numeric / timing / filter / pid / text / battery / queue / state
+// 纯逻辑：numeric / timing / filter / pid / text / battery / queue / state / events
 #include <unity.h>
 
 #include <wyvern_battery.h>
+#include <wyvern_events.h>
 #include <wyvern_filter.h>
 #include <wyvern_numeric.h>
 #include <wyvern_pid.h>
@@ -384,6 +385,111 @@ void test_state_machine_millis_wrap_and_double_go() {
   TEST_ASSERT_EQUAL_UINT32(0x18u, m.elapsed(0x10u));  // 跨过 millis() 回绕
 }
 
+// ---------- events ----------
+struct BusEvent {
+  uint8_t topic;
+  int32_t value;
+};
+
+struct Recorder {
+  int calls = 0;
+  int32_t sum = 0;
+  uint8_t lastTopic = 0;
+};
+
+static char callOrder[8];
+static uint8_t callCount = 0;
+
+static void recordA(const BusEvent& e, void* ctx) {
+  Recorder* r = static_cast<Recorder*>(ctx);
+  r->calls++;
+  r->sum += e.value;
+  r->lastTopic = e.topic;
+  if (callCount < sizeof(callOrder)) callOrder[callCount++] = 'A';
+}
+
+static void recordB(const BusEvent& e, void* ctx) {
+  (void)e;
+  static_cast<Recorder*>(ctx)->calls++;
+  if (callCount < sizeof(callOrder)) callOrder[callCount++] = 'B';
+}
+
+void test_event_bus_subscribe_publish() {
+  EventBus<BusEvent, 3, 4> bus;
+  Recorder r1, r2, r3;
+  callCount = 0;
+  TEST_ASSERT_EQUAL(0, bus.publish(BusEvent{1, 5}));  // 没人订阅
+  TEST_ASSERT_TRUE(bus.subscribe(recordA, &r1));
+  TEST_ASSERT_TRUE(bus.subscribe(recordB, &r2));
+  TEST_ASSERT_FALSE(bus.subscribe(recordA, &r1));  // 重复
+  TEST_ASSERT_TRUE(bus.subscribe(recordA, &r3));   // 同一函数、不同 context 可以
+  TEST_ASSERT_FALSE(bus.subscribe(recordB, &r3));  // 满了
+  TEST_ASSERT_FALSE(bus.subscribe(nullptr));
+  TEST_ASSERT_EQUAL(3, bus.subscribers());
+
+  TEST_ASSERT_EQUAL(3, bus.publish(BusEvent{7, 10}));
+  TEST_ASSERT_EQUAL(1, r1.calls);
+  TEST_ASSERT_EQUAL(10, r1.sum);
+  TEST_ASSERT_EQUAL(7, r1.lastTopic);
+  TEST_ASSERT_EQUAL(1, r2.calls);
+  TEST_ASSERT_EQUAL(1, r3.calls);
+  TEST_ASSERT_EQUAL_MEMORY("ABA", callOrder, 3);  // 按订阅顺序
+
+  TEST_ASSERT_TRUE(bus.unsubscribe(recordB, &r2));
+  TEST_ASSERT_FALSE(bus.unsubscribe(recordB, &r2));
+  TEST_ASSERT_FALSE(bus.unsubscribe(nullptr));  // 不会把空位置当成订阅
+  TEST_ASSERT_EQUAL(2, bus.subscribers());
+  TEST_ASSERT_EQUAL(2, bus.publish(BusEvent{1, 1}));
+  TEST_ASSERT_EQUAL(1, r2.calls);
+  TEST_ASSERT_TRUE(bus.subscribe(recordB, &r2));  // 空出的位置可以再用
+}
+
+void test_event_bus_post_and_dispatch() {
+  EventBus<BusEvent, 2, 4> bus;
+  Recorder r;
+  bus.subscribe(recordA, &r);
+  for (int32_t i = 1; i <= 6; i++) bus.post(BusEvent{2, i});  // 队列 4 个，丢 2 个
+  TEST_ASSERT_EQUAL(4, bus.pending());
+  TEST_ASSERT_EQUAL(2, bus.takeDropped());
+  TEST_ASSERT_EQUAL(0, r.calls);  // post 不立即分发
+  TEST_ASSERT_EQUAL(4, bus.dispatch());
+  TEST_ASSERT_EQUAL(4, r.calls);
+  TEST_ASSERT_EQUAL(1 + 2 + 3 + 4, r.sum);
+  TEST_ASSERT_EQUAL(0, bus.dispatch());
+  TEST_ASSERT_EQUAL(0, bus.pending());
+}
+
+static EventBus<BusEvent, 3, 4>* selfBus = nullptr;
+static int selfCalls = 0;
+
+static void unsubscribeSelf(const BusEvent& e, void* ctx) {
+  (void)e;
+  (void)ctx;
+  selfCalls++;
+  selfBus->unsubscribe(unsubscribeSelf);
+}
+
+static void republish(const BusEvent& e, void* ctx) {
+  (void)ctx;
+  if (e.topic == 1) selfBus->publish(BusEvent{2, e.value + 1});  // 嵌套分发
+}
+
+void test_event_bus_reentrancy() {
+  EventBus<BusEvent, 3, 4> bus;
+  selfBus = &bus;
+  selfCalls = 0;
+  Recorder r;
+  bus.subscribe(unsubscribeSelf);
+  bus.subscribe(republish);
+  bus.subscribe(recordA, &r);
+  bus.publish(BusEvent{1, 10});
+  TEST_ASSERT_EQUAL(1, selfCalls);  // 退订自己之后不再被调用
+  TEST_ASSERT_EQUAL(2, r.calls);    // 嵌套发布的 {2, 11} 和原来的 {1, 10}
+  TEST_ASSERT_EQUAL(21, r.sum);
+  TEST_ASSERT_EQUAL(2, bus.subscribers());
+  selfBus = nullptr;
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_clamp_sign_abs);
@@ -410,5 +516,8 @@ int main() {
   RUN_TEST(test_isr_queue_struct_elements);
   RUN_TEST(test_state_machine_entered_and_elapsed);
   RUN_TEST(test_state_machine_millis_wrap_and_double_go);
+  RUN_TEST(test_event_bus_subscribe_publish);
+  RUN_TEST(test_event_bus_post_and_dispatch);
+  RUN_TEST(test_event_bus_reentrancy);
   return UNITY_END();
 }

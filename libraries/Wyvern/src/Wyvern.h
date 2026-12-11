@@ -23,6 +23,7 @@
 //     wyvern_json.h        JsonWriter / JsonBuffer 定长缓冲区拼 JSON、formatFixed 不靠 printf 格式化小数
 //     wyvern_queue.h       IsrQueue 中断与主循环之间传数据的定长队列（不关中断）
 //     wyvern_state.h       StateMachine 状态机计时、“刚进入”信号
+//     wyvern_events.h      EventBus 事件总线：定长订阅表，主循环里立即分发或从中断排队
 //   纯逻辑 + 硬件封装（逻辑部分可在电脑上测试，Arduino 下多出右边的类）
 //     wyvern_button.h      ButtonLogic 单击 / 双击 / 长按 / 连发      → Button
 //     wyvern_quadrature.h  QuadratureDecoder 正交解码                 → RotaryEncoder（中断或轮询）
@@ -46,6 +47,7 @@
 #include "wyvern_cli.h"
 #include "wyvern_diff_drive.h"
 #include "wyvern_drive_goal.h"
+#include "wyvern_events.h"
 #include "wyvern_filter.h"
 #include "wyvern_json.h"
 #include "wyvern_line_follow.h"

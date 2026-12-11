@@ -46,6 +46,7 @@ Arduino IDE 靠这一行找到本库，所以即使只用其中一部分，也�
 | `wyvern_json.h` | `JsonBuffer` 定长缓冲区拼 JSON（自动逗号、转义，溢出可检测，NaN 写 `null`）；`formatFixed` 不靠 printf 格式化小数，AVR 也能用 | 否 |
 | `wyvern_queue.h` | `IsrQueue`：中断和主循环之间传数据的定长队列，不关中断，满了计数丢弃；多核芯片上也安全 | 否 |
 | `wyvern_state.h` | `StateMachine`：状态机的进入时间、上一个状态、“刚进入”信号，状态本身用自己的枚举 | 否 |
+| `wyvern_events.h` | `EventBus`：事件总线，定长订阅表；主循环里 `publish()` 立即分发，中断里 `post()` 排队、`dispatch()` 再分发 | 否 |
 | `wyvern_button.h` | `ButtonLogic` 单击 / 双击 / 长按 / 连发；`Button` 读引脚 | 逻辑部分否 |
 | `wyvern_quadrature.h` | `QuadratureDecoder` 查表正交解码（抖动不计数）；`RotaryEncoder` 旋钮 / 电机编码器，中断或轮询 | 逻辑部分否 |
 | `wyvern_stepper.h` | `StepPlanner` 梯形加减速、正好停在目标；`Stepper` 接 step/dir 驱动板或四线单极电机 | 逻辑部分否 |
