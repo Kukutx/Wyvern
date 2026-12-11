@@ -1,13 +1,15 @@
-// I2C 传感器驱动（SHT4x、SHT3x、AHT20、BH1750、INA219）和气象换算。驱动是模板，这里接模拟的 Wire 和
+// I2C 传感器驱动（SHT4x、SHT3x、AHT20、BME280 / BMP280、BH1750、INA219）和气象换算。驱动是模板，这里接模拟的 Wire 和
 // 按数据手册写的模拟设备：核对命令字节、等待时间、CRC 校验、换算结果，以及失败重试和掉线后重新初始化。
 // 换算的参考值来自数据手册（Sensirion CRC 示例 0xBEEF → 0x92，INA219 配置默认值 0x399F、满量程寄存器值）
-// 和另写的双精度参考实现；体感温度对照美国国家气象局的酷热指数表。
+// 和另写的双精度参考实现；体感温度对照美国国家气象局的酷热指数表。BME280 的补偿用 BMP280 数据手册 3.12 的
+// 计算示例（t_fine 128422、25.08 °C），并在本地和 Bosch 官方 BME280_SensorAPI 逐值对照过。
 #include <math.h>
 #include <string.h>
 #include <unity.h>
 
 #include <Wire.h>
 #include <wyvern_bh1750.h>
+#include <wyvern_bme280.h>
 #include <wyvern_crc.h>
 #include <wyvern_humidity.h>
 #include <wyvern_i2c.h>
@@ -91,6 +93,54 @@ struct FakeIna219 : MockI2cDevice {
     out[0] = static_cast<uint8_t>(regs[pointer] >> 8);
     out[1] = static_cast<uint8_t>(regs[pointer]);
     return 2;
+  }
+};
+
+// BME280 / BMP280：256 个寄存器，写第一个字节设指针，读时指针自动递增
+struct FakeBme280 : MockI2cDevice {
+  uint8_t regs[256] = {};
+  uint8_t pointer = 0;
+  int dataReads = 0;
+
+  explicit FakeBme280(uint8_t chipId) {
+    regs[0xD0] = chipId;
+    // BMP280 数据手册 3.12 的校准参数，湿度参数取自一颗实际的 BME280
+    const uint16_t tp[12] = {27504, 26435, static_cast<uint16_t>(-1000), 36477, static_cast<uint16_t>(-10685), 3024,
+                             2855,  140,   static_cast<uint16_t>(-7),    15500, static_cast<uint16_t>(-14600), 6000};
+    for (int i = 0; i < 12; i++) {
+      regs[0x88 + 2 * i] = static_cast<uint8_t>(tp[i]);
+      regs[0x89 + 2 * i] = static_cast<uint8_t>(tp[i] >> 8);
+    }
+    regs[0xA1] = 75;          // h1
+    regs[0xE1] = 362 & 0xFF;  // h2
+    regs[0xE2] = 362 >> 8;
+    regs[0xE3] = 0;                                                        // h3
+    regs[0xE4] = 313 >> 4;                                                 // h4 = 313
+    regs[0xE5] = static_cast<uint8_t>((313 & 0x0F) | ((50 & 0x0F) << 4));  // h5 = 50
+    regs[0xE6] = 50 >> 4;
+    regs[0xE7] = 30;  // h6
+    setRaw(415148, 519888, 30000);
+  }
+  void setRaw(uint32_t p, uint32_t t, uint16_t h) {
+    regs[0xF7] = static_cast<uint8_t>(p >> 12);
+    regs[0xF8] = static_cast<uint8_t>(p >> 4);
+    regs[0xF9] = static_cast<uint8_t>(p << 4);
+    regs[0xFA] = static_cast<uint8_t>(t >> 12);
+    regs[0xFB] = static_cast<uint8_t>(t >> 4);
+    regs[0xFC] = static_cast<uint8_t>(t << 4);
+    regs[0xFD] = static_cast<uint8_t>(h >> 8);
+    regs[0xFE] = static_cast<uint8_t>(h);
+  }
+  bool onWrite(const uint8_t* data, size_t len) override {
+    if (len == 0) return true;
+    pointer = data[0];
+    for (size_t i = 1; i < len; i++) regs[static_cast<uint8_t>(pointer + i - 1)] = data[i];
+    return true;
+  }
+  size_t onRead(uint8_t* out, size_t len) override {
+    if (pointer == 0xF7) dataReads++;
+    for (size_t i = 0; i < len; i++) out[i] = regs[static_cast<uint8_t>(pointer + i)];
+    return len;
   }
 };
 
@@ -321,6 +371,125 @@ void test_aht20_calibrates_and_waits_while_busy() {
   TEST_ASSERT_EQUAL_UINT32(1, aht.errors());
 }
 
+void test_bme280_compensation() {
+  Bme280Calibration c = {27504, 26435,  -1000, 36477, -10685, 3024, 2855, 140, -7,
+                         15500, -14600, 6000,  75,    362,    0,    313,  50,  30};
+  int32_t centi = 0, fine = 0;
+  uint32_t pq8 = 0;
+  TEST_ASSERT_TRUE(bme280Temperature(c, 519888, centi, fine));
+  TEST_ASSERT_EQUAL_INT32(128422, fine);  // 数据手册的示例
+  TEST_ASSERT_EQUAL_INT32(2508, centi);
+  TEST_ASSERT_TRUE(bme280Pressure(c, 415148, fine, pq8));
+  TEST_ASSERT_EQUAL_UINT32(25767233, pq8);  // 100653.25 Pa（数据手册浮点版算出 100653.27）
+  TEST_ASSERT_EQUAL_UINT32(56317, bme280Humidity(c, 30000, fine));  // 55.0 %，浮点版 55.0007
+  TEST_ASSERT_EQUAL_UINT32(0, bme280Humidity(c, 0, fine));
+  TEST_ASSERT_EQUAL_UINT32(102400, bme280Humidity(c, 65535, fine));  // 截到 100 %
+
+  Bme280Calibration bad = c;
+  bad.t2 = 32767;  // 坏的校准数据：算出的温度不可能
+  bad.t1 = 0;
+  TEST_ASSERT_FALSE(bme280Temperature(bad, 1048575, centi, fine));
+  Bme280Calibration zero = c;
+  zero.p1 = 0;  // 除数为 0
+  TEST_ASSERT_TRUE(bme280Temperature(zero, 519888, centi, fine));
+  TEST_ASSERT_FALSE(bme280Pressure(zero, 415148, fine, pq8));
+
+  uint8_t h[7] = {0x6A, 0x01, 0x00, 0x13, 0x29, 0x03, 0x1E};
+  Bme280Calibration parsed = {};
+  parsed.parseHumidity(h);
+  TEST_ASSERT_EQUAL_INT16(362, parsed.h2);
+  TEST_ASSERT_EQUAL_INT16(313, parsed.h4);
+  TEST_ASSERT_EQUAL_INT16(50, parsed.h5);
+  TEST_ASSERT_EQUAL_INT8(30, parsed.h6);
+  const uint8_t negative[7] = {0, 0, 0, 0xFF, 0x0F, 0xFF, 0x80};  // h4、h5 的高字节带符号
+  parsed.parseHumidity(negative);
+  TEST_ASSERT_EQUAL_INT16(-1, parsed.h4);
+  TEST_ASSERT_EQUAL_INT16(-16, parsed.h5);
+  TEST_ASSERT_EQUAL_INT8(-128, parsed.h6);
+}
+
+void test_bme280_driver() {
+  FakeBme280 chip(0x60);
+  Bus bus(0x76, &chip);
+  Bme280 env;
+  TEST_ASSERT_FALSE(env.hasHumidity());
+  TEST_ASSERT_TRUE(env.begin(bus.wire, 0));
+  TEST_ASSERT_TRUE(env.hasHumidity());
+  TEST_ASSERT_EQUAL_UINT16(27504, env.calibration().t1);
+  TEST_ASSERT_EQUAL_INT16(-14600, env.calibration().p8);
+  TEST_ASSERT_EQUAL_HEX8(0x01, chip.regs[0xF2]);  // 湿度过采样 ×1
+  TEST_ASSERT_EQUAL_HEX8(0x00, chip.regs[0xF5]);
+
+  env.update(bus.wire, 0);
+  TEST_ASSERT_EQUAL_HEX8(0x25, chip.regs[0xF4]);  // 温度、气压 ×1，强制模式
+  TEST_ASSERT_FALSE(env.update(bus.wire, 9));     // 最长 9.3 ms
+  TEST_ASSERT_EQUAL(0, chip.dataReads);
+  chip.regs[0xF3] = 0x08;  // 还在测
+  TEST_ASSERT_FALSE(env.update(bus.wire, 10));
+  TEST_ASSERT_EQUAL(0, chip.dataReads);
+  chip.regs[0xF3] = 0x00;
+  TEST_ASSERT_TRUE(env.update(bus.wire, 15));
+  TEST_ASSERT_FLOAT_WITHIN(0.001f, 25.08f, env.celsius());
+  TEST_ASSERT_FLOAT_WITHIN(0.001f, 1006.5325f, env.hpa());
+  TEST_ASSERT_FLOAT_WITHIN(0.001f, 54.997f, env.humidity());
+
+  // 传感器断电重启：湿度过采样回到“跳过”，读数是 0x8000。连续 3 次后重新初始化，重写配置
+  chip.regs[0xF2] = 0;
+  chip.setRaw(415148, 519888, 0x8000);
+  uint32_t t = 1000;
+  for (int i = 0; i < 3; i++) {
+    env.update(bus.wire, t);
+    env.update(bus.wire, t + 10);
+    t += 10 + 1000;
+  }
+  TEST_ASSERT_FALSE(env.ok());
+  env.update(bus.wire, t);
+  TEST_ASSERT_EQUAL_HEX8(0x01, chip.regs[0xF2]);
+  chip.setRaw(415148, 519888, 30000);
+  env.update(bus.wire, t);
+  TEST_ASSERT_TRUE(env.update(bus.wire, t + 10));
+  TEST_ASSERT_TRUE(env.ok());
+
+  Bme280 slow(0x77, 2000, Bme280::Oversampling::X16);
+  FakeBme280 chip2(0x60);
+  Bus bus2(0x77, &chip2);
+  slow.begin(bus2.wire, 0);
+  slow.update(bus2.wire, 0);
+  TEST_ASSERT_EQUAL_HEX8(0xB5, chip2.regs[0xF4]);  // 101 101 01
+  TEST_ASSERT_EQUAL_HEX8(0x05, chip2.regs[0xF2]);
+  TEST_ASSERT_FALSE(slow.update(bus2.wire, 112));  // 112.8 ms
+  TEST_ASSERT_TRUE(slow.update(bus2.wire, 113));
+}
+
+void test_bmp280_and_wrong_chip() {
+  FakeBme280 chip(0x58);
+  Bus bus(0x76, &chip);
+  Bme280 baro;
+  TEST_ASSERT_TRUE(baro.begin(bus.wire, 0));
+  TEST_ASSERT_FALSE(baro.hasHumidity());
+  TEST_ASSERT_EQUAL_HEX8(0x00, chip.regs[0xF2]);  // BMP280 没有湿度寄存器，不写
+  baro.update(bus.wire, 0);
+  TEST_ASSERT_FALSE(baro.update(bus.wire, 6));  // 不测湿度：最长 6.4 ms
+  TEST_ASSERT_TRUE(baro.update(bus.wire, 7));
+  TEST_ASSERT_FLOAT_WITHIN(0.001f, 25.08f, baro.celsius());
+  TEST_ASSERT_TRUE(isnan(baro.humidity()));
+
+  FakeBme280 other(0x55);  // 别的芯片
+  Bus bus2(0x76, &other);
+  Bme280 env;
+  TEST_ASSERT_FALSE(env.begin(bus2.wire, 0));
+
+  FakeBme280 loading(0x60);
+  loading.regs[0xF3] = 0x01;  // 刚上电，还在载入校准数据
+  Bus bus3(0x76, &loading);
+  TEST_ASSERT_FALSE(env.begin(bus3.wire, 0));
+  loading.regs[0xF3] = 0x00;
+  env.update(bus3.wire, 999);
+  TEST_ASSERT_FALSE(env.hasHumidity() && env.ok());
+  env.update(bus3.wire, 1000);  // 一个周期后重试成功
+  TEST_ASSERT_TRUE(env.hasHumidity());
+}
+
 void test_bh1750() {
   ScriptedDevice dev;
   Bus bus(0x23, &dev);
@@ -455,6 +624,9 @@ int main() {
   RUN_TEST(test_sensor_retries_and_reinitializes);
   RUN_TEST(test_sht3x_commands);
   RUN_TEST(test_aht20_calibrates_and_waits_while_busy);
+  RUN_TEST(test_bme280_compensation);
+  RUN_TEST(test_bme280_driver);
+  RUN_TEST(test_bmp280_and_wrong_chip);
   RUN_TEST(test_bh1750);
   RUN_TEST(test_ina219);
   RUN_TEST(test_weather);

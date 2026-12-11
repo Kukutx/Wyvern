@@ -20,7 +20,7 @@
 //   引脚按开漏方式驱动：拉低时输出低电平，释放时切回带上拉的输入，不会把总线推高。
 //
 // I2cSensor 是按周期测量的传感器驱动的公共流程：初始化 → 发测量命令 → 等转换 → 读结果，一步一步推进，不阻塞。
-// wyvern_humidity.h、wyvern_bh1750.h、wyvern_ina219.h 里的驱动都继承它，用法都一样：
+// wyvern_humidity.h、wyvern_bme280.h、wyvern_bh1750.h、wyvern_ina219.h 里的驱动都继承它，用法都一样：
 //
 //   wyvern::Sht4x sht;
 //   void setup() { Wire.begin(); sht.begin(Wire, millis()); }
@@ -74,11 +74,23 @@ bool i2cRead(TwoWireT& wire, uint8_t address, uint8_t* buf, uint8_t len) {
   return got == len && n == len;
 }
 
-// 16 位寄存器（高字节在前，INA219、INA226 等）：先写寄存器地址，再读两个字节
+// 从寄存器 reg 起连续读 len 个字节（先写寄存器地址，再读）。BME280 这类地址自动递增的芯片一次读完一组寄存器
+template <class TwoWireT>
+bool i2cReadRegs(TwoWireT& wire, uint8_t address, uint8_t reg, uint8_t* buf, uint8_t len) {
+  return i2cWrite(wire, address, &reg, 1) && i2cRead(wire, address, buf, len);
+}
+
+template <class TwoWireT>
+bool i2cWriteReg8(TwoWireT& wire, uint8_t address, uint8_t reg, uint8_t value) {
+  const uint8_t b[2] = {reg, value};
+  return i2cWrite(wire, address, b, 2);
+}
+
+// 16 位寄存器（高字节在前，INA219、INA226 等）
 template <class TwoWireT>
 bool i2cReadReg16(TwoWireT& wire, uint8_t address, uint8_t reg, uint16_t& value) {
   uint8_t b[2];
-  if (!i2cWrite(wire, address, &reg, 1) || !i2cRead(wire, address, b, 2)) return false;
+  if (!i2cReadRegs(wire, address, reg, b, 2)) return false;
   value = static_cast<uint16_t>((b[0] << 8) | b[1]);
   return true;
 }

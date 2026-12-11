@@ -1,9 +1,11 @@
 // I2C 传感器驱动的模糊测试（libFuzzer）：总线上每次传输应答与否、回几个字节、回什么，以及调用的时间间隔、
 // 中途改周期、重新 begin()、改 BH1750 测量时间，都由模糊器决定。检查：
 // - update() 返回 true 的那一轮一定读过数据，驱动给出的数值和这里另写的双精度参考解码一致、在物理范围内，
-//   CRC 不对的数据（按另写的逐位 CRC 判断）永远不会被接受；
+//   CRC 不对的数据（按另写的逐位 CRC 判断）永远不会被接受；BME280 的整数补偿和数据手册的浮点版公式对照
+//   （校准参数取真实芯片附近的值；校准数据乱的时候只要求不溢出、结果有限）；
 // - 发测量命令后要等够数据手册的转换时间才读，初始化后要等够稳定时间才发第一个命令；
-// - 一次 update() 最多 4 次总线传输；成功后 ok() 为 true、连续失败数清零；累计失败数不减少；
+// - 一次 update() 最多 4 次总线传输（BME280 初始化读校准数据那一步 10 次）；成功后 ok() 为
+// true、连续失败数清零；累计失败数不减少；
 // - 时间从任意起点开始、跨大步前进，覆盖 millis() 回绕。
 //
 // 运行：python tools/native_fuzz.py libraries/Wyvern -k sensors --time 60
@@ -15,6 +17,7 @@
 #include <string.h>
 
 #include "wyvern_bh1750.h"
+#include "wyvern_bme280.h"
 #include "wyvern_humidity.h"
 #include "wyvern_ina219.h"
 
@@ -57,7 +60,7 @@ uint8_t refCrc(const uint8_t* b, size_t n) {
   return static_cast<uint8_t>(crc);
 }
 
-enum class Kind : uint8_t { Sht4x, Sht3x, Aht20, Bh1750, Ina219 };
+enum class Kind : uint8_t { Sht4x, Sht3x, Aht20, Bh1750, Ina219, Bme280 };
 
 // 模拟总线：应答和回复都从模糊输入里取。“正确”的回复按设备协议生成（CRC 对、INA219 读回写入的配置），
 // 其余情况回随机字节、少回或不应答
@@ -83,6 +86,9 @@ class FuzzBus {
   bool firstSinceInit = false;
   uint32_t settleMs = 0;  // 初始化后到第一次测量命令（INA219 是第一次读数据）至少要等多久
   uint16_t inaConfig = 0x399F;
+  bool calibRealistic = true;  // BME280 最近读到的校准数据是按真实芯片生成的
+  int genTp[12] = {};          // 生成的校准参数，用来核对驱动的解析
+  int genH[6] = {};            // h1～h6
 
   void beginTransmission(uint8_t) { txLen_ = 0; }
   size_t write(uint8_t b) {
@@ -106,6 +112,7 @@ class FuzzBus {
     } else if (mode == 2) {  // 随机字节
       rxLen_ = len;
       for (uint8_t i = 0; i < len; i++) rx_[i] = in_.u8();
+      if (kind_ == Kind::Bme280 && (pointer_ == 0x88 || pointer_ == 0xE1)) calibRealistic = false;
     } else {  // 按协议回正确的数据（数值随机）
       rxLen_ = len;
       correctReply(len);
@@ -136,6 +143,11 @@ class FuzzBus {
       case Kind::Bh1750:
         if ((c & 0xE0) == 0x60) markInit();  // 测量时间低 5 位是初始化的最后一条
         if (c == 0x20 || c == 0x21 || c == 0x23) markMeasure(c);
+        break;
+      case Kind::Bme280:
+        pointer_ = c;
+        if (txLen_ == 2 && c == 0xF5) markInit();  // 初始化的最后一步
+        if (txLen_ == 2 && c == 0xF4) markMeasure(tx_[1]);
         break;
       case Kind::Ina219:
         pointer_ = c;
@@ -174,9 +186,48 @@ class FuzzBus {
       }
     } else if (kind_ == Kind::Aht20) {
       if (len == 7) rx_[6] = refCrc(rx_, 6);
+    } else if (kind_ == Kind::Bme280) {
+      bmeReply(len);
     } else if (kind_ == Kind::Ina219 && pointer_ == 0x00 && len == 2) {
       rx_[0] = static_cast<uint8_t>(inaConfig >> 8);
       rx_[1] = static_cast<uint8_t>(inaConfig);
+    }
+  }
+
+  // BME280 的寄存器：芯片 ID、状态、校准数据（真实芯片附近的值）、测量数据（任意）
+  void bmeReply(uint8_t len) {
+    static const int kTp[12] = {27504, 26435, -1000, 36477, -10685, 3024, 2855, 140, -7, 15500, -14600, 6000};
+    if (pointer_ == 0xD0 && len == 1) {
+      rx_[0] = (in_.u8() & 1) ? 0x60 : 0x58;
+    } else if (pointer_ == 0xF3 && len == 1) {
+      const uint8_t r = in_.u8();
+      rx_[0] = r < 200 ? 0x00 : static_cast<uint8_t>(r & 0x09);
+    } else if (pointer_ == 0x88 && len == 26) {
+      for (int i = 0; i < 12; i++) {
+        const int v = kTp[i] + kTp[i] * static_cast<int8_t>(in_.u8()) / 2560;  // ±5 %
+        genTp[i] = v;
+        rx_[2 * i] = static_cast<uint8_t>(v);
+        rx_[2 * i + 1] = static_cast<uint8_t>(v >> 8);
+      }
+      rx_[24] = 0;
+      rx_[25] = static_cast<uint8_t>(75 + static_cast<int8_t>(in_.u8()) / 8);
+      genH[0] = rx_[25];
+      calibRealistic = true;
+    } else if (pointer_ == 0xE1 && len == 7) {
+      const int h2 = 362 + static_cast<int8_t>(in_.u8()) / 2, h4 = 313 + static_cast<int8_t>(in_.u8()) / 2;
+      const int h5 = 50 + static_cast<int8_t>(in_.u8()) / 8;
+      rx_[0] = static_cast<uint8_t>(h2);
+      rx_[1] = static_cast<uint8_t>(h2 >> 8);
+      rx_[2] = static_cast<uint8_t>(in_.u8() % 4);
+      rx_[3] = static_cast<uint8_t>(h4 >> 4);
+      rx_[4] = static_cast<uint8_t>((h4 & 0x0F) | ((h5 & 0x0F) << 4));
+      rx_[5] = static_cast<uint8_t>(h5 >> 4);
+      rx_[6] = static_cast<uint8_t>(30 + static_cast<int8_t>(in_.u8()) / 16);
+      genH[1] = h2;
+      genH[2] = rx_[2];
+      genH[3] = h4;
+      genH[4] = h5;
+      genH[5] = static_cast<int8_t>(rx_[6]);
     }
   }
 
@@ -195,7 +246,11 @@ class FuzzBus {
       }
       return;
     }
-    const size_t dataLen = kind_ == Kind::Aht20 ? 7 : (kind_ == Kind::Bh1750 ? 2 : 6);
+    size_t dataLen = kind_ == Kind::Aht20 ? 7 : (kind_ == Kind::Bh1750 ? 2 : 6);
+    if (kind_ == Kind::Bme280) {
+      if (pointer_ != 0xF7) return;
+      dataLen = len;
+    }
     if (len != dataLen) return;  // AHT20 初始化时读的 1 字节状态
     memcpy(last, rx_, rxLen_);
     lastLen = rxLen_;
@@ -206,7 +261,7 @@ class FuzzBus {
   Kind kind_;
   uint8_t tx_[8] = {};
   size_t txLen_ = 0;
-  uint8_t rx_[8] = {};
+  uint8_t rx_[32] = {};
   size_t rxLen_ = 0;
   size_t rxPos_ = 0;
   uint8_t pointer_ = 0;
@@ -224,6 +279,7 @@ struct Sht4xCase {
   }
   uint32_t settle() const { return 1; }
   static bool needsCommand() { return true; }
+  static int maxTransfers() { return 4; }
   void checkReading(const FuzzBus& bus) {
     CHECK(bus.lastLen == 6);
     CHECK(refCrc(bus.last, 2) == bus.last[2] && refCrc(bus.last + 3, 2) == bus.last[5]);
@@ -243,6 +299,7 @@ struct Sht3xCase {
   }
   uint32_t settle() const { return 2; }
   static bool needsCommand() { return true; }
+  static int maxTransfers() { return 4; }
   void checkReading(const FuzzBus& bus) {
     CHECK(bus.lastLen == 6);
     CHECK(refCrc(bus.last, 2) == bus.last[2] && refCrc(bus.last + 3, 2) == bus.last[5]);
@@ -258,6 +315,7 @@ struct Aht20Case {
   uint32_t conversion(const FuzzBus&) const { return 80; }
   uint32_t settle() const { return 10; }
   static bool needsCommand() { return true; }
+  static int maxTransfers() { return 4; }
   void checkReading(const FuzzBus& bus) {
     CHECK(bus.lastLen == 7 && (bus.last[0] & 0x80) == 0);
     CHECK(refCrc(bus.last, 6) == bus.last[6]);
@@ -281,6 +339,7 @@ struct Bh1750Case {
   }
   uint32_t settle() const { return 0; }
   static bool needsCommand() { return true; }
+  static int maxTransfers() { return 4; }
   void checkReading(const FuzzBus& bus) {
     CHECK(bus.lastLen == 2);
     const double raw = (bus.last[0] << 8) | bus.last[1];
@@ -305,6 +364,7 @@ struct Ina219Case {
     return static_cast<uint32_t>(2 * 0.532 * n);  // 两路各转换一次（下限）
   }
   static bool needsCommand() { return false; }
+  static int maxTransfers() { return 4; }
   void checkReading(const FuzzBus& bus) {
     CHECK(bus.inaShuntRead && bus.inaBusRead);
     const double mv = static_cast<int16_t>(bus.inaShunt) * 0.01;
@@ -316,6 +376,70 @@ struct Ina219Case {
     const int s = static_cast<int16_t>(bus.inaShunt);
     CHECK(dev.saturated() == (s >= full || s <= -full));
     CHECK(dev.busVolts() >= 0.0f && dev.busVolts() < 32.8f);
+  }
+};
+
+struct Bme280Case {
+  Bme280 dev;
+  unsigned os;  // 过采样倍数
+  Bme280Case(HumidityPrecision prec, uint32_t period)
+      : dev(0x76, period, static_cast<Bme280::Oversampling>(1 + static_cast<uint8_t>(prec) * 2)),
+        os(1u << (static_cast<uint8_t>(prec) * 2)) {}
+  // 数据手册的最长测量时间（向下取整作为下限）
+  uint32_t conversion(const FuzzBus&) const {
+    double ms = 1.25 + 2.3 * os + 2.3 * os + 0.575;
+    if (dev.hasHumidity()) ms += 2.3 * os + 0.575;
+    return static_cast<uint32_t>(ms);
+  }
+  uint32_t settle() const { return 0; }
+  static bool needsCommand() { return true; }
+  static int maxTransfers() { return 10; }
+  void checkReading(const FuzzBus& bus) {
+    const size_t len = dev.hasHumidity() ? 8 : 6;
+    CHECK(bus.lastLen == len);
+    const uint8_t* b = bus.last;
+    const double adcP = (b[0] << 12) | (b[1] << 4) | (b[2] >> 4);
+    const double adcT = (b[3] << 12) | (b[4] << 4) | (b[5] >> 4);
+    CHECK(adcT != 0x80000 && adcP != 0x80000);
+    CHECK(dev.celsius() > -205.0f && dev.celsius() < 205.0f && dev.hpa() >= 0.0f);
+    if (!dev.hasHumidity()) CHECK(isnan(dev.humidity()));
+    if (dev.hasHumidity()) CHECK(dev.humidity() >= 0.0f && dev.humidity() <= 100.0f);
+    if (!bus.calibRealistic) return;
+    // 校准参数的解析：和生成的值逐个对照（h4、h5 共用一个字节，最容易拆错）
+    const Bme280Calibration& c = dev.calibration();
+    const int tp[12] = {c.t1, c.t2, c.t3, c.p1, c.p2, c.p3, c.p4, c.p5, c.p6, c.p7, c.p8, c.p9};
+    for (int i = 0; i < 12; i++) CHECK(static_cast<uint16_t>(tp[i]) == static_cast<uint16_t>(bus.genTp[i]));
+    CHECK(c.h1 == bus.genH[0]);
+    if (dev.hasHumidity()) {
+      CHECK(c.h2 == bus.genH[1] && c.h3 == bus.genH[2] && c.h4 == bus.genH[3] && c.h5 == bus.genH[4]);
+      CHECK(c.h6 == bus.genH[5]);
+    }
+    // 数据手册 8.1 的浮点版公式
+    double v1 = (adcT / 16384.0 - c.t1 / 1024.0) * c.t2;
+    double v2 = (adcT / 131072.0 - c.t1 / 8192.0) * (adcT / 131072.0 - c.t1 / 8192.0) * c.t3;
+    const double tFine = v1 + v2;
+    CHECK(near(dev.celsius(), tFine / 5120.0, 0.02));
+    v1 = tFine / 2.0 - 64000.0;
+    v2 = v1 * v1 * c.p6 / 32768.0;
+    v2 = v2 + v1 * c.p5 * 2.0;
+    v2 = v2 / 4.0 + c.p4 * 65536.0;
+    v1 = (c.p3 * v1 * v1 / 524288.0 + c.p2 * v1) / 524288.0;
+    v1 = (1.0 + v1 / 32768.0) * c.p1;
+    double p = 1048576.0 - adcP;
+    p = (p - v2 / 4096.0) * 6250.0 / v1;
+    v1 = c.p9 * p * p / 2147483648.0;
+    v2 = p * c.p8 / 32768.0;
+    p = p + (v1 + v2 + c.p7) / 16.0;
+    if (p > 1000.0 && p < 200000.0) CHECK(near(dev.hpa(), p / 100.0, 0.03));
+    if (dev.hasHumidity()) {
+      const double adcH = (b[6] << 8) | b[7];
+      double h = tFine - 76800.0;
+      h = (adcH - (c.h4 * 64.0 + c.h5 / 16384.0 * h)) *
+          (c.h2 / 65536.0 * (1.0 + c.h6 / 67108864.0 * h * (1.0 + c.h3 / 67108864.0 * h)));
+      h = h * (1.0 - c.h1 * h / 524288.0);
+      h = h < 0 ? 0 : (h > 100 ? 100 : h);
+      CHECK(near(dev.humidity(), h, 0.2));
+    }
   }
 };
 
@@ -346,7 +470,7 @@ void run(Input& in, FuzzBus& bus, Case& c) {
       const uint32_t measureAt = bus.measureAt;
       bus.inaShuntRead = bus.inaBusRead = false;
       const bool fresh = c.dev.update(bus, bus.now);
-      CHECK(bus.transfers - before <= 4);
+      CHECK(bus.transfers - before <= Case::maxTransfers());
       if (fresh) {
         CHECK(c.dev.ok() && c.dev.consecutiveErrors() == 0);
         c.checkReading(bus);
@@ -363,7 +487,7 @@ void run(Input& in, FuzzBus& bus, Case& c) {
 
 extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
   Input in(data, size);
-  const Kind kind = static_cast<Kind>(in.u8() % 5);
+  const Kind kind = static_cast<Kind>(in.u8() % 6);
   const HumidityPrecision prec = static_cast<HumidityPrecision>(in.u8() % 3);
   const uint32_t period = 1u + in.u16();
   FuzzBus bus(in, kind);
@@ -386,6 +510,11 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
     }
     case Kind::Bh1750: {
       Bh1750Case c(prec, period);
+      run(in, bus, c);
+      break;
+    }
+    case Kind::Bme280: {
+      Bme280Case c(prec, period);
       run(in, bus, c);
       break;
     }

@@ -30,6 +30,7 @@
 //   I2C 传感器驱动（模板，传 Wire 或任何同样接口的对象；不阻塞、带校验、掉线自己恢复，可在电脑上测试）
 //     wyvern_i2c.h         读写寄存器、i2cScan 扫描地址、I2cSensor 驱动公共流程   → i2cRecoverBus 总线恢复
 //     wyvern_humidity.h    温湿度：Sht4x、Sht3x、Aht20（含 AHT21 / AHT25 / DHT20）
+//     wyvern_bme280.h      Bme280 温度、湿度、气压（也认 BMP280）
 //     wyvern_bh1750.h      Bh1750 环境光照度
 //     wyvern_ina219.h      Ina219 电流、电压、功率
 //   纯逻辑 + 硬件封装（逻辑部分可在电脑上测试，Arduino 下多出右边的类）
@@ -60,6 +61,7 @@
 #include "wyvern_analog.h"
 #include "wyvern_battery.h"
 #include "wyvern_bh1750.h"
+#include "wyvern_bme280.h"
 #include "wyvern_button.h"
 #include "wyvern_cli.h"
 #include "wyvern_config.h"

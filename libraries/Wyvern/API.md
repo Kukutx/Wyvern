@@ -34,6 +34,7 @@
 
 - [wyvern_i2c.h](#wyvern_i2ch)：读写寄存器、i2cScan 扫描地址、I2cSensor 驱动公共流程 → i2cRecoverBus 总线恢复
 - [wyvern_humidity.h](#wyvern_humidityh)：温湿度：Sht4x、Sht3x、Aht20（含 AHT21 / AHT25 / DHT20）
+- [wyvern_bme280.h](#wyvern_bme280h)：Bme280 温度、湿度、气压（也认 BMP280）
 - [wyvern_bh1750.h](#wyvern_bh1750h)：Bh1750 环境光照度
 - [wyvern_ina219.h](#wyvern_ina219h)：Ina219 电流、电压、功率
 
@@ -833,7 +834,7 @@ void setup() {
 - 卡死的原因：主控在一次读的中途复位（重新上电、看门狗、烧录），从机还在等时钟，一直把 SDA 拉低。这时 Wire 的所有操作都会失败或超时，从机本身不复位就不会好。
 - i2cRecoverBus() 按 I2C 规范的做法：在 SCL 上最多打 9 个时钟让从机把剩下的位送完，SDA 释放后再发一个 STOP。要在 Wire.begin() 之前调用（或先 Wire.end()），因为它直接操作这两个引脚。引脚按开漏方式驱动：拉低时输出低电平，释放时切回带上拉的输入，不会把总线推高。
 
-I2cSensor 是按周期测量的传感器驱动的公共流程：初始化 → 发测量命令 → 等转换 → 读结果，一步一步推进，不阻塞。wyvern_humidity.h、wyvern_bh1750.h、wyvern_ina219.h 里的驱动都继承它，用法都一样：
+I2cSensor 是按周期测量的传感器驱动的公共流程：初始化 → 发测量命令 → 等转换 → 读结果，一步一步推进，不阻塞。wyvern_humidity.h、wyvern_bme280.h、wyvern_bh1750.h、wyvern_ina219.h 里的驱动都继承它，用法都一样：
 
 ```cpp
 wyvern::Sht4x sht;
@@ -859,7 +860,9 @@ template <class W> SensorRead read(W& wire);                // 读结果、校�
 - `template <class TwoWireT> bool i2cProbe(TwoWireT& wire, uint8_t address)`：设备是否应答这个地址
 - `template <class TwoWireT> bool i2cWrite(TwoWireT& wire, uint8_t address, const uint8_t* data, uint8_t len)`：写 len 个字节（一次传输，结尾发 STOP）。地址和每个字节都应答才返回 true
 - `template <class TwoWireT> bool i2cRead(TwoWireT& wire, uint8_t address, uint8_t* buf, uint8_t len)`：读 len 个字节。设备给的字节数不对时返回 false，多出来的字节读掉丢弃
-- `template <class TwoWireT> bool i2cReadReg16(TwoWireT& wire, uint8_t address, uint8_t reg, uint16_t& value)`：16 位寄存器（高字节在前，INA219、INA226 等）：先写寄存器地址，再读两个字节
+- `template <class TwoWireT> bool i2cReadRegs(TwoWireT& wire, uint8_t address, uint8_t reg, uint8_t* buf, uint8_t len)`：从寄存器 reg 起连续读 len 个字节（先写寄存器地址，再读）。BME280 这类地址自动递增的芯片一次读完一组寄存器
+- `template <class TwoWireT> bool i2cWriteReg8(TwoWireT& wire, uint8_t address, uint8_t reg, uint8_t value)`
+- `template <class TwoWireT> bool i2cReadReg16(TwoWireT& wire, uint8_t address, uint8_t reg, uint16_t& value)`：16 位寄存器（高字节在前，INA219、INA226 等）
 - `template <class TwoWireT> bool i2cWriteReg16(TwoWireT& wire, uint8_t address, uint8_t reg, uint16_t value)`
 - `template <class TwoWireT> uint8_t i2cScan(TwoWireT& wire, uint8_t* found = nullptr, uint8_t capacity = 0)`：扫描 7 位地址 0x08~0x77（0x00~0x07、0x78~0x7F 是保留地址），应答的地址按从小到大写进 found，最多写 capacity 个；返回应答的设备总数（可能比 capacity 多）
 
@@ -943,6 +946,70 @@ void loop() {
 - `explicit Aht20(uint8_t address = 0x38, uint32_t periodMs = 1000)`
 - `float celsius() const`
 - `float humidity() const`
+
+## wyvern_bme280.h
+
+Bosch BME280（温度、湿度、气压）和 BMP280（温度、气压）。不阻塞，掉线或断电重启后自己恢复。
+
+```cpp
+wyvern::Bme280 env;                     // 默认地址 0x76，每秒测一次
+void setup() { Wire.begin(); env.begin(Wire, millis()); }
+void loop() {
+  if (env.update(Wire, millis())) {
+    Serial.print(env.celsius(), 2);
+    Serial.print(" °C  ");
+    Serial.print(env.humidity(), 1);    // BMP280 没有湿度，是 NaN
+    Serial.print(" %  ");
+    Serial.print(env.hpa(), 2);
+    Serial.println(" hPa");
+  }
+}
+```
+
+- 地址：SDO 脚接地 0x76（多数模块的默认），接高电平 0x77。开机读芯片 ID 自动区分 BME280 和 BMP280。
+- 用强制模式：每个周期发一次测量命令，测完芯片自己回到睡眠，自热最小。这是 Bosch 数据手册给气象监测推荐的用法（过采样 ×1、不开滤波），过采样可在构造时调高，噪声更小、测量更久（×16 时约 113 ms）。
+- 补偿按数据手册的整数算法（气压用 64 位），和 Bosch 官方驱动对照过：温度最多差 0.02 °C、气压 0.1 Pa 以内（官方驱动把移位改成了除法，负数时舍入方向不同）。另外做了范围检查：读数是“跳过测量”的标记（传感器断电重启后配置丢了），或算出的温度超出 ±200 °C（数据坏了），都按读失败处理，连续 3 次后重新初始化、重写配置。
+- 初始化要读 33 字节校准数据，那一步约 4 ms（100 kHz 总线），之后每步都在 1 ms 以内。
+- 流程、失败重试、ok() / errors() 见 wyvern_i2c.h 的 I2cSensor；海拔、海平面气压换算见 wyvern_weather.h。
+
+### `struct Bme280Calibration`
+
+出厂校准参数（每颗芯片不同，开机从芯片里读）
+
+- `uint16_t t1`
+- `int16_t t2, t3`
+- `uint16_t p1`
+- `int16_t p2, p3, p4, p5, p6, p7, p8, p9`
+- `uint8_t h1`
+- `int16_t h2`
+- `uint8_t h3`
+- `int16_t h4, h5`
+- `int8_t h6`
+- `void parseTempPressure(const uint8_t* b)`：寄存器 0x88 起的 26 字节：温度、气压的参数和 h1
+- `void parseHumidity(const uint8_t* b)`：寄存器 0xE1 起的 7 字节：湿度参数（只有 BME280 有）。h4、h5 是 12 位有符号数，共用中间那个字节
+
+- `inline bool bme280Temperature(const Bme280Calibration& c, int32_t adcT, int32_t& centiCelsius, int32_t& tFine)`：温度补偿：centiCelsius 是 0.01 °C，tFine 供气压、湿度补偿用。温度超出 ±200 °C（数据坏了）返回 false
+- `inline bool bme280Pressure(const Bme280Calibration& c, int32_t adcP, int32_t tFine, uint32_t& pascalQ8)`：气压补偿：pascalQ8 是 Pa × 256。中间值超出真实芯片可能的范围（校准数据坏了）返回 false
+- `inline uint32_t bme280Humidity(const Bme280Calibration& c, int32_t adcH, int32_t tFine)`：湿度补偿：返回 %RH × 1024（0～100 %）
+
+### `class Bme280 : public I2cSensor<Bme280>`
+
+- `explicit Bme280(uint8_t address = 0x76, uint32_t periodMs = 1000, Oversampling oversampling = Oversampling::X1)`
+- `float celsius() const`：最近一次读数；还没读到、或 BMP280 的湿度是 NaN
+- `float humidity() const`
+- `float hpa() const`
+- `bool hasHumidity() const`：芯片是 BME280（有湿度）；初始化之前和 BMP280 都是 false
+- `const Bme280Calibration& calibration() const`
+
+#### `enum class Oversampling : uint8_t`
+
+过采样倍数（温度、气压、湿度用同一档）
+
+- `X1`
+- `X2`
+- `X4`
+- `X8`
+- `X16`
 
 ## wyvern_bh1750.h
 
