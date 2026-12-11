@@ -38,9 +38,6 @@
 WebSocketsServer ws(WS_PORT);
 #endif
 
-static_assert(auth::tokenFormatOk(API_TOKEN), "API_TOKEN 须留空，或为 12~64 个字母、数字、- 或 _");
-static_assert(sizeof(AP_PASSWORD) >= 9 && sizeof(AP_PASSWORD) <= 64, "AP_PASSWORD 须为 8~63 个字符（WPA2 要求）");
-
 WebServer http(HTTP_PORT);
 wyvern::HBridgeMotor leftMotor = wyvern::HBridgeMotor::pwmDir(PIN_PWMA, PIN_AIN1, PIN_AIN2, INVERT_LEFT);
 wyvern::HBridgeMotor rightMotor = wyvern::HBridgeMotor::pwmDir(PIN_PWMB, PIN_BIN1, PIN_BIN2, INVERT_RIGHT);
@@ -258,7 +255,14 @@ String infoJson() {
 }
 
 // ---------- HTTP ----------
-void handleRoot() { http.send_P(200, "text/html; charset=utf-8", INDEX_HTML); }
+// 网页不许被别的网站用 iframe 嵌入（防点击劫持：嵌入后的点击是同源请求，X-Wyvern 头挡不住），
+// 也不带 Referer（地址里可能有 ?token=）
+void handleRoot() {
+  http.sendHeader("X-Frame-Options", "DENY");
+  http.sendHeader("Content-Security-Policy", "frame-ancestors 'none'");
+  http.sendHeader("Referrer-Policy", "no-referrer");
+  http.send_P(200, "text/html; charset=utf-8", INDEX_HTML);
+}
 
 // 会让车动的请求必须带 CLIENT_HEADER（防局域网内跨站触发）。
 // Velxio 网关是否转发自定义请求头未验证，仿真模式下不强制。

@@ -116,12 +116,28 @@ PAGE = r"""<!DOCTYPE html>
 """  # noqa: E501 内嵌网页，长行是 CSS/HTML
 
 
+# 每个响应都带上：不许被别的网站用 iframe 嵌入（防点击劫持：嵌入后点按钮发出的请求是同源的，
+# Origin 校验挡不住）、不猜内容类型、不带 Referer、不缓存状态和对话
+SECURITY_HEADERS = (
+    ("X-Frame-Options", "DENY"),
+    ("Content-Security-Policy", "frame-ancestors 'none'"),
+    ("X-Content-Type-Options", "nosniff"),
+    ("Referrer-Policy", "no-referrer"),
+    ("Cache-Control", "no-store"),
+)
+
+
 def make_handler(rt: Runtime):
     chat_lock = threading.Lock()
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, fmt, *args):  # 安静一点，只在出错时打印
             pass
+
+        def end_headers(self) -> None:
+            for name, value in SECURITY_HEADERS:
+                self.send_header(name, value)
+            super().end_headers()
 
         def _json(self, code: int, data: dict) -> None:
             body = json.dumps(data, ensure_ascii=False).encode("utf-8")

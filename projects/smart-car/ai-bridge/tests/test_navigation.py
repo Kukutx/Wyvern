@@ -22,7 +22,7 @@ def make(clock, name="living-room", features=None, path=None):
 def test_look_around_with_servo(clock):
     car, _m, nav = make(clock)
     r = nav.look_around()
-    assert r.ok and r.extra["readings"] == 51
+    assert r.ok and r.extra["readings"] == 68          # 4 次扫描 × 17 个点：最后转回原朝向再扫一次用来校正
     assert nav.grid.stats()["free_m2"] > 3
     # 正前方 300cm 是北墙，超出建图距离：只记空地；正左方的西墙（200cm）记成障碍
     assert nav.grid.is_free(*nav.grid.cell(0, 150))

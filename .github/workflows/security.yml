@@ -1,6 +1,6 @@
 name: security
 
-# 仓库级安全检查：代码扫描（CodeQL）、密钥泄露（gitleaks）、依赖漏洞（依赖审查 + pip-audit）、
+# 仓库级安全检查：代码扫描（CodeQL：Python、C/C++、工作流）、密钥泄露（gitleaks）、依赖漏洞（依赖审查 + pip-audit）、
 # 工作流自身的安全问题（zizmor）。每周一再跑一次，捕捉新公开的漏洞。
 on:
   push:
@@ -28,7 +28,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        language: [python, actions]
+        # c-cpp 用免构建模式（2025-10 起正式可用）：.ino 不在识别范围，固件的纯逻辑头文件经由
+        # fuzz/ 和 test/ 里的 .cpp 被分析；摄像头和语音遥控器的 C/C++ 源码直接分析
+        language: [python, actions, c-cpp]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
