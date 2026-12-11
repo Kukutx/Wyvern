@@ -249,10 +249,11 @@ class JsonWriter {
     return afterValue();
   }
 
-  // key(k).value(v) 的简写。都返回 *this（不写成 return key(k).value(v)：cppcheck 推不出模板重载的
-  // 返回类型，会误报“返回临时对象的引用”）
+  // key(k).value(v) 的简写
   template <typename T>
   JsonWriter& field(const char* k, T v) {
+    // 这几个函数都分两步写、单独 return *this：写成 return key(k).value(v) 时，cppcheck 推不出
+    // 模板重载的返回类型，会误报“返回临时对象的引用”
     key(k).value(v);
     return *this;
   }
