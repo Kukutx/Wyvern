@@ -12,7 +12,7 @@
   "linkConnecting": {
     "zh": "连接中…",
     "en": "Connecting…",
-    "it": "Connessione…"
+    "it": "Connessione in corso…"
   },
   "linkWs": {
     "zh": "实时连接",
@@ -37,7 +37,7 @@
   "bannerDown": {
     "zh": "连不上小车。确认手机连着小车的 WiFi 热点（默认 Wyvern-Car），并关闭移动数据。",
     "en": "Can't reach the car. Check that your phone is on the car's Wi-Fi (Wyvern-Car by default) and that mobile data is off.",
-    "it": "Impossibile raggiungere l'auto. Controlla che il telefono sia sul Wi-Fi dell'auto (Wyvern-Car di default) e che i dati mobili siano disattivati."
+    "it": "Impossibile raggiungere l'auto. Controlla che il telefono sia connesso al Wi-Fi dell'auto (predefinito: Wyvern-Car) e che i dati mobili siano disattivati."
   },
   "retry": {
     "zh": "重试",
@@ -62,12 +62,12 @@
   "distance": {
     "zh": "前方距离",
     "en": "Distance ahead",
-    "it": "Distanza frontale"
+    "it": "Distanza"
   },
   "wheels": {
     "zh": "左轮 / 右轮",
-    "en": "Left / right wheel",
-    "it": "Ruota sx / dx"
+    "en": "Wheels L / R",
+    "it": "Ruote sx / dx"
   },
   "wheelsSr": {
     "zh": "左轮 {l}%，右轮 {r}%",
@@ -171,7 +171,7 @@
   },
   "avoidOn": {
     "zh": "前方过近时禁止前进",
-    "en": "Blocks forward when too close",
+    "en": "Blocks forward driving near obstacles",
     "it": "Blocca l'avanzamento se troppo vicino"
   },
   "avoidOff": {
@@ -192,7 +192,7 @@
   "kbdHint": {
     "zh": "方向键 / WASD 行驶 · 空格停车 · + − 调速",
     "en": "Arrows / WASD to drive · Space to stop · + − speed",
-    "it": "Frecce / WASD per guidare · Spazio per fermarsi · + − velocità"
+    "it": "Frecce / WASD per guidare · Spazio per fermare · + − velocità"
   },
   "secControl": {
     "zh": "操控",
@@ -202,7 +202,7 @@
   "layout": {
     "zh": "操控方式",
     "en": "Control layout",
-    "it": "Tipo di comando"
+    "it": "Tipo di comandi"
   },
   "layoutJoystick": {
     "zh": "摇杆",
@@ -210,9 +210,9 @@
     "it": "Joystick"
   },
   "layoutSplit": {
-    "zh": "双手",
-    "en": "Dual",
-    "it": "Doppio"
+    "zh": "双摇杆",
+    "en": "Dual stick",
+    "it": "Doppio stick"
   },
   "layoutTank": {
     "zh": "坦克",
@@ -272,7 +272,7 @@
   "expo": {
     "zh": "精细控制",
     "en": "Fine control",
-    "it": "Controllo fine"
+    "it": "Controllo di precisione"
   },
   "expoHint": {
     "zh": "数值越大，小幅推动时越细腻；推到底仍是全速。",
@@ -282,12 +282,12 @@
   "haptics": {
     "zh": "触感反馈",
     "en": "Haptic feedback",
-    "it": "Feedback aptico"
+    "it": "Vibrazione"
   },
   "hapticsHint": {
     "zh": "按下和遇到障碍时振动",
     "en": "Vibrate on touch and on obstacles",
-    "it": "Vibra al tocco e in caso di ostacoli"
+    "it": "Vibra al tocco e quando c'è un ostacolo"
   },
   "secLink": {
     "zh": "连接",
@@ -317,7 +317,7 @@
   "keyStop": {
     "zh": "停车（Esc 也可以）",
     "en": "Stop (Esc works too)",
-    "it": "Stop (anche Esc)"
+    "it": "Stop (anche con Esc)"
   },
   "keySpeed": {
     "zh": "速度 ±10%",
@@ -332,7 +332,7 @@
   "keyPad": {
     "zh": "手柄：左摇杆或十字键行驶，B 停车，LB / RB 调速",
     "en": "Gamepad: left stick or D-pad to drive, B to stop, LB / RB to change speed",
-    "it": "Gamepad: stick sinistro o croce direzionale per guidare, B per fermarsi, LB / RB per la velocità"
+    "it": "Gamepad: stick sinistro o croce direzionale per guidare, B per fermarsi, LB / RB per cambiare velocità"
   },
   "padConnected": {
     "zh": "手柄已连接",
@@ -362,7 +362,7 @@
   "linkForbidden": {
     "zh": "只能查看",
     "en": "View only",
-    "it": "Solo lettura"
+    "it": "Sola lettura"
   },
   "bannerForbidden": {
     "zh": "小车没有设置口令，通过家庭网络只能查看、不能遥控。请直连小车热点，或在 secrets.h 里设置 API_TOKEN。",

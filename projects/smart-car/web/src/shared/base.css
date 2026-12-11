@@ -119,8 +119,8 @@ svg.i { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor;
 /* 分段选择：<div class="seg" role="radiogroup"><button role="radio" aria-checked> */
 .seg { display: flex; padding: 3px; gap: 3px; border-radius: 12px; background: var(--surface-2); }
 .seg button {
-  flex: 1; min-height: 38px; padding: 0 10px; border: 0; border-radius: 9px;
-  background: transparent; color: var(--dim); font-size: 14px; font-weight: 600; white-space: nowrap;
+  flex: 1 1 0; min-width: 0; min-height: 38px; padding: 4px 6px; border: 0; border-radius: 9px;
+  background: transparent; color: var(--dim); font-size: 14px; font-weight: 600; line-height: 1.15;
 }
 .seg button[aria-checked=true] { background: var(--surface); color: var(--fg); box-shadow: 0 1px 3px rgba(0, 0, 0, .25); }
 
@@ -175,6 +175,7 @@ dialog.sheet::backdrop { background: rgba(0, 0, 0, .5); backdrop-filter: blur(2p
   min-height: 40px; padding: 0 10px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface-2);
   font-size: 16px; /* 小于 16px 时 iOS 聚焦会自动放大页面 */
 }
+.field select { min-width: 0; max-width: 60%; text-overflow: ellipsis; }
 .swatches { display: flex; gap: 10px; }
 .swatches button { width: 30px; height: 30px; border-radius: 50%; border: 2px solid transparent; background: var(--c); }
 .swatches [data-v=teal] { --c: var(--c-teal); }

@@ -487,7 +487,10 @@ $('#camBtn').addEventListener('click', refreshCam);
 function loadInfo() {
   api('api/info', undefined, 4000).then(i => {
     info = i || {};
-    $('#model').textContent = [info.provider, info.model, info.car].filter(Boolean).join(' · ');
+    // 窄屏只放得下模型名，完整信息放在提示和“关于”里
+    const full = [info.provider, info.model, info.car].filter(Boolean).join(' · ');
+    $('#model').textContent = info.model || full;
+    $('#model').title = full;
     $('#camCard').hidden = !info.camera;
     if (info.camera && !camUrl) refreshCam();
     drawMap();

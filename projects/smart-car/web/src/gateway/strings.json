@@ -4,10 +4,15 @@
     "en": "Wyvern AI Gateway",
     "it": "Gateway AI Wyvern"
   },
+  "brand": {
+    "zh": "Wyvern AI",
+    "en": "Wyvern AI",
+    "it": "Wyvern AI"
+  },
   "linkConnecting": {
     "zh": "连接中…",
     "en": "Connecting…",
-    "it": "Connessione…"
+    "it": "Connessione in corso…"
   },
   "linkOk": {
     "zh": "小车在线",
@@ -105,14 +110,14 @@
     "it": "Comando per l'auto"
   },
   "placeholder": {
-    "zh": "例如：前进 50 厘米然后右转 90 度",
-    "en": "e.g. go forward 50 cm, then turn right 90°",
-    "it": "es. vai avanti di 50 cm e poi gira a destra di 90°"
+    "zh": "输入给小车的指令…",
+    "en": "Type a command for the car…",
+    "it": "Scrivi un comando per l'auto…"
   },
   "mic": {
     "zh": "语音输入",
     "en": "Voice input",
-    "it": "Input vocale"
+    "it": "Inserimento vocale"
   },
   "send": {
     "zh": "发送",
@@ -182,7 +187,7 @@
   "stopped": {
     "zh": "已急停",
     "en": "Stopped",
-    "it": "Fermata"
+    "it": "Auto fermata"
   },
   "stopFailed": {
     "zh": "急停请求失败，请直接关掉小车电源",
@@ -196,7 +201,7 @@
   },
   "stepBack": {
     "zh": "后退 {cm} cm",
-    "en": "Back {cm} cm",
+    "en": "Reverse {cm} cm",
     "it": "Indietro di {cm} cm"
   },
   "stepLeft": {
@@ -232,12 +237,12 @@
   "stepBlocked": {
     "zh": "（前方有障碍，已停）",
     "en": " (obstacle ahead, stopped)",
-    "it": " (ostacolo davanti, fermata)"
+    "it": " (ostacolo davanti, auto fermata)"
   },
   "stepAborted": {
     "zh": "（已手动停车）",
     "en": " (stopped manually)",
-    "it": " (fermata manualmente)"
+    "it": " (stop manuale)"
   },
   "stepFailed": {
     "zh": "（失败：{e}）",
@@ -257,7 +262,7 @@
   "err_too_long": {
     "zh": "指令太长了，请控制在 500 字以内。",
     "en": "The command is too long. Keep it under 500 characters.",
-    "it": "Il comando è troppo lungo. Resta sotto i 500 caratteri."
+    "it": "Il comando è troppo lungo. Usa al massimo 500 caratteri."
   },
   "err_unauthorized": {
     "zh": "口令不对或缺失。",
@@ -312,7 +317,7 @@
   "micInsecure": {
     "zh": "语音输入只能在 localhost 或 https 地址上使用；手机通过局域网 IP 访问时只能打字。",
     "en": "Voice input only works on localhost or https. Over a LAN IP, as on a phone, you can only type.",
-    "it": "L'input vocale funziona solo su localhost o https. Da un IP di rete locale, come dal telefono, puoi solo scrivere."
+    "it": "L'inserimento vocale funziona solo su localhost o https. Da un IP di rete locale, come dal telefono, puoi solo scrivere."
   },
   "micDenied": {
     "zh": "麦克风权限被拒绝",
@@ -432,7 +437,7 @@
   "stepLost": {
     "zh": "（丢线，已停）",
     "en": " (line lost, stopped)",
-    "it": " (linea persa, fermata)"
+    "it": " (linea persa, auto fermata)"
   },
   "camera": {
     "zh": "摄像头",

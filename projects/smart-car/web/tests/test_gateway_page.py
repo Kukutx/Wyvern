@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import threading
 
+import pytest
+
 FAKE_TOKEN = "tok-123456789"  # noqa: S105  gitleaks:allow 测试用假口令
 
 
@@ -107,7 +109,7 @@ def test_italian_interface(gateway, probe):
     _, url = gateway(SlowProvider)
     p = probe(locale="it-IT", viewport={"width": 390, "height": 844})
     p.page.goto(url)
-    assert p.page.get_attribute("#text", "placeholder").startswith("es. vai avanti")
+    assert p.page.get_attribute("#text", "placeholder") == "Scrivi un comando per l'auto…"
     assert p.page.text_content("#stop span") == "Stop"
     assert p.page.get_attribute("html", "lang") == "it-IT"
 
@@ -122,3 +124,19 @@ def test_settings_switches_keep_their_width(gateway, probe):
         ".filter(e => e.offsetParent).map(e => e.getBoundingClientRect().width)"
     )
     assert widths and all(w == 46 for w in widths), widths
+
+
+@pytest.mark.parametrize("locale", ["zh-CN", "en-US", "it-IT"])
+def test_no_clipped_text_on_small_phone(gateway, probe, locale):
+    _, url = gateway(SlowProvider)
+    p = probe(viewport={"width": 360, "height": 740}, locale=locale)
+    p.page.goto(url)
+    p.page.wait_for_selector("#link[data-state=ok]")
+    js = """() => [...document.querySelectorAll(
+        '.seg button, .field, .pill, h1, .btn, .badge, .label, #model, .link-btn')]
+      .filter(e => e.offsetParent && e.scrollWidth > e.clientWidth + 1)
+      .map(e => e.textContent.trim().slice(0, 30))"""
+    assert p.page.evaluate(js) == []
+    p.page.click("#setBtn")
+    p.page.wait_for_timeout(400)
+    assert p.page.evaluate(js) == []

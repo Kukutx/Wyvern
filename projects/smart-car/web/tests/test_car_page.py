@@ -158,7 +158,7 @@ def test_settings_persist_language_theme(fake_car, probe):
     assert root.get_attribute("lang") == "it-IT"
     assert root.get_attribute("data-theme") == "light"
     assert root.get_attribute("data-accent") == "violet"
-    assert p.page.text_content(".label[data-t=distance]") == "Distanza frontale"
+    assert p.page.text_content(".label[data-t=distance]") == "Distanza"
 
 
 def test_every_language_fills_every_label(fake_car, probe):
@@ -254,3 +254,18 @@ def test_settings_controls_keep_their_shape(fake_car, probe):
     p.page.keyboard.press("End")
     ratio = steer_fill(p.page)
     assert ratio == 1
+
+
+@pytest.mark.parametrize("locale", ["zh-CN", "en-US", "it-IT"])
+def test_no_clipped_text_on_small_phone(fake_car, probe, locale):
+    """360px 宽的小屏上，三种语言的按钮、标签都不被截断。"""
+    _, url = fake_car()
+    p = probe(viewport={"width": 360, "height": 740}, locale=locale)
+    p.page.goto(url)
+    p.page.wait_for_selector("#link[data-state=ok]")
+    open_settings(p.page)
+    clipped = p.page.evaluate("""() => [...document.querySelectorAll(
+        '.seg button, .field, .pill, h1, .tile .label, .avoid small, .stop, .btn')]
+      .filter(e => e.offsetParent && e.scrollWidth > e.clientWidth + 1)
+      .map(e => e.textContent.trim().slice(0, 30))""")
+    assert clipped == []
