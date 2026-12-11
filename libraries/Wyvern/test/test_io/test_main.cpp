@@ -1,0 +1,371 @@
+// 纯逻辑：按键、正交解码、步进规划、热敏电阻、日志、命令行、定时任务
+#include <math.h>
+#include <string.h>
+#include <unity.h>
+
+#include <string>
+#include <wyvern_button.h>
+#include <wyvern_cli.h>
+#include <wyvern_log.h>
+#include <wyvern_quadrature.h>
+#include <wyvern_scheduler.h>
+#include <wyvern_stepper.h>
+#include <wyvern_thermistor.h>
+
+using namespace wyvern;
+
+void setUp() {}
+void tearDown() {}
+
+// ---------- 按键 ----------
+// 从 t 开始保持 down 共 ms 毫秒，每 1ms 调一次 update，收集出现过的事件
+struct Recorder {
+  ButtonLogic& b;
+  uint32_t t;
+  int counts[7];
+  explicit Recorder(ButtonLogic& btn) : b(btn), t(1000), counts() {}
+  void hold(bool down, uint32_t ms) {
+    for (uint32_t i = 0; i < ms; i++, t++) counts[b.update(down, t)]++;
+  }
+  int n(ButtonLogic::Event e) const { return counts[e]; }
+};
+
+void test_button_click_without_double_click() {
+  ButtonLogic b(20, 0, 800);
+  Recorder r(b);
+  r.hold(false, 50);
+  r.hold(true, 100);
+  r.hold(false, 100);
+  TEST_ASSERT_EQUAL(1, r.n(ButtonLogic::Pressed));
+  TEST_ASSERT_EQUAL(1, r.n(ButtonLogic::Click));
+  TEST_ASSERT_EQUAL(0, r.n(ButtonLogic::Released));  // 不识别双击时，Click 代替 Released
+  TEST_ASSERT_EQUAL(0, r.n(ButtonLogic::LongPress));
+}
+
+void test_button_bounce_is_filtered() {
+  ButtonLogic b(20, 0, 800);
+  Recorder r(b);
+  for (int i = 0; i < 5; i++) {  // 5ms 一跳的抖动，达不到 20ms 稳定
+    r.hold(true, 5);
+    r.hold(false, 5);
+  }
+  TEST_ASSERT_EQUAL(0, r.n(ButtonLogic::Pressed));
+  TEST_ASSERT_EQUAL(0, r.n(ButtonLogic::Click));
+}
+
+void test_button_double_click_and_delayed_single() {
+  ButtonLogic b(10, 300, 800);
+  Recorder r(b);
+  r.hold(true, 60);
+  r.hold(false, 100);
+  r.hold(true, 60);
+  r.hold(false, 400);
+  TEST_ASSERT_EQUAL(1, r.n(ButtonLogic::DoubleClick));
+  TEST_ASSERT_EQUAL(0, r.n(ButtonLogic::Click));
+
+  ButtonLogic b2(10, 300, 800);
+  Recorder r2(b2);
+  r2.hold(true, 60);
+  r2.hold(false, 250);
+  TEST_ASSERT_EQUAL(0, r2.n(ButtonLogic::Click));  // 还在双击窗口里
+  r2.hold(false, 100);
+  TEST_ASSERT_EQUAL(1, r2.n(ButtonLogic::Click));
+  TEST_ASSERT_EQUAL(1, r2.n(ButtonLogic::Released));
+}
+
+void test_button_long_press_and_repeat() {
+  ButtonLogic b(10, 300, 500, 100);
+  Recorder r(b);
+  r.hold(true, 1000);  // 10ms 消抖 + 500ms 长按，之后每 100ms 连发
+  TEST_ASSERT_EQUAL(1, r.n(ButtonLogic::LongPress));
+  TEST_ASSERT_EQUAL(4, r.n(ButtonLogic::Repeat));
+  TEST_ASSERT_TRUE(b.pressed());
+  TEST_ASSERT_TRUE(b.heldMs(r.t) >= 980);
+  r.hold(false, 500);
+  TEST_ASSERT_EQUAL(1, r.n(ButtonLogic::Released));
+  TEST_ASSERT_EQUAL(0, r.n(ButtonLogic::Click));  // 长按松开不算单击
+  TEST_ASSERT_EQUAL(0u, b.heldMs(r.t));
+}
+
+// ---------- 正交解码 ----------
+void test_quadrature_directions_and_errors() {
+  QuadratureDecoder d;
+  d.reset(false, false);
+  // 顺时针（A 超前）：00 → 10 → 11 → 01 → 00
+  const bool cw[4][2] = {{true, false}, {true, true}, {false, true}, {false, false}};
+  int sum = 0;
+  for (int turn = 0; turn < 3; turn++)
+    for (int i = 0; i < 4; i++) sum += d.update(cw[i][0], cw[i][1]);
+  TEST_ASSERT_EQUAL(12, sum);
+  // 逆时针：从 00 出发按 01 → 11 → 10 → 00
+  d.reset(false, false);
+  int back = 0;
+  const bool ccw[4][2] = {{false, true}, {true, true}, {true, false}, {false, false}};
+  for (int i = 0; i < 4; i++) back += d.update(ccw[i][0], ccw[i][1]);
+  TEST_ASSERT_EQUAL(-4, back);
+  TEST_ASSERT_EQUAL(0, d.update(false, false));  // 没变化
+  TEST_ASSERT_EQUAL(0, d.update(true, true));    // 两相同时跳：非法，不计数
+  TEST_ASSERT_TRUE(d.errors() >= 1);
+  TEST_ASSERT_EQUAL(2, countToDetents(9, 4));
+  TEST_ASSERT_EQUAL(-2, countToDetents(-9, 4));
+  TEST_ASSERT_EQUAL(-9, countToDetents(-9, 1));
+}
+
+// ---------- 步进规划 ----------
+// 模拟 loop()：每 50µs 调一次 poll，直到停下或超时；记录最高速度和最后一步的速度
+struct Run {
+  long steps = 0;
+  float peak = 0;
+  uint32_t t = 0;
+  bool overshoot = false;
+};
+
+Run runPlanner(StepPlanner& p, uint32_t& t, uint32_t limitUs) {
+  Run r;
+  long target = p.target();
+  int8_t firstDir = 0;
+  for (uint32_t end = t + limitUs; t != end && p.running(); t += 50) {
+    int8_t d = p.poll(t);
+    if (d == 0) continue;
+    if (firstDir == 0) firstDir = d;
+    r.steps++;
+    float v = fabsf(p.speed());
+    if (v > r.peak) r.peak = v;
+    if ((target - p.position()) * firstDir < 0) r.overshoot = true;
+  }
+  r.t = t;
+  return r;
+}
+
+void test_stepper_trapezoid_reaches_target() {
+  StepPlanner p;
+  p.setMaxSpeed(1000);
+  p.setAcceleration(2000);
+  p.moveTo(2000);
+  uint32_t t = 0;
+  Run r = runPlanner(p, t, 10000000);
+  TEST_ASSERT_FALSE(p.running());
+  TEST_ASSERT_EQUAL(2000, p.position());
+  TEST_ASSERT_EQUAL(2000, r.steps);
+  TEST_ASSERT_FALSE(r.overshoot);
+  TEST_ASSERT_TRUE(r.peak <= 1000.0f);
+  TEST_ASSERT_TRUE(r.peak > 990.0f);  // 距离够长，能加到最高速度
+  // 理论用时：加速 0.5s + 匀速 1.5s + 减速 0.5s = 2.5s，离散化后允许 5% 误差
+  TEST_ASSERT_UINT32_WITHIN(125000, 2500000, t);
+}
+
+void test_stepper_short_move_is_triangle_and_symmetric() {
+  StepPlanner p;
+  p.setMaxSpeed(5000);
+  p.setAcceleration(1000);
+  p.moveTo(-10);
+  uint32_t t = 0;
+  Run r = runPlanner(p, t, 10000000);
+  TEST_ASSERT_EQUAL(-10, p.position());
+  TEST_ASSERT_FALSE(r.overshoot);
+  TEST_ASSERT_TRUE(r.peak < 5000.0f);  // 太短，加不到最高速度
+  TEST_ASSERT_EQUAL_FLOAT(0.0f, p.speed());
+}
+
+void test_stepper_constant_speed_and_stop() {
+  StepPlanner p;
+  p.setMaxSpeed(500);
+  p.setAcceleration(0);
+  p.moveTo(100);
+  uint32_t t = 0;
+  TEST_ASSERT_EQUAL(1, p.poll(t));
+  TEST_ASSERT_EQUAL_FLOAT(500.0f, p.speed());
+  Run r = runPlanner(p, t, 10000000);
+  TEST_ASSERT_EQUAL(100, p.position());
+  TEST_ASSERT_UINT32_WITHIN(5000, 198000, r.t);  // 99 个间隔 × 2ms
+
+  StepPlanner q;
+  q.setMaxSpeed(1000);
+  q.setAcceleration(1000);
+  q.moveTo(100000);
+  uint32_t t2 = 0;
+  for (; t2 < 1000000; t2 += 50) q.poll(t2);  // 加速 1 秒，已到最高速度
+  long at = q.position();
+  q.stop();
+  long expected = at + 500;  // 刹车距离 v²/2a = 1000²/2000
+  TEST_ASSERT_EQUAL(expected, q.target());
+  runPlanner(q, t2, 10000000);
+  TEST_ASSERT_EQUAL(expected, q.position());
+}
+
+void test_stepper_reverses_after_stopping() {
+  StepPlanner p;
+  p.setMaxSpeed(1000);
+  p.setAcceleration(4000);
+  p.moveTo(1000);
+  uint32_t t = 0;
+  for (; t < 300000; t += 50) p.poll(t);  // 往正方向跑了一段
+  TEST_ASSERT_TRUE(p.speed() > 0.0f);
+  p.moveTo(0);  // 目标改到身后：先减速停下，再反向
+  long peak = p.position();
+  for (uint32_t end = t + 10000000; t != end && p.running(); t += 50) {
+    p.poll(t);
+    if (p.position() > peak) peak = p.position();
+  }
+  TEST_ASSERT_EQUAL(0, p.position());
+  TEST_ASSERT_TRUE(peak > 0);
+  p.setPosition(42);
+  TEST_ASSERT_EQUAL(42, p.position());
+  TEST_ASSERT_FALSE(p.running());
+}
+
+// ---------- 热敏电阻 ----------
+void test_thermistor() {
+  TEST_ASSERT_FLOAT_WITHIN(0.01f, 10000.0f, ntcResistance(2000, 4000, 10000.0f));
+  TEST_ASSERT_FLOAT_WITHIN(1.0f, 30000.0f, ntcResistance(3000, 4000, 10000.0f));
+  TEST_ASSERT_FLOAT_WITHIN(1.0f, 3333.3f, ntcResistance(3000, 4000, 10000.0f, false));
+  TEST_ASSERT_TRUE(isnan(ntcResistance(0, 4095, 10000.0f)));
+  TEST_ASSERT_TRUE(isnan(ntcResistance(4095, 4095, 10000.0f)));
+  TEST_ASSERT_FLOAT_WITHIN(0.01f, 25.0f, ntcCelsiusBeta(10000.0f, 10000.0f, 3950.0f));
+  // 按 B 值公式，10k B3950 在 0°C 为 33621Ω、100°C 为 698Ω（与规格书分度表相差 1°C 以内）
+  TEST_ASSERT_FLOAT_WITHIN(0.05f, 0.0f, ntcCelsiusBeta(33620.6f, 10000.0f, 3950.0f));
+  TEST_ASSERT_FLOAT_WITHIN(0.05f, 100.0f, ntcCelsiusBeta(697.5f, 10000.0f, 3950.0f));
+  TEST_ASSERT_TRUE(isnan(ntcCelsiusBeta(NAN, 10000.0f, 3950.0f)));
+  // 常见 10k NTC 的 Steinhart–Hart 系数
+  TEST_ASSERT_FLOAT_WITHIN(0.5f, 25.0f, ntcCelsiusSteinhart(10000.0f, 1.009249522e-3f, 2.378405444e-4f, 2.019202697e-7f));
+}
+
+// ---------- 日志 ----------
+struct Capture {
+  std::string text;
+  void print(const char* s) { text += s; }
+};
+
+uint32_t fakeClock() { return 12345; }
+
+void test_logger_levels_and_format() {
+  Capture out;
+  Logger<Capture> log(out, LogLevel::Info, fakeClock);
+  log.info("wifi", "ip %d.%d", 192, 168);
+  log.debug("pid", "hidden %d", 1);
+  TEST_ASSERT_EQUAL_STRING("[   12.345] I wifi: ip 192.168\r\n", out.text.c_str());
+  log.setLevel(LogLevel::Debug);
+  out.text.clear();
+  log.debug("pid", "x");
+  TEST_ASSERT_EQUAL_STRING("[   12.345] D pid: x\r\n", out.text.c_str());
+  log.setLevel(LogLevel::Off);
+  out.text.clear();
+  log.error("e", "nothing");
+  TEST_ASSERT_EQUAL_STRING("", out.text.c_str());
+}
+
+void test_logger_truncates_long_lines() {
+  Capture out;
+  Logger<Capture, 32> log(out);
+  log.warn("t", "%s", "0123456789012345678901234567890123456789");
+  TEST_ASSERT_EQUAL(31u + 2u, out.text.size());  // 31 个字符 + "\r\n"
+  TEST_ASSERT_EQUAL(0, out.text.compare(0, 6, "W t: 0"));
+}
+
+void test_rate_limiter() {
+  RateLimiter rl(1000);
+  TEST_ASSERT_TRUE(rl.allow(5000));
+  TEST_ASSERT_FALSE(rl.allow(5100));
+  TEST_ASSERT_FALSE(rl.allow(5900));
+  TEST_ASSERT_TRUE(rl.allow(6000));
+  TEST_ASSERT_EQUAL(2, rl.suppressed());
+  TEST_ASSERT_TRUE(rl.allow(7000));
+  TEST_ASSERT_EQUAL(0, rl.suppressed());
+}
+
+// ---------- 命令行 ----------
+int gArgc = 0;
+char gArgs[3][16];
+void cmdSet(int argc, char** argv) {
+  gArgc = argc;
+  for (int i = 0; i < argc && i < 3; i++) {
+    strncpy(gArgs[i], argv[i], sizeof(gArgs[i]) - 1);
+    gArgs[i][sizeof(gArgs[i]) - 1] = '\0';
+  }
+}
+
+void test_cli_dispatch() {
+  const Command table[] = {{"set", "set <k> <v>", cmdSet}, {"get", nullptr, cmdSet}};
+  CommandLine cli(table, 2);
+  char l1[] = "  set  speed\t80 ";
+  TEST_ASSERT_EQUAL(CommandLine::Ok, cli.dispatch(l1));
+  TEST_ASSERT_EQUAL(3, gArgc);
+  TEST_ASSERT_EQUAL_STRING("set", gArgs[0]);
+  TEST_ASSERT_EQUAL_STRING("speed", gArgs[1]);
+  TEST_ASSERT_EQUAL_STRING("80", gArgs[2]);
+  char l2[] = "   ";
+  TEST_ASSERT_EQUAL(CommandLine::Empty, cli.dispatch(l2));
+  char l3[] = "SET x";
+  TEST_ASSERT_EQUAL(CommandLine::Unknown, cli.dispatch(l3));
+  char l4[] = "set 1 2 3 4 5 6 7 8";
+  TEST_ASSERT_EQUAL(CommandLine::TooManyArgs, cli.dispatch(l4));
+  Capture out;
+  cli.printHelp(out);
+  TEST_ASSERT_EQUAL_STRING("set <k> <v>\r\nget\r\n", out.text.c_str());
+}
+
+void test_cli_parse_args() {
+  long v = 0;
+  TEST_ASSERT_TRUE(parseLongArg("-42", -100, 100, &v));
+  TEST_ASSERT_EQUAL(-42, v);
+  TEST_ASSERT_FALSE(parseLongArg("101", -100, 100, &v));
+  TEST_ASSERT_FALSE(parseLongArg("12x", -100, 100, &v));
+  TEST_ASSERT_FALSE(parseLongArg(" 5", -100, 100, &v));
+  TEST_ASSERT_FALSE(parseLongArg("", -100, 100, &v));
+  TEST_ASSERT_FALSE(parseLongArg("99999999999999999999", -100, 100, &v));
+  float f = 0;
+  TEST_ASSERT_TRUE(parseFloatArg("1.5", 0, 2, &f));
+  TEST_ASSERT_EQUAL_FLOAT(1.5f, f);
+  TEST_ASSERT_FALSE(parseFloatArg("2.5", 0, 2, &f));
+  TEST_ASSERT_FALSE(parseFloatArg("nan", 0, 2, &f));
+  TEST_ASSERT_FALSE(parseFloatArg("1.0.0", 0, 2, &f));
+}
+
+// ---------- 定时任务 ----------
+int gA = 0, gB = 0;
+void taskA() { gA++; }
+void taskB() { gB++; }
+
+void test_scheduler() {
+  gA = gB = 0;
+  Scheduler<2> s;
+  int8_t a = s.every(100, taskA);
+  int8_t b = s.every(250, taskB, false);
+  TEST_ASSERT_EQUAL(-1, s.every(10, taskA));  // 满了
+  for (uint32_t t = 1000; t <= 2000; t += 10) s.run(t);
+  TEST_ASSERT_EQUAL(11, gA);  // 立即一次 + 每 100ms 一次
+  TEST_ASSERT_EQUAL(4, gB);   // 不立即执行：1250、1500、1750、2000
+  TEST_ASSERT_EQUAL(0u, s.maxLateMs());
+  s.setEnabled(a, false);
+  s.run(5000);  // 落后很多：B 只执行一次，不连发
+  TEST_ASSERT_EQUAL(11, gA);
+  TEST_ASSERT_EQUAL(5, gB);
+  TEST_ASSERT_TRUE(s.maxLateMs() >= 2700u);
+  s.setEnabled(a, true);
+  s.run(5001);
+  TEST_ASSERT_EQUAL(12, gA);
+  s.remove(b);
+  TEST_ASSERT_FALSE(s.enabled(b));
+  TEST_ASSERT_EQUAL(1, s.every(10, taskB));  // 空出来的位可以再用
+}
+
+int main() {
+  UNITY_BEGIN();
+  RUN_TEST(test_button_click_without_double_click);
+  RUN_TEST(test_button_bounce_is_filtered);
+  RUN_TEST(test_button_double_click_and_delayed_single);
+  RUN_TEST(test_button_long_press_and_repeat);
+  RUN_TEST(test_quadrature_directions_and_errors);
+  RUN_TEST(test_stepper_trapezoid_reaches_target);
+  RUN_TEST(test_stepper_short_move_is_triangle_and_symmetric);
+  RUN_TEST(test_stepper_constant_speed_and_stop);
+  RUN_TEST(test_stepper_reverses_after_stopping);
+  RUN_TEST(test_thermistor);
+  RUN_TEST(test_logger_levels_and_format);
+  RUN_TEST(test_logger_truncates_long_lines);
+  RUN_TEST(test_rate_limiter);
+  RUN_TEST(test_cli_dispatch);
+  RUN_TEST(test_cli_parse_args);
+  RUN_TEST(test_scheduler);
+  return UNITY_END();
+}

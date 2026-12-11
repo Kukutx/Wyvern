@@ -48,6 +48,8 @@ class LineReader {
   }
 
   const char* line() const { return buf_; }
+  // 可写版本：下一次 feed / poll 之前有效，CommandLine::dispatch 可以直接在上面就地拆分
+  char* line() { return buf_; }
   // 上一行是否因超长被丢弃
   bool overflowed() const { return lastOverflow_; }
 

@@ -16,6 +16,14 @@
 //     wyvern_odometry.h    Pose 里程计、脉冲与距离 / 角度换算
 //     wyvern_line_follow.h 三路红外循迹决策
 //     wyvern_battery.h     分压换算、电量分级、锂电剩余电量
+//     wyvern_thermistor.h  NTC 热敏电阻：ADC 读数换算阻值、B 值 / Steinhart-Hart 换算温度
+//     wyvern_log.h         Logger 分级日志（带时间戳、可截断）、RateLimiter 限频
+//     wyvern_cli.h         CommandLine 串口命令表、参数严格解析
+//     wyvern_scheduler.h   Scheduler 多个周期任务（可增删、暂停、改周期）
+//   纯逻辑 + 硬件封装（逻辑部分可在电脑上测试，Arduino 下多出右边的类）
+//     wyvern_button.h      ButtonLogic 单击 / 双击 / 长按 / 连发      → Button
+//     wyvern_quadrature.h  QuadratureDecoder 正交解码                 → RotaryEncoder（中断或轮询）
+//     wyvern_stepper.h     StepPlanner 梯形加减速步进规划             → Stepper（step/dir、四线）
 //   硬件（需要 Arduino 框架）
 //     wyvern_pwm.h           PwmOut 跨平台 PWM（可设频率、分辨率）
 //     wyvern_hbridge.h       HBridgeMotor：TB6612、L298N、DRV8833 等直流电机驱动
@@ -23,20 +31,27 @@
 //     wyvern_pulse_counter.h PulseCounter：码盘、霍尔、流量计脉冲计数
 //     wyvern_servo.h         ServoOut：50Hz 舵机输出
 
-#define WYVERN_VERSION "0.1.0"
+#define WYVERN_VERSION "0.2.0"
 #define WYVERN_VERSION_MAJOR 0
-#define WYVERN_VERSION_MINOR 1
+#define WYVERN_VERSION_MINOR 2
 #define WYVERN_VERSION_PATCH 0
 
 #include "wyvern_battery.h"
+#include "wyvern_button.h"
+#include "wyvern_cli.h"
 #include "wyvern_diff_drive.h"
 #include "wyvern_drive_goal.h"
 #include "wyvern_filter.h"
 #include "wyvern_line_follow.h"
+#include "wyvern_log.h"
 #include "wyvern_numeric.h"
 #include "wyvern_odometry.h"
 #include "wyvern_pid.h"
+#include "wyvern_quadrature.h"
+#include "wyvern_scheduler.h"
+#include "wyvern_stepper.h"
 #include "wyvern_text.h"
+#include "wyvern_thermistor.h"
 #include "wyvern_timing.h"
 
 #if defined(ARDUINO)

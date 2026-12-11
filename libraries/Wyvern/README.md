@@ -1,6 +1,6 @@
 # Wyvern 共享库
 
-Wyvern 各项目共用的固件基础件：非阻塞定时、传感器滤波、PID、串口指令、两轮差速底盘、直流电机驱动、超声波、码盘、舵机。全部是头文件，不分配堆内存；纯逻辑部分在电脑上有单元测试，硬件部分支持 AVR、ESP32（Arduino 核心 2.x 和 3.x）、STM32、ESP8266、RP2040。
+Wyvern 各项目共用的固件基础件：非阻塞定时与多任务调度、传感器滤波、PID、日志与串口命令行、两轮差速底盘、直流电机和步进电机驱动、按键与旋钮、超声波、码盘、舵机、热敏电阻。全部是头文件，不分配堆内存；纯逻辑部分在电脑上有单元测试，硬件部分支持 AVR、ESP32（Arduino 核心 2.x 和 3.x）、STM32、ESP8266、RP2040。
 
 ## 引用
 
@@ -37,11 +37,20 @@ Arduino IDE 靠这一行找到本库，所以即使只用其中一部分，也�
 | `wyvern_odometry.h` | `Pose` 里程计、脉冲与距离 / 角度换算、角度归一 | 否 |
 | `wyvern_line_follow.h` | 三路红外循迹决策 | 否 |
 | `wyvern_battery.h` | 分压换算、带回差的电量分级、锂电剩余电量估算 | 否 |
+| `wyvern_thermistor.h` | NTC 热敏电阻：ADC 读数换算阻值，B 值或 Steinhart–Hart 公式换算温度，断线 / 短路返回 `NAN` | 否 |
+| `wyvern_scheduler.h` | `Scheduler`：多个周期任务，可增删、暂停、改周期，记录最大延迟 | 否 |
+| `wyvern_log.h` | `Logger` 分级日志（时间戳、单条定长缓冲，超长截断）、`RateLimiter` 限频 | 否 |
+| `wyvern_cli.h` | `CommandLine` 串口命令表（就地拆分参数）、`parseLongArg` / `parseFloatArg` 严格解析 | 否 |
+| `wyvern_button.h` | `ButtonLogic` 单击 / 双击 / 长按 / 连发；`Button` 读引脚 | 逻辑部分否 |
+| `wyvern_quadrature.h` | `QuadratureDecoder` 查表正交解码（抖动不计数）；`RotaryEncoder` 旋钮 / 电机编码器，中断或轮询 | 逻辑部分否 |
+| `wyvern_stepper.h` | `StepPlanner` 梯形加减速、正好停在目标；`Stepper` 接 step/dir 驱动板或四线单极电机 | 逻辑部分否 |
 | `wyvern_pwm.h` | `PwmOut`：各平台统一的 PWM，可设频率和分辨率 | 是 |
 | `wyvern_hbridge.h` | `HBridgeMotor`：TB6612 / L298N（PWM + 方向）和 DRV8833 / L9110S（双 PWM） | 是 |
 | `wyvern_hcsr04.h` | `HcSr04`：中断方式非阻塞测距，引脚不支持中断时退回 `pulseIn` | 是 |
 | `wyvern_pulse_counter.h` | `PulseCounter`：码盘、霍尔、流量计计数，可消抖 | 是 |
 | `wyvern_servo.h` | `ServoOut`：50Hz 舵机输出（ESP32、STM32、ESP8266、RP2040） | 是 |
+
+完整接口见 [API.md](API.md)（由 `python tools/gen_lib_api.py` 从头文件注释生成，CI 检查它和代码一致）。
 
 时间一律由调用方传入（通常是 `millis()`），用无符号减法比较，`millis()` 回绕（约 49.7 天）不影响判断。
 
@@ -54,6 +63,9 @@ Arduino IDE 靠这一行找到本库，所以即使只用其中一部分，也�
 - `UltrasonicRanger`：非阻塞超声波 + 中值滤波
 - `HysteresisSwitch`：模拟量阈值开关（浇花、温控）
 - `DiffDriveRobot`：两轮差速小车骨架，带断联停车和避障
+- `KnobDimmer`：旋钮调光，单击 / 双击 / 长按，多任务调度和日志
+- `StepperCommands`：串口命令控制步进电机（28BYJ-48 + ULN2003，或 A4988 / DRV8825）
+- `NtcThermometer`：热敏电阻测温，迟滞控制风扇，传感器断线告警限频
 
 ## 各平台说明
 
@@ -65,7 +77,7 @@ Arduino IDE 靠这一行找到本库，所以即使只用其中一部分，也�
 | ESP8266、RP2040（Earle Philhower 核心） | `analogWriteFreq` / `analogWriteRange` | 同上，全局设置 |
 | AVR、SAMD、mbed 等 | `analogWrite` | 频率由核心决定，固定 8 位；`ServoOut` 不可用，请用官方 Servo 库 |
 
-`HcSr04` 和 `PulseCounter` 各自最多 4 个实例使用中断；Uno 只有 2、3 号脚支持外部中断，其他脚上的 `HcSr04` 会自动退回 `pulseIn`。
+`HcSr04`、`PulseCounter`、`RotaryEncoder` 各自最多 4 个实例使用中断，`end()` 释放。Uno 只有 2、3 号脚支持外部中断，其他脚上的 `HcSr04` 会自动退回 `pulseIn`，`RotaryEncoder` 退回轮询（loop 里调用 `update()`）。
 
 ## 测试
 
@@ -78,4 +90,4 @@ pio test                 # 纯逻辑 + 硬件层（模拟 Arduino），5 种模�
 
 ## 版本
 
-版本号写在三处，CI 检查它们一致：`library.properties`、`library.json`、`src/Wyvern.h` 里的 `WYVERN_VERSION`。改了公开接口就升版本号：不兼容的改动升主版本，新增功能升次版本。
+版本号写在三处，CI 检查它们一致：`library.properties`、`library.json`、`src/Wyvern.h` 里的 `WYVERN_VERSION`。改了公开接口就升版本号：不兼容的改动升主版本，新增功能升次版本。每个版本的变化记在 [CHANGELOG.md](CHANGELOG.md)。

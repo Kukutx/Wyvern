@@ -35,6 +35,16 @@ class HcSr04 {
     return irq_;
   }
 
+  // 停用：解除中断、让出中断槽位，之后可以再 begin()
+  void end() {
+    if (irq_) {
+      detachInterrupt(digitalPinToInterrupt(echo_));
+      detail::IsrSlots<HcSr04>::release(this);
+    }
+    irq_ = false;
+    waiting_ = false;
+  }
+
   // 每次 loop() 都调用。到时间就发一次测距脉冲；有新读数（含“没测到”）时返回 true。
   bool update(uint32_t nowMs) {
     if (waiting_) return poll();

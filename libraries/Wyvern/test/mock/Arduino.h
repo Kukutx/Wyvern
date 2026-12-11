@@ -49,6 +49,7 @@ const int kPins = 64;
 struct State {
   int mode[kPins];
   int level[kPins];
+  uint32_t rises[kPins];  // digitalWrite 产生的上升沿个数（数步进脉冲用）
   uint32_t duty[kPins];  // 最近一次 PWM 写入值（原始单位）
   uint8_t bits[kPins];   // 该引脚 PWM 的分辨率
   uint32_t freq[kPins];
@@ -111,8 +112,10 @@ inline float dutyFraction(int pin) {
 
 inline void pinMode(uint8_t pin, uint8_t mode) { mock::state().mode[pin] = mode; }
 inline void digitalWrite(uint8_t pin, uint8_t v) {
-  mock::state().level[pin] = v ? HIGH : LOW;
-  mock::state().pwmAttached[pin] = false;
+  mock::State& s = mock::state();
+  if (v && s.level[pin] == LOW) s.rises[pin]++;
+  s.level[pin] = v ? HIGH : LOW;
+  s.pwmAttached[pin] = false;
 }
 inline int digitalRead(uint8_t pin) { return mock::state().level[pin]; }
 
@@ -207,11 +210,18 @@ inline void analogWrite(uint8_t pin, int value) {
 // ---------- 编译示例用的最小 Serial / ADC ----------
 #define A0 14
 #if defined(MOCK_ARCH_STM32)
-enum { PA0 = 0, PA1, PA2, PA3, PA4, PA5, PA6, PA7, PA8, PB6 = 22, PB7, PB12 = 28, PB13, PB14, PB15 };
+enum { PA0 = 0, PA1, PA2, PA3, PA4, PA5, PA6, PA7, PA8, PB0 = 16, PB6 = 22, PB7, PB12 = 28, PB13, PB14, PB15 };
 #endif
 
+// Arduino 的 Print 基类：Serial、WiFiClient 等都继承它，Logger<Print> 靠它接任何输出
+class Print {
+ public:
+  size_t print(const char*) { return 0; }
+};
+
 namespace mock {
-struct FakeSerial {
+struct FakeSerial : Print {
+  using Print::print;
   void begin(unsigned long) {}
   int available() { return 0; }
   int read() { return -1; }

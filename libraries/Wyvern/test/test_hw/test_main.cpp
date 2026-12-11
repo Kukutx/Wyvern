@@ -243,6 +243,171 @@ void test_servo() {
 #endif
 }
 
+// ---------- Button ----------
+void test_button_active_low_with_pullup() {
+  Button b(4, true, true, 10);
+  b.begin();
+  TEST_ASSERT_EQUAL(INPUT_PULLUP, mock::state().mode[4]);
+  mock::setInput(4, HIGH);  // 上拉：松开时是高电平
+  TEST_ASSERT_EQUAL((int)Button::None, (int)b.update(millis()));
+  mock::setInput(4, LOW);
+  b.update(millis());
+  mock::advanceMs(15);
+  TEST_ASSERT_EQUAL((int)Button::Pressed, (int)b.update(millis()));
+  TEST_ASSERT_TRUE(b.pressed());
+  mock::setInput(4, HIGH);
+  b.update(millis());
+  mock::advanceMs(15);
+  TEST_ASSERT_EQUAL((int)Button::Click, (int)b.update(millis()));  // 不识别双击时，松开即单击
+  TEST_ASSERT_FALSE(b.pressed());
+}
+
+void test_button_active_high_without_pullup() {
+  Button b(5, false, false, 10);
+  b.begin();
+  TEST_ASSERT_EQUAL(INPUT, mock::state().mode[5]);
+  mock::setInput(5, HIGH);
+  b.update(millis());
+  mock::advanceMs(15);
+  TEST_ASSERT_EQUAL((int)Button::Pressed, (int)b.update(millis()));
+}
+
+// ---------- RotaryEncoder ----------
+// 顺时针一格：A 先变，B 跟上（00 → 10 → 11 → 01 → 00 按 AB 记）
+static void turnCw(int a, int b) {
+  mock::setInput(a, HIGH);
+  mock::setInput(b, HIGH);
+  mock::setInput(a, LOW);
+  mock::setInput(b, LOW);
+}
+static void turnCcw(int a, int b) {
+  mock::setInput(b, HIGH);
+  mock::setInput(a, HIGH);
+  mock::setInput(b, LOW);
+  mock::setInput(a, LOW);
+}
+
+void test_rotary_encoder_interrupts() {
+  mock::setInput(32, LOW);
+  mock::setInput(33, LOW);
+  RotaryEncoder knob(32, 33);
+  TEST_ASSERT_TRUE(knob.begin());
+  TEST_ASSERT_TRUE(knob.interruptDriven());
+  TEST_ASSERT_EQUAL(INPUT_PULLUP, mock::state().mode[32]);
+  turnCw(32, 33);
+  turnCw(32, 33);
+  TEST_ASSERT_EQUAL(8, knob.count());
+  TEST_ASSERT_EQUAL(2, knob.readDetentDelta());
+  turnCcw(32, 33);
+  TEST_ASSERT_EQUAL(-1, knob.readDetentDelta());
+  TEST_ASSERT_EQUAL(0, knob.readDetentDelta());
+  TEST_ASSERT_EQUAL(0, knob.errors());
+  knob.end();
+  TEST_ASSERT_FALSE(knob.interruptDriven());
+  turnCw(32, 33);  // 停用后不再计数
+  TEST_ASSERT_EQUAL(4, knob.count());
+}
+
+void test_rotary_encoder_polling_fallback() {
+  mock::state().irqCapable[12] = false;
+  RotaryEncoder knob(12, 13, 1);
+  TEST_ASSERT_FALSE(knob.begin(false));
+  TEST_ASSERT_EQUAL(INPUT, mock::state().mode[12]);
+  const int seq[4][2] = {{HIGH, LOW}, {HIGH, HIGH}, {LOW, HIGH}, {LOW, LOW}};
+  for (int i = 0; i < 4; i++) {
+    mock::setInput(12, seq[i][0]);
+    mock::setInput(13, seq[i][1]);
+    knob.update();
+  }
+  TEST_ASSERT_EQUAL(4, knob.count());
+  TEST_ASSERT_EQUAL(4, knob.detents());
+  knob.reset();
+  TEST_ASSERT_EQUAL(0, knob.count());
+}
+
+// ---------- Stepper ----------
+static long runFor(Stepper& m, uint32_t ms) {
+  long steps = 0;
+  for (uint32_t t = 0; t < ms * 10u; t++) {  // 每 100µs 调一次 run，相当于很快的 loop()
+    if (m.run(micros())) steps++;
+    mock::advanceUs(100);
+  }
+  return steps;
+}
+
+void test_stepper_step_dir_pulses() {
+  Stepper m = Stepper::stepDir(26, 27, 14);
+  m.begin();
+  TEST_ASSERT_EQUAL(OUTPUT, mock::state().mode[26]);
+  TEST_ASSERT_EQUAL(LOW, level(14));  // EN 低电平使能
+  m.setMaxSpeed(2000);
+  m.setAcceleration(4000);
+  m.moveTo(200);
+  runFor(m, 2000);
+  TEST_ASSERT_EQUAL(200, m.position());
+  TEST_ASSERT_FALSE(m.running());
+  TEST_ASSERT_EQUAL_UINT32(200, mock::state().rises[26]);
+  TEST_ASSERT_EQUAL(HIGH, level(27));
+  TEST_ASSERT_EQUAL(LOW, level(26));  // 脉冲结束后 STEP 回到低电平
+  m.moveTo(150);
+  runFor(m, 2000);
+  TEST_ASSERT_EQUAL(150, m.position());
+  TEST_ASSERT_EQUAL_UINT32(250, mock::state().rises[26]);
+  TEST_ASSERT_EQUAL(LOW, level(27));
+  m.enable(false);
+  TEST_ASSERT_EQUAL(HIGH, level(14));
+}
+
+void test_stepper_invert_dir() {
+  Stepper m = Stepper::stepDir(26, 27, 0xFF, true);
+  m.begin();
+  m.move(10);
+  runFor(m, 500);
+  TEST_ASSERT_EQUAL(10, m.position());
+  TEST_ASSERT_EQUAL(LOW, level(27));
+  m.move(-10);
+  runFor(m, 500);
+  TEST_ASSERT_EQUAL(HIGH, level(27));
+}
+
+static uint8_t coils() {
+  return static_cast<uint8_t>(level(8) | (level(9) << 1) | (level(10) << 2) | (level(11) << 3));
+}
+
+void test_stepper_four_wire_phases() {
+  Stepper m = Stepper::fourWire(8, 9, 10, 11);
+  m.begin();
+  TEST_ASSERT_EQUAL_HEX8(0x1, coils());  // 上电保持在第 0 相
+  m.setAcceleration(0);
+  m.setMaxSpeed(1000);
+  const uint8_t expect[8] = {0x3, 0x2, 0x6, 0x4, 0xC, 0x8, 0x9, 0x1};
+  m.moveTo(8);
+  for (int i = 0; i < 8; i++) {
+    while (!m.run(micros())) mock::advanceUs(100);
+    TEST_ASSERT_EQUAL_HEX8(expect[i], coils());
+  }
+  m.enable(false);
+  TEST_ASSERT_EQUAL_HEX8(0x0, coils());
+}
+
+void test_stepper_full_step_and_disable_holds_position() {
+  Stepper m = Stepper::fourWire(8, 9, 10, 11, false);
+  m.begin();
+  TEST_ASSERT_EQUAL_HEX8(0x3, coils());
+  m.moveTo(-1);
+  m.setAcceleration(0);
+  while (!m.run(micros())) mock::advanceUs(100);
+  TEST_ASSERT_EQUAL_HEX8(0x9, coils());
+  m.moveTo(100);
+  m.enable(false);
+  TEST_ASSERT_EQUAL(0, runFor(m, 200));  // 断电时不走步、位置不变
+  TEST_ASSERT_EQUAL(-1, m.position());
+  m.enable(true);
+  TEST_ASSERT_EQUAL_HEX8(0x9, coils());
+  runFor(m, 1000);
+  TEST_ASSERT_EQUAL(100, m.position());
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_pwm_begin_and_write);
@@ -259,5 +424,13 @@ int main() {
   RUN_TEST(test_pulse_counter_with_debounce);
   RUN_TEST(test_pulse_counter_rising_only_and_slots);
   RUN_TEST(test_servo);
+  RUN_TEST(test_button_active_low_with_pullup);
+  RUN_TEST(test_button_active_high_without_pullup);
+  RUN_TEST(test_rotary_encoder_interrupts);
+  RUN_TEST(test_rotary_encoder_polling_fallback);
+  RUN_TEST(test_stepper_step_dir_pulses);
+  RUN_TEST(test_stepper_invert_dir);
+  RUN_TEST(test_stepper_four_wire_phases);
+  RUN_TEST(test_stepper_full_step_and_disable_holds_position);
   return UNITY_END();
 }
