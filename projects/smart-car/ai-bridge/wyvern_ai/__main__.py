@@ -6,16 +6,23 @@
   wyvern-ai status      查看小车状态和能力
   wyvern-ai look        用摄像头拍一张照片存到文件
   wyvern-ai calibrate   标定直行速度和转向角速度（没有码盘时需要）
+  wyvern-ai map         查看地图和记住的地点，--explore 秒数 先自动探索，--out 存成图片
+  wyvern-ai replay 文件  回放记录：时间线、--svg 画轨迹、--rerun 在模拟器里重放
+  wyvern-ai worlds      列出模拟器场景，--export 名称 导出成 JSON 改着用
 
 通用参数：--car URL|sim  --provider claude|openai  --model 名称  --camera URL|none
+          --world 场景  --map 文件|none  --record 文件或目录
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 import threading
+from pathlib import Path
 
+from . import world as worlds
 from .car import CarError
 from .motion import Calibration
 from .runtime import Runtime, Settings, build, describe_event
@@ -102,6 +109,75 @@ def cmd_status(rt: Runtime) -> None:
         print(f"里程计：({x}, {y}) cm，朝向 {h}°")
 
 
+def cmd_map(rt: Runtime, out: str, explore: float) -> None:
+    from .skills import NavigationSkill
+
+    nav = next((sk.nav for sk in rt.toolbox.skills if isinstance(sk, NavigationSkill)), None)
+    if nav is None:
+        sys.exit("这个网关没有加载导航模块")
+    if explore:
+        if not nav.can_sense:
+            sys.exit("小车没有超声波，没法探索建图")
+        r = nav.explore(explore)
+        print(f"探索结束：{r.result}{'，' + r.detail if r.detail else ''}，走了 {r.extra.get('rounds', 0)} 轮")
+    info = nav.summary()
+    print(f"已探明空地 {info['free_m2']} m²，障碍格 {info['obstacle_cells']} 个"
+          + (f"，范围 x {info['explored_box_cm']['x']} y {info['explored_box_cm']['y']} cm"
+             if "explored_box_cm" in info else ""))
+    places = info["places"]
+    print("记住的地点：" + ("、".join(f"{k} ({v['x_cm']}, {v['y_cm']})" for k, v in places.items()) or "（没有）"))
+    print(f"地图文件：{nav.path or '（不保存，--map 文件名 可以存下来）'}")
+    if out:
+        with open(out, "wb") as f:
+            f.write(nav.image().data)
+        print(f"已保存 {out}")
+
+
+def cmd_worlds(export: str) -> None:
+    if export:
+        try:
+            print(json.dumps(worlds.load(export).to_dict(), ensure_ascii=False, indent=2))
+        except ValueError as e:
+            sys.exit(str(e))
+        return
+    for name in worlds.BUILTIN:
+        w = worlds.load(name)
+        print(f"{name:12} {w.description}")
+    print("\n用法：--car sim --world 名称，或 --world 自己的场景.json（格式见 --export）")
+
+
+def cmd_replay(path: str, svg: str, again: bool, world: str) -> None:
+    from . import telemetry
+    from .car import FakeClock
+    from .runtime import sim_toolbox
+    from .tools import ToolEvent
+
+    try:
+        events = telemetry.load(Path(path))
+    except (OSError, ValueError) as e:
+        sys.exit(f"读不了记录文件：{e}")
+    head = events[0]
+    for line in telemetry.timeline(events, lambda n, a, r: describe_event(ToolEvent(n, a, r))):
+        print(line)
+    scene = world or head.get("world") or "room"
+    if svg:
+        try:
+            w = worlds.load(scene) if head.get("world") or world else None
+        except ValueError as e:
+            sys.exit(str(e))
+        with open(svg, "w", encoding="utf-8") as f:
+            f.write(telemetry.render_svg(events, w.segments() if w else None, w.line if w else None))
+        print(f"轨迹已保存 {svg}")
+    if again:
+        try:
+            car, box = sim_toolbox(scene, FakeClock())
+        except ValueError as e:
+            sys.exit(str(e))
+        print(f"\n在模拟器（场景 {scene}）里重放：")
+        for line in telemetry.rerun(events, box, car.pose).lines():
+            print(line)
+
+
 def cmd_look(rt: Runtime, out: str) -> None:
     if rt.toolbox.camera is None:
         sys.exit("没有摄像头：用 --camera 指定 ESP32-CAM 地址（例如 http://wyvern-cam.local）")
@@ -151,6 +227,12 @@ def main(argv: list[str] | None = None) -> None:
     common.add_argument("--effort", default=defaults.effort, help="Claude 的 effort：low/medium/high，默认 low")
     common.add_argument("--camera", default=defaults.camera,
                         help="摄像头地址（ESP32-CAM），none 关闭；模拟器默认自带（默认读 WYVERN_CAMERA_URL）")
+    common.add_argument("--world", default=defaults.world,
+                        help="模拟器场景：room / living-room / maze，或 JSON 文件（默认读 WYVERN_SIM_WORLD）")
+    common.add_argument("--map", default=defaults.map,
+                        help="地图和地点存放的文件，none 不保存；默认真车 wyvern-map.json、模拟器不保存")
+    common.add_argument("--record", default=defaults.record,
+                        help="把对话和动作记到这个文件（或目录），之后用 replay 回放（默认读 WYVERN_RECORD）")
 
     parser = argparse.ArgumentParser(prog="wyvern-ai", description="用自然语言控制 Wyvern 智能小车")
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -161,16 +243,33 @@ def main(argv: list[str] | None = None) -> None:
     p_say = sub.add_parser("say", parents=[common], help="执行一句指令")
     p_say.add_argument("text")
     sub.add_parser("status", parents=[common], help="查看小车状态和能力")
+    p_map = sub.add_parser("map", parents=[common], help="查看地图和地点，可先自动探索")
+    p_map.add_argument("--out", default="", help="把地图存成 PNG")
+    p_map.add_argument("--explore", type=float, default=0.0, metavar="秒", help="先自动探索这么多秒（不用模型）")
+    p_replay = sub.add_parser("replay", help="回放 --record 记下的文件")
+    p_replay.add_argument("file")
+    p_replay.add_argument("--svg", default="", help="把轨迹画成 SVG")
+    p_replay.add_argument("--rerun", action="store_true", help="不调模型，把工具调用在模拟器里重放并对比结果")
+    p_replay.add_argument("--world", default="", help="重放用的场景，默认用记录里的")
+    p_worlds = sub.add_parser("worlds", help="列出模拟器场景")
+    p_worlds.add_argument("--export", default="", metavar="名称", help="把一个场景导出成 JSON")
     p_look = sub.add_parser("look", parents=[common], help="拍一张照片")
     p_look.add_argument("--out", default="", help="保存路径，默认 look.jpg / look.png")
     p_cal = sub.add_parser("calibrate", parents=[common], help="标定速度")
     p_cal.add_argument("--seconds", type=float, default=2.0)
 
     args = parser.parse_args(argv)
+    if args.cmd in ("worlds", "replay"):
+        if args.cmd == "worlds":
+            cmd_worlds(args.export)
+        else:
+            cmd_replay(args.file, args.svg, args.rerun, args.world)
+        return
     settings = Settings(
         car=args.car, token=args.token, provider=args.provider, model=args.model,
         base_url=args.base_url, effort=args.effort, calibration=defaults.calibration,
         api_key=defaults.api_key, camera=args.camera, camera_token=defaults.camera_token,
+        world=args.world, map=args.map, record=args.record,
     )
     needs_model = args.cmd in ("chat", "web", "say")
     rt = build(settings, with_provider=needs_model, on_event=_print_event if args.cmd != "web" else None)
@@ -190,10 +289,12 @@ def main(argv: list[str] | None = None) -> None:
             cmd_look(rt, args.out)
         elif args.cmd == "calibrate":
             cmd_calibrate(rt, args.seconds)
+        elif args.cmd == "map":
+            cmd_map(rt, args.out, args.explore)
     except CarError as e:
         sys.exit(f"小车通信失败：{e}")
     finally:
-        if args.cmd in ("chat", "say", "calibrate"):
+        if args.cmd in ("chat", "say", "calibrate", "map"):
             try:
                 rt.car.stop()
             except CarError:
