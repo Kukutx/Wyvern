@@ -85,6 +85,15 @@ if (now - lastReadMs >= READ_PERIOD_MS) {   // 无符号减法，millis() 回绕
 - **限次和限量**：比如每天最多浇水几次、电机最大占空比，写成 `config.h` 里的上限。
 - **传感器失效要能识别**：读数超出物理范围、长时间不变、读取失败时进入安全状态并报告，不要拿着错误数据继续控制。
 
+## 电池供电和深度睡眠
+
+ESP32 深度睡眠时只有 RTC 部分通电，醒来相当于重新上电：`setup()` 从头运行，全局变量回到初始值。做法参考 ble-beacon（[`BleBeacon.ino`](../projects/ble-beacon/firmware/BleBeacon/BleBeacon.ino)、[`beacon.h`](../projects/ble-beacon/firmware/BleBeacon/beacon.h)）：
+
+- 要跨睡眠保留的数据放进 `RTC_DATA_ATTR` 变量，类型必须是没有构造函数的普通结构体（可以用 `static_assert(std::is_trivial<T>::value)` 检查）。带默认值的成员会让它每次醒来被重新初始化，数据就丢了。冷启动时 RTC 内存是 0，用一个 magic 字段判断内容是否有效。
+- 用 `esp_reset_reason() == ESP_RST_DEEPSLEEP` 区分定时唤醒和冷启动：定时唤醒时只做必要的事（测量、发送）然后马上睡；冷启动时可以留一个调试窗口，开串口、接受命令。
+- 醒着的时间决定一大半耗电：不开串口日志、不等不必要的 `delay()`、传感器用单次测量模式（如 BME280 的强制模式）。
+- 续航主要看睡眠电流。开发板上的 USB 转串口芯片、电源灯、稳压芯片往往比芯片本身耗电多得多，长期用电池前用万用表的 µA 档实测。
+
 ## 串口
 
 - 波特率统一 115200。

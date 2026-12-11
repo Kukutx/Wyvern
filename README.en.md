@@ -19,6 +19,7 @@ Project documentation is written in Chinese. This README and the [Chinese one](R
 | --- | --- | --- |
 | [env-node](projects/env-node/) | ESP32 + BME280 / DHT22 | Environment node: temperature, humidity and pressure, 24-hour charts in the browser, Prometheus and Home Assistant integration, Wi-Fi and MQTT set up from a phone, fallback hotspot |
 | [plant-waterer](projects/plant-waterer/) | Arduino Uno + soil moisture sensor | Plant waterer: waters in short pulses when the soil gets dry, with tank, sensor-fault and daily-limit protection, an LCD, and a free Velxio simulation |
+| [ble-beacon](projects/ble-beacon/) | ESP32-C3 + BME280 | Battery-powered temperature and humidity beacon: wakes once a minute, broadcasts over Bluetooth (BTHome) only when readings change, and deep-sleeps the rest of the time; Home Assistant discovers it automatically, no Wi-Fi needed |
 <!-- projects:end -->
 
 ## Getting started

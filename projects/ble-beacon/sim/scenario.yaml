@@ -1,0 +1,15 @@
+# 启动后立即广播一次，之后每 5 秒一次；status 能读到传感器，send 立即再发一次。
+# 仿真版不睡眠、不开蓝牙，广播包以 [adv] #编号 十六进制 的形式打印到串口。
+# 可用步骤：wait-serial、write-serial、delay、expect-pin、set-control，见 docs/velxio.md。
+name: ble-beacon 广播
+version: 1
+steps:
+  - wait-serial: "READY"
+  - wait-serial: "[adv] #1 020106"
+  - write-serial: "status\n"
+  - wait-serial: "\"sensor_ok\":true"
+  - wait-serial: "[adv] #2 "
+  - write-serial: "send\n"
+  - wait-serial: "[adv] #3 "
+  - write-serial: "sleep\n"
+  - wait-serial: "仿真里不睡眠"
