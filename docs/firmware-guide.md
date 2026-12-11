@@ -78,6 +78,12 @@ if (now - lastReadMs >= READ_PERIOD_MS) {   // 无符号减法，millis() 回绕
 - 需要多步的动作（浇水 3 秒、停 1 分钟、再测量）写成状态机，每次 `loop()` 只推进一步。
 - 网络连接、传感器读取失败要能重试，不能卡死主循环。WiFi 重连用递增的间隔（模板里的 `net.h`）。
 
+## 中断
+
+- 中断函数只做最少的事：置标志、计数、记时间，真正的处理放到 `loop()` 里。不在中断里打印串口、读写闪存或等待。
+- 中断和 `loop()` 共用的变量加 `volatile`。`loop()` 里“读出再清零”这类多步操作要关中断做完，见 fan-controller 的 `takeTachPulses()`；在 8 位的 AVR 上，读一个超过一字节的变量也算多步。
+- ESP32 的中断函数加 `IRAM_ATTR`，并且写在头文件里，不要写在 `.ino` 里：构建工具会给 `.ino` 里的函数自动加原型，原型和定义上的 `IRAM_ATTR` 各自展开成不同的段名，编译器警告并忽略其中一个。见 lora-link 的 [`radio_irq.h`](../projects/lora-link/firmware/LoraLink/radio_irq.h)。
+
 ## 安全兜底在固件里
 
 - **上电默认安全**：执行器（电机、水泵、继电器、加热）在 `setup()` 一开始就设为关闭；先 `digitalWrite` 关闭电平再 `pinMode(OUTPUT)`，避免上电瞬间误动作。

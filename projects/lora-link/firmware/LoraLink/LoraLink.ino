@@ -21,6 +21,8 @@
 
 #if !WYVERN_SIM
 #include <RadioLib.h>
+
+#include "radio_irq.h"
 #endif
 
 namespace {
@@ -40,7 +42,9 @@ lora::SeqAllocator g_seq;
 lora::DutyCycle g_duty(LORA_DUTY_PERCENT);
 bool g_sensorOk = false;
 bool g_txBusy = false;
+#if !WYVERN_SIM
 uint32_t g_txStartMs = 0;
+#endif
 uint32_t g_lastSendMs = 0;
 bool g_sendNow = true;  // 开机先发一包
 bool g_waitNoticed = false;
@@ -59,7 +63,6 @@ uint32_t g_rxCrc = 0;
 uint32_t g_rxOther = 0;
 
 bool g_radioOk = false;
-volatile bool g_radioIrq = false;
 
 #if !WYVERN_SIM
 #if LORA_CHIP == LORA_CHIP_SX1262
@@ -76,8 +79,6 @@ const char* const kRadioName = "sim";
 }  // namespace
 
 // ---------- 无线 ----------
-
-void IRAM_ATTR onRadioIrq() { g_radioIrq = true; }
 
 bool radioBegin() {
 #if WYVERN_SIM
@@ -106,7 +107,7 @@ bool radioBegin() {
 #if LORA_CHIP == LORA_CHIP_SX1262 && LORA_SX1262_DIO2_RFSW
   g_radio.setDio2AsRfSwitch(true);
 #endif
-  g_radio.setIrqAction(onRadioIrq);
+  g_radio.setIrqAction(radio_irq::onIrq);
   Serial.print(F("[radio] "));
   Serial.print(kRadioName);
   Serial.print(F(" 就绪："));
@@ -271,8 +272,8 @@ void serviceRadio(uint32_t now) {
     ++g_txFail;
     Serial.println(F("[tx] 发送超时：检查 IRQ 引脚接线"));
   }
-  if (!g_radioIrq) return;
-  g_radioIrq = false;
+  if (!radio_irq::g_pending) return;
+  radio_irq::g_pending = false;
   if (g_role == ROLE_NODE) {
     if (!g_txBusy) return;
     g_radio.finishTransmit();

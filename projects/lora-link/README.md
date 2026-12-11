@@ -140,6 +140,7 @@ lora-link/
     │   ├── sha256.h             # SHA-256 和 HMAC（纯逻辑）
     │   ├── lora_link.h          # 序号、防重放、占空比（纯逻辑）
     │   ├── sensors.h            # BME280
+    │   ├── radio_irq.h          # 无线模块中断
     │   ├── app.h                # 串口命令解析、状态灯
     │   └── secrets.example.h    # 密钥模板，复制为 secrets.h
     ├── test/                    # pio test -e native
