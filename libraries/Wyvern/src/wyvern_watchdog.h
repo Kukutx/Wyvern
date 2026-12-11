@@ -175,7 +175,7 @@ class Watchdog {
     return detail::avrWatchdogMs(slot);
 #elif defined(WYVERN_WDT_ESP32)
 #if ESP_IDF_VERSION_MAJOR >= 5
-    esp_task_wdt_config_t config;
+    esp_task_wdt_config_t config = {};  // 以后的 IDF 加字段时也是零值
     config.timeout_ms = ms;
     config.idle_core_mask = idleCoreMask();  // 保持核心默认订阅的空闲任务
     config.trigger_panic = true;
