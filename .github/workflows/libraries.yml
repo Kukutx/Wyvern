@@ -1,0 +1,117 @@
+name: libraries
+
+on:
+  push:
+    paths:
+      - "libraries/**"
+      - "tools/check_libraries.py"
+      - "tools/link_arduino_libs.py"
+      - "tools/tests/test_check_libraries.py"
+      - "tools/tests/test_link_arduino_libs.py"
+      - "ruff.toml"
+      - ".github/workflows/libraries.yml"
+  pull_request:
+    paths:
+      - "libraries/**"
+      - "tools/check_libraries.py"
+      - "tools/link_arduino_libs.py"
+      - "tools/tests/test_check_libraries.py"
+      - "tools/tests/test_link_arduino_libs.py"
+      - "ruff.toml"
+      - ".github/workflows/libraries.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # 元数据一致性、仓库工具的测试和 lint
+  meta:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - run: python -m pip install --disable-pip-version-check pytest "ruff==0.16.9" "clang-format==18.1.8"
+      - name: 共享库元数据（版本号、库名、示例、头文件）
+        run: python tools/check_libraries.py
+      - name: 仓库工具的测试
+        run: python -m pytest -q tools/tests/test_check_libraries.py tools/tests/test_link_arduino_libs.py
+      - name: ruff（仓库工具）
+        run: |
+          ruff check tools/check_libraries.py tools/link_arduino_libs.py tools/tests/test_check_libraries.py tools/tests/test_link_arduino_libs.py
+          ruff format --check tools/check_libraries.py tools/link_arduino_libs.py tools/tests/test_check_libraries.py tools/tests/test_link_arduino_libs.py
+      - name: clang-format（共享库）
+        run: find libraries -name '*.h' -o -name '*.cpp' -o -name '*.ino' | xargs clang-format --dry-run --Werror
+
+  # 本机单元测试：纯逻辑 + 模拟 Arduino 层，5 种模拟平台
+  native:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.platformio
+          key: pio-native-${{ runner.os }}-${{ hashFiles('libraries/*/platformio.ini') }}
+      - run: python -m pip install --disable-pip-version-check "platformio>=6.1,<7"
+      - name: pio test（通用、ESP32 2.x/3.x、STM32、ESP8266）
+        run: pio test -d libraries/Wyvern
+      - name: gcc + ASan/UBSan，clang（仓库有 tools/native_test.py 时）
+        run: |
+          if [ -f tools/native_test.py ]; then
+            python3 tools/native_test.py libraries/Wyvern
+            python3 tools/native_test.py libraries/Wyvern --cxx clang++ --no-sanitize
+          else
+            echo "tools/native_test.py 尚未合入，跳过"
+          fi
+
+  # 真板交叉编译：每个示例在 ci/platformio.ini 列出的每块开发板上编译一次
+  examples:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        board: [uno, esp32dev, esp32dev_core3, bluepill_f103c8, nodemcuv2, pico]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.platformio
+          key: pio-${{ matrix.board }}-${{ runner.os }}-${{ hashFiles('libraries/Wyvern/ci/platformio.ini') }}
+      - run: python -m pip install --disable-pip-version-check "platformio>=6.1,<7"
+      - name: 编译全部示例
+        env:
+          BOARD: ${{ matrix.board }}
+        run: |
+          status=0
+          for ex in libraries/Wyvern/examples/*/; do
+            name=$(basename "$ex")
+            echo "::group::$name @ $BOARD"
+            if ! PLATFORMIO_SRC_DIR="$GITHUB_WORKSPACE/$ex" PLATFORMIO_BUILD_DIR="$RUNNER_TEMP/build/$name" \
+                pio run -d libraries/Wyvern/ci -e "$BOARD"; then
+              echo "::error::示例 $name 在 $BOARD 上编译失败"
+              status=1
+            fi
+            echo "::endgroup::"
+          done
+          exit $status

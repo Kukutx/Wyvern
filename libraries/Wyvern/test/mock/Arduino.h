@@ -1,0 +1,226 @@
+#pragma once
+// 单元测试用的假 Arduino 层：记录引脚电平、PWM 占空比、中断函数，时间由测试推进。
+// 只实现本库用到的接口。编译时用 -D 选择模拟的平台：
+//   （默认）              通用 analogWrite，固定 8 位
+//   MOCK_ESP32_CORE=2     ESP32 Arduino 核心 2.x 的 LEDC 接口（按通道）
+//   MOCK_ESP32_CORE=3     ESP32 Arduino 核心 3.x 的 LEDC 接口（按引脚）
+//   MOCK_ARCH_STM32       STM32duino 的 analogWriteFrequency / analogWriteResolution
+//   MOCK_ARCH_ESP8266     ESP8266 的 analogWriteFreq / analogWriteRange
+
+#include <math.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define ARDUINO 10819
+
+#if defined(MOCK_ESP32_CORE)
+#define ARDUINO_ARCH_ESP32 1
+#define ESP_ARDUINO_VERSION_MAJOR MOCK_ESP32_CORE
+#elif defined(MOCK_ARCH_STM32)
+#define ARDUINO_ARCH_STM32 1
+#elif defined(MOCK_ARCH_ESP8266)
+#define ARDUINO_ARCH_ESP8266 1
+#endif
+
+#define HIGH 0x1
+#define LOW 0x0
+#define INPUT 0x0
+#define OUTPUT 0x1
+#define INPUT_PULLUP 0x2
+#define CHANGE 1
+#define FALLING 2
+#define RISING 3
+#define NOT_AN_INTERRUPT -1
+
+namespace mock {
+
+const int kPins = 64;
+
+struct State {
+  int mode[kPins];
+  int level[kPins];
+  uint32_t duty[kPins];  // 最近一次 PWM 写入值（原始单位）
+  uint8_t bits[kPins];   // 该引脚 PWM 的分辨率
+  uint32_t freq[kPins];
+  bool pwmAttached[kPins];
+  bool irqCapable[kPins];
+  void (*isr[kPins])();
+  int isrMode[kPins];
+  uint64_t nowUs;
+  uint32_t pulseInResult;
+  uint32_t pulseInTimeout;
+  int pulseInCalls;
+  int interruptsDisabled;
+  // LEDC（ESP32）
+  int ledcChannelPin[16];
+  uint8_t ledcChannelBits[16];
+  uint32_t ledcChannelFreq[16];
+  // 全局 PWM 设置（STM32 / ESP8266 / 通用）
+  uint8_t globalBits;
+  uint32_t globalFreq;
+};
+
+inline State& state() {
+  static State s;
+  return s;
+}
+
+inline void reset() {
+  State& s = state();
+  memset(&s, 0, sizeof(s));
+  for (int i = 0; i < kPins; i++) {
+    s.mode[i] = -1;
+    s.irqCapable[i] = true;
+  }
+  for (int i = 0; i < 16; i++) s.ledcChannelPin[i] = -1;
+  s.globalBits = 8;
+  s.nowUs = 1000000;  // 从 1 秒开始，避免 0 这个特殊值掩盖问题
+}
+
+inline void advanceUs(uint64_t us) { state().nowUs += us; }
+inline void advanceMs(uint32_t ms) { state().nowUs += static_cast<uint64_t>(ms) * 1000u; }
+
+// 外部信号改变引脚电平，按注册的方式触发中断
+inline void setInput(int pin, int level) {
+  State& s = state();
+  int old = s.level[pin];
+  s.level[pin] = level;
+  if (!s.isr[pin] || old == level) return;
+  int m = s.isrMode[pin];
+  if (m == CHANGE || (m == RISING && level == HIGH) || (m == FALLING && level == LOW)) s.isr[pin]();
+}
+
+// PWM 占空比占满量程的比例 0..1
+inline float dutyFraction(int pin) {
+  const State& s = state();
+  uint32_t max = (static_cast<uint32_t>(1) << s.bits[pin]) - 1u;
+  return max ? static_cast<float>(s.duty[pin]) / static_cast<float>(max) : 0.0f;
+}
+
+}  // namespace mock
+
+inline void pinMode(uint8_t pin, uint8_t mode) { mock::state().mode[pin] = mode; }
+inline void digitalWrite(uint8_t pin, uint8_t v) {
+  mock::state().level[pin] = v ? HIGH : LOW;
+  mock::state().pwmAttached[pin] = false;
+}
+inline int digitalRead(uint8_t pin) { return mock::state().level[pin]; }
+
+// 真实平台上 unsigned long 是 32 位；电脑上是 64 位，这里直接返回 uint32_t，行为与板子一致
+inline uint32_t micros() { return static_cast<uint32_t>(mock::state().nowUs); }
+inline uint32_t millis() { return static_cast<uint32_t>(mock::state().nowUs / 1000u); }
+inline void delayMicroseconds(unsigned int us) { mock::advanceUs(us); }
+inline void delay(uint32_t ms) { mock::advanceMs(ms); }
+inline void yield() { mock::advanceUs(100); }
+
+inline uint32_t pulseIn(uint8_t pin, uint8_t state, uint32_t timeout = 1000000UL) {
+  (void)pin;
+  (void)state;
+  mock::State& s = mock::state();
+  s.pulseInCalls++;
+  s.pulseInTimeout = timeout;
+  mock::advanceUs(s.pulseInResult ? s.pulseInResult : timeout);
+  return s.pulseInResult;
+}
+
+inline int digitalPinToInterrupt(int pin) {
+  return pin >= 0 && pin < mock::kPins && mock::state().irqCapable[pin] ? pin : NOT_AN_INTERRUPT;
+}
+inline void attachInterrupt(int irq, void (*fn)(), int mode) {
+  mock::state().isr[irq] = fn;
+  mock::state().isrMode[irq] = mode;
+}
+inline void detachInterrupt(int irq) { mock::state().isr[irq] = nullptr; }
+inline void noInterrupts() { mock::state().interruptsDisabled++; }
+inline void interrupts() { mock::state().interruptsDisabled--; }
+
+namespace mock {
+inline void recordPwm(int pin, uint32_t duty, uint8_t bits) {
+  State& s = state();
+  s.duty[pin] = duty;
+  s.bits[pin] = bits;
+  s.pwmAttached[pin] = true;
+}
+}  // namespace mock
+
+#if defined(MOCK_ESP32_CORE) && MOCK_ESP32_CORE >= 3
+inline bool ledcAttach(uint8_t pin, uint32_t freq, uint8_t bits) {
+  mock::State& s = mock::state();
+  s.bits[pin] = bits;
+  s.freq[pin] = freq;
+  return true;
+}
+inline bool ledcWrite(uint8_t pin, uint32_t duty) {
+  mock::recordPwm(pin, duty, mock::state().bits[pin]);
+  return true;
+}
+#elif defined(MOCK_ESP32_CORE)
+inline uint32_t ledcSetup(uint8_t ch, uint32_t freq, uint8_t bits) {
+  mock::State& s = mock::state();
+  s.ledcChannelBits[ch] = bits;
+  s.ledcChannelFreq[ch] = freq;
+  return freq;
+}
+inline void ledcAttachPin(uint8_t pin, uint8_t ch) {
+  mock::State& s = mock::state();
+  s.ledcChannelPin[ch] = pin;
+  s.bits[pin] = s.ledcChannelBits[ch];
+  s.freq[pin] = s.ledcChannelFreq[ch];
+}
+inline void ledcWrite(uint8_t ch, uint32_t duty) {
+  mock::State& s = mock::state();
+  int pin = s.ledcChannelPin[ch];
+  if (pin >= 0) mock::recordPwm(pin, duty, s.ledcChannelBits[ch]);
+}
+#endif
+#if defined(MOCK_ESP32_CORE)
+// ESP32 核心 2.0 起也提供 analogWrite（内部同样走 LEDC）
+inline void analogWrite(uint8_t pin, int value) { mock::recordPwm(pin, static_cast<uint32_t>(value), 8); }
+#else
+#if defined(MOCK_ARCH_STM32)
+inline void analogWriteResolution(int bits) { mock::state().globalBits = static_cast<uint8_t>(bits); }
+inline void analogWriteFrequency(uint32_t freq) { mock::state().globalFreq = freq; }
+#elif defined(MOCK_ARCH_ESP8266)
+inline void analogWriteFreq(uint32_t freq) { mock::state().globalFreq = freq; }
+inline void analogWriteRange(uint32_t range) {
+  uint8_t bits = 0;
+  while ((1ul << bits) - 1ul < range) bits++;
+  mock::state().globalBits = bits;
+}
+#endif
+inline void analogWrite(uint8_t pin, int value) {
+  mock::recordPwm(pin, static_cast<uint32_t>(value), mock::state().globalBits);
+  mock::state().freq[pin] = mock::state().globalFreq;
+}
+#endif
+
+// ---------- 编译示例用的最小 Serial / ADC ----------
+#define A0 14
+#if defined(MOCK_ARCH_STM32)
+enum { PA0 = 0, PA1, PA2, PA3, PA4, PA5, PA6, PA7, PA8, PB6 = 22, PB7, PB12 = 28, PB13, PB14, PB15 };
+#endif
+
+namespace mock {
+struct FakeSerial {
+  void begin(unsigned long) {}
+  int available() { return 0; }
+  int read() { return -1; }
+  template <class T>
+  size_t print(const T&) {
+    return 0;
+  }
+  template <class T>
+  size_t print(const T&, int) {
+    return 0;
+  }
+  template <class T>
+  size_t println(const T&) {
+    return 0;
+  }
+  size_t println() { return 0; }
+};
+}  // namespace mock
+static mock::FakeSerial Serial __attribute__((unused));
+inline int analogRead(uint8_t pin) { return mock::state().level[pin]; }

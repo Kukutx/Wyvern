@@ -1,0 +1,25 @@
+{
+  "name": "Wyvern",
+  "version": "0.1.0",
+  "description": "Building blocks for small robots and DIY devices: timers, filters, PID, differential drive, H-bridge motors, non-blocking ultrasonic, encoders, servos. Header-only, no heap allocation.",
+  "keywords": "robot, motor, h-bridge, tb6612, l298n, drv8833, ultrasonic, hc-sr04, encoder, odometry, pid, servo, timer, debounce, filter",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Kukutx/Wyvern.git"
+  },
+  "homepage": "https://github.com/Kukutx/Wyvern/tree/master/libraries/Wyvern",
+  "authors": [
+    {
+      "name": "Kukutx",
+      "url": "https://github.com/Kukutx",
+      "maintainer": true
+    }
+  ],
+  "license": "MIT",
+  "frameworks": "*",
+  "platforms": "*",
+  "headers": "Wyvern.h",
+  "export": {
+    "exclude": ["test", "ci", "platformio.ini", ".pio"]
+  }
+}
