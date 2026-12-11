@@ -164,3 +164,30 @@ def test_installable_as_app(gateway, browser, tmp_path):
         assert manifest["errors"] == [] and manifest["url"].endswith("/manifest.webmanifest")
     finally:
         ctx.close()
+
+
+def test_malformed_token_link_still_loads(gateway, probe):
+    _, url = gateway(SlowProvider)
+    p = probe(viewport={"width": 1280, "height": 800})
+    p.page.goto(url + "#token=abc%zz")
+    p.page.wait_for_selector("#link[data-state=ok]")
+    assert "#token" not in p.page.url
+    assert p.errors == [], p.errors
+
+
+def test_switching_language_keeps_live_steps(gateway, probe):
+    rt, url = gateway(SlowProvider)
+    p = probe(viewport={"width": 1280, "height": 800})
+    p.page.goto(url)
+    p.page.wait_for_selector("#link[data-state=ok]")
+    p.page.fill("#text", "前进")
+    p.page.click("#send")
+    p.page.wait_for_selector(".log .steps li")
+    p.page.click("#setBtn")
+    p.page.select_option("#optLang", "en")
+    p.page.keyboard.press("Escape")
+    assert p.page.is_visible(".typing")
+    p.page.wait_for_selector(".log .steps li:text-is('Forward 30 cm')")
+    rt.provider.gate.set()
+    p.page.wait_for_selector(".msg.ai")
+    assert p.errors == [], p.errors

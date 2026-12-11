@@ -161,7 +161,8 @@ function bindDialog(dlg, openBtn, onOpen) {
 function readToken(storage, key) {
   const m = /(?:^#|&)token=([^&]+)/.exec(location.hash);
   if (m) {
-    const tok = decodeURIComponent(m[1]);
+    let tok = m[1];
+    try { tok = decodeURIComponent(tok); } catch (e) { /* 链接里的 % 不完整：按原样用 */ }
     try { storage.setItem(key, tok); } catch (e) { /* 不可写时只在本次页面内有效 */ }
     window.history.replaceState(null, '', location.pathname + location.search);
     return tok;
@@ -178,7 +179,8 @@ function fetchJson(url, opts, timeoutMs) {
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), timeoutMs || 3000);
   return fetch(url, Object.assign({ cache: 'no-store', signal: ctl.signal }, opts))
-    .then(r => r.json().catch(() => ({})).then(body => {
+    // 2xx 却不是 JSON（如被代理或认证页面截走）算失败；非 2xx 的正文可以不是 JSON
+    .then(r => r.json().catch(e => { if (r.ok) throw e; return {}; }).then(body => {
       if (!r.ok) {
         const err = new Error(body.error || 'HTTP ' + r.status);
         err.status = r.status;

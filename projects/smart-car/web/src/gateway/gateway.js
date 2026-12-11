@@ -94,10 +94,15 @@ function renderHistory() {
   $$('.log > :not(#empty)').forEach(n => n.remove());
   $('#empty').hidden = chatLog.length > 0;
   chatLog.forEach(e => addEntry(e, false));
+  if (pending) {
+    log.append(pending.steps, pending.typing);
+    scrollDown();
+  }
 }
 
 // ---------- 步骤文案（后端给结构化步骤，这里按界面语言翻译） ----------
 const num = v => {
+  if (v == null || v === '') return '--';
   const n = Number(v);
   return isFinite(n) ? n.toLocaleString(LOCALES[currentLang()], { maximumFractionDigits: 1 }) : String(v);
 };
@@ -224,6 +229,7 @@ $$('#chips .chip').forEach(c => c.addEventListener('click', () => send(c.textCon
 // ---------- 急停、新对话 ----------
 function emergencyStop() {
   stopVoice();
+  driveReleaseAll();
   api('api/stop', {}, 3000).then(() => {
     toast(t('stopped'));
     announce(t('stopped'));
@@ -232,7 +238,7 @@ function emergencyStop() {
 $('#stop').addEventListener('click', emergencyStop);
 addEventListener('keydown', e => {
   if ($('#settings').open) return;
-  if (e.key === 'Escape') { e.preventDefault(); emergencyStop(); }
+  if (e.key === 'Escape' && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); emergencyStop(); }
   else if (e.key === '/' && document.activeElement !== input) { e.preventDefault(); input.focus(); }
 });
 
@@ -261,7 +267,13 @@ function voiceLang() {
 }
 
 function stopVoice() {
-  if (rec) { try { rec.abort(); } catch (e) { /* 已停止 */ } rec = null; }
+  if (rec) {
+    // 先摘掉回调：abort 之后浏览器仍会触发 onend，不能让它把已经识别出的话自动发出去
+    rec.onresult = rec.onerror = rec.onend = null;
+    try { rec.abort(); } catch (e) { /* 已停止 */ }
+    rec = null;
+  }
+  input.classList.remove('interim');
   $('#mic').setAttribute('aria-pressed', 'false');
 }
 
@@ -386,7 +398,9 @@ function renderStatus(s) {
 }
 
 // ---------- 网关信息 ----------
+let infoTimer = 0;
 function loadInfo() {
+  clearTimeout(infoTimer);
   api('api/info', undefined, 4000).then(i => {
     info = i || {};
     // 窄屏只放得下模型名，完整信息放在提示和“关于”里
@@ -394,7 +408,7 @@ function loadInfo() {
     $('#model').textContent = info.model || full;
     $('#model').title = full;
     emit('info', info);
-  }, () => setTimeout(loadInfo, 3000));
+  }, () => { infoTimer = setTimeout(loadInfo, 3000); });
 }
 
 function renderAbout() {

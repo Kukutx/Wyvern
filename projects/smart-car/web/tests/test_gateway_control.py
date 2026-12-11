@@ -323,3 +323,17 @@ def test_mouse_click_on_map_keeps_wasd_driving(gateway, probe):
     assert wait_until(lambda: moving(rt), timeout=3)
     page.keyboard.up("w")
     assert wait_until(lambda: not moving(rt), timeout=1.5)
+
+
+def test_estop_wins_over_held_drive_key(gateway, probe):
+    rt, p = open_page(gateway, probe)
+    page = p.page
+    page.wait_for_selector("#driveCard:not([hidden])")
+    page.locator("body").click(position={"x": 5, "y": 5})
+    page.keyboard.down("w")
+    assert wait_until(lambda: moving(rt), timeout=3)
+    page.keyboard.press("Escape")
+    assert wait_until(lambda: not moving(rt), timeout=1.5)
+    page.wait_for_timeout(600)                  # W 仍按着：急停后不会被下一次续租重新开起来
+    assert not moving(rt)
+    page.keyboard.up("w")

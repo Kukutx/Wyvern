@@ -301,7 +301,10 @@ class WsServer:
                 pos = 2
                 if n == 126:
                     while len(buf) < 4:
-                        buf += conn.recv(4096)
+                        chunk = conn.recv(4096)
+                        if not chunk:
+                            return
+                        buf += chunk
                     n = struct.unpack(">H", buf[2:4])[0]
                     pos = 4
                 elif n == 127:

@@ -109,7 +109,8 @@ const typing = () => {
 addEventListener('keydown', e => {
   if (!DRIVE_KEYS[e.code] || e.altKey || e.ctrlKey || e.metaKey || typing() || $('#settings').open || $('#driveCard').hidden) return;
   e.preventDefault();
-  if (keysDown.has(e.code)) return;
+  // 按住不放时的自动重复不算新按下：急停清掉按键后，要松开再按才会重新开
+  if (e.repeat || keysDown.has(e.code)) return;
   keysDown.add(e.code);
   driveUpdate();
 });

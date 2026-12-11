@@ -136,9 +136,14 @@ def _read(path: Path) -> str:
     return path.read_text(encoding="utf-8")
 
 
+SOURCE_SUFFIXES = {".html", ".css", ".js", ".json", ".svg"}
+
+
 def source_files(page: Page) -> list[Path]:
+    """参与构建的源码（只看这几种后缀，.DS_Store、编辑器备份文件不影响哈希），外加 build.py 自己。"""
     files = sorted((SRC / "shared").iterdir()) + sorted((SRC / page.name).iterdir())
-    return [f for f in files if f.is_file()] + [Path(__file__).resolve()]
+    picked = [f for f in files if f.is_file() and f.suffix in SOURCE_SUFFIXES and not f.name.startswith(".")]
+    return [*picked, Path(__file__).resolve()]
 
 
 def source_hash(page: Page) -> str:
