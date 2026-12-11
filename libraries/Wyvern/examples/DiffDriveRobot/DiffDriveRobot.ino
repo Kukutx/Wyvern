@@ -15,34 +15,34 @@ using namespace wyvern;
 #if defined(ARDUINO_ARCH_ESP32)
 HBridgeMotor leftMotor = HBridgeMotor::pwmDir(25, 26, 27);
 HBridgeMotor rightMotor = HBridgeMotor::pwmDir(13, 32, 33);
-const int PIN_STBY = 4;
+const int kStbyPin = 4;
 HcSr04 sonar(18, 19);
 #elif defined(ARDUINO_ARCH_STM32)
 HBridgeMotor leftMotor = HBridgeMotor::pwmDir(PB6, PB12, PB13);
 HBridgeMotor rightMotor = HBridgeMotor::pwmDir(PB7, PB14, PB15);
-const int PIN_STBY = PA8;
+const int kStbyPin = PA8;
 HcSr04 sonar(PA0, PA1);
 #elif defined(ARDUINO_ARCH_ESP8266)
 HBridgeMotor leftMotor = HBridgeMotor::inIn(5, 4);     // NodeMCU D1 / D2
 HBridgeMotor rightMotor = HBridgeMotor::inIn(14, 12);  // D5 / D6
-const int PIN_STBY = -1;
+const int kStbyPin = -1;
 HcSr04 sonar(13, 15);  // D7 / D8
 #elif defined(ARDUINO_ARCH_RP2040)
 HBridgeMotor leftMotor = HBridgeMotor::inIn(2, 3);
 HBridgeMotor rightMotor = HBridgeMotor::inIn(4, 5);
-const int PIN_STBY = -1;
+const int kStbyPin = -1;
 HcSr04 sonar(6, 7);
 #else  // Uno / Nano
 HBridgeMotor leftMotor = HBridgeMotor::pwmDir(5, 7, 8);
 HBridgeMotor rightMotor = HBridgeMotor::pwmDir(6, 9, 10);
-const int PIN_STBY = 11;
+const int kStbyPin = 11;
 HcSr04 sonar(4, 2);  // Echo 接 2 号脚才能用中断
 #endif
 
-const DriveLimits LIMITS = {8, 200, 60};  // 摇杆死区、最大占空比、起步占空比
-const int OBSTACLE_CM = 20;
-const int RAMP_STEP = 12;          // 每个控制周期占空比最多变化多少
-const uint32_t COMMAND_MS = 3000;  // 指令有效期
+const DriveLimits kLimits = {8, 200, 60};  // 摇杆死区、最大占空比、起步占空比
+const int kObstacleCm = 20;
+const int kRampStep = 12;          // 每个控制周期占空比最多变化多少
+const uint32_t kCommandMs = 3000;  // 指令有效期
 
 LineReader<32> reader;
 Lease lease;
@@ -54,9 +54,9 @@ void setup() {
   Serial.begin(115200);
   leftMotor.begin();
   rightMotor.begin();
-  if (PIN_STBY >= 0) {  // 先让电机处于刹车状态再使能驱动板
-    pinMode(PIN_STBY, OUTPUT);
-    digitalWrite(PIN_STBY, HIGH);
+  if (kStbyPin >= 0) {  // 先让电机处于刹车状态再使能驱动板
+    pinMode(kStbyPin, OUTPUT);
+    digitalWrite(kStbyPin, HIGH);
   }
   sonar.begin();
   Serial.println("输入 x,y,速度档，例如 0,100,60");
@@ -72,19 +72,19 @@ void loop() {
       cmdX = v[0];
       cmdY = v[1];
       cmdSpeed = v[2];
-      lease.grant(now, COMMAND_MS);
+      lease.grant(now, kCommandMs);
     } else {
       Serial.println("格式：x,y,速度档");
     }
   }
 
   if (!control.due(now)) return;
-  Wheels target = lease.active(now) ? arcadeMix(cmdX, cmdY, cmdSpeed, LIMITS) : Wheels{0, 0};
-  bool blocked = sonar.hasReading() && sonar.cm() < OBSTACLE_CM && isNetForward(target);
+  Wheels target = lease.active(now) ? arcadeMix(cmdX, cmdY, cmdSpeed, kLimits) : Wheels{0, 0};
+  bool blocked = sonar.hasReading() && sonar.cm() < kObstacleCm && isNetForward(target);
   target = blockForward(target, blocked);
   // 被拦截时直接刹停，不走斜坡
   output = blocked ? Wheels{target.left < 0 ? target.left : 0, target.right < 0 ? target.right : 0}
-                   : rampToward(output, target, RAMP_STEP);
+                   : rampToward(output, target, kRampStep);
   leftMotor.set(output.left);
   rightMotor.set(output.right);
 }

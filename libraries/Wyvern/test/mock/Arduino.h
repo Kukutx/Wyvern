@@ -29,9 +29,17 @@
 #define INPUT 0x0
 #define OUTPUT 0x1
 #define INPUT_PULLUP 0x2
+#if defined(MOCK_ARCH_STM32)
+// STM32duino 2.x、Arduino mbed（Pico）基于 ArduinoCore-API：attachInterrupt 的模式是 PinStatus 枚举，
+// int 不能隐式转换。mock 在 STM32 下照此声明，这类错误在电脑上就能编出来。
+enum PinStatus { CHANGE = 1, FALLING = 2, RISING = 3 };
+typedef PinStatus MockIrqMode;
+#else
 #define CHANGE 1
 #define FALLING 2
 #define RISING 3
+typedef int MockIrqMode;
+#endif
 #define NOT_AN_INTERRUPT -1
 
 namespace mock {
@@ -128,7 +136,7 @@ inline uint32_t pulseIn(uint8_t pin, uint8_t state, uint32_t timeout = 1000000UL
 inline int digitalPinToInterrupt(int pin) {
   return pin >= 0 && pin < mock::kPins && mock::state().irqCapable[pin] ? pin : NOT_AN_INTERRUPT;
 }
-inline void attachInterrupt(int irq, void (*fn)(), int mode) {
+inline void attachInterrupt(int irq, void (*fn)(), MockIrqMode mode) {
   mock::state().isr[irq] = fn;
   mock::state().isrMode[irq] = mode;
 }

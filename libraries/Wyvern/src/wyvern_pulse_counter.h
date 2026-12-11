@@ -24,7 +24,8 @@ class PulseCounter {
     if (!detail::pinSupportsInterrupt(pin_)) return false;
     detail::IsrFn fn = detail::IsrSlots<PulseCounter>::claim(this);
     if (fn == nullptr) return false;
-    attachInterrupt(digitalPinToInterrupt(pin_), fn, edge_);
+    // ArduinoCore-API 系的核心（STM32duino 2.x、Arduino mbed）里中断模式是 PinStatus 枚举，不能从 int 隐式转换
+    attachInterrupt(digitalPinToInterrupt(pin_), fn, static_cast<decltype(CHANGE)>(edge_));
     ok_ = true;
     return true;
   }
