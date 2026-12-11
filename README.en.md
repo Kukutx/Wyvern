@@ -17,7 +17,7 @@ Project documentation is written in Chinese. This README and the [Chinese one](R
 <!-- projects:start -->
 | Project | Board | Description |
 | --- | --- | --- |
-| [env-node](projects/env-node/) | ESP32 + BME280 / DHT22 | Environment node: temperature, humidity and pressure, 24-hour charts in the browser, Prometheus and Home Assistant integration, fallback hotspot |
+| [env-node](projects/env-node/) | ESP32 + BME280 / DHT22 | Environment node: temperature, humidity and pressure, 24-hour charts in the browser, Prometheus and Home Assistant integration, Wi-Fi and MQTT set up from a phone, fallback hotspot |
 | [plant-waterer](projects/plant-waterer/) | Arduino Uno + soil moisture sensor | Plant waterer: waters in short pulses when the soil gets dry, with tank, sensor-fault and daily-limit protection, an LCD, and a free Velxio simulation |
 <!-- projects:end -->
 

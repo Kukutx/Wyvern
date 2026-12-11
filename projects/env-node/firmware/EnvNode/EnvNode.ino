@@ -1,8 +1,9 @@
 // env-node：ESP32 环境数据节点。
 // 定时读温湿度（和气压），保存 24 小时历史，提供网页仪表盘、JSON/CSV/Prometheus 接口，
-// 可选 MQTT 与 Home Assistant 自动发现。说明见 ../../README.md，参数见 config.h。
+// 可选 MQTT 与 Home Assistant 自动发现；Wi-Fi 和 MQTT 可以在网页上设置。说明见 ../../README.md，参数见 config.h。
 
 #include "config.h"
+#include "config_store.h"
 #include "mqtt_link.h"
 #include "net.h"
 #include "node_logic.h"
@@ -65,6 +66,8 @@ void printHelp() {
   Serial.println("  status       当前读数（JSON）");
   Serial.println("  history [n]  最近 n 个历史点（CSV，默认 10）");
   Serial.println("  net          Wi-Fi、热点和 MQTT 状态");
+  Serial.println("  setup        打开热点，在网页上设置 Wi-Fi 和 MQTT");
+  Serial.println("  forget       清除网页里保存的设置并重启");
   Serial.println("  reboot       重启");
 }
 
@@ -76,10 +79,11 @@ void printNet() {
     if (snap.wifi) Serial.printf("，信号 %ld dBm", static_cast<long>(snap.rssi));
     Serial.println();
   } else {
-    Serial.println("Wi-Fi：未配置（见 secrets.example.h）");
+    Serial.println("Wi-Fi：还没有设置（输入 setup 打开热点，在网页上设置）");
   }
   Serial.printf("热点：%s\n", net::apActive() ? AP_SSID : "关闭");
   Serial.printf("MQTT：%s\n", mqtt::enabled() ? (snap.mqtt ? "已连接" : "未连接") : "未启用");
+  Serial.printf("设置来源：%s\n", node::state().cfgSaved ? "网页（forget 可清除）" : "编译时的 secrets.h / config.h");
 }
 
 void handleLine(const char* line) {
@@ -106,6 +110,22 @@ void handleLine(const char* line) {
     case env::Cmd::Net:
       printNet();
       return;
+    case env::Cmd::Setup:
+      if (WYVERN_SIM) {
+        Serial.println("仿真里没有热点");
+      } else if (net::apActive()) {
+        Serial.printf("热点已经开着：连上 \"%s\" 后访问 http://%s/setup\n", AP_SSID,
+                      WiFi.softAPIP().toString().c_str());
+      } else {
+        net::startAp();
+      }
+      return;
+    case env::Cmd::Forget:
+      store::clear();
+      Serial.println("已清除网页里保存的设置，正在重启");
+      Serial.flush();
+      ESP.restart();
+      return;
     case env::Cmd::Reboot:
       Serial.println("正在重启");
       Serial.flush();
@@ -123,13 +143,16 @@ void setup() {
   pinMode(PIN_STATUS_LED, OUTPUT);
 
   // 节点 ID 用出厂 MAC 的后 3 字节，同一网络里多块板子不会重名
+  node::State& st = node::state();
   const uint64_t efuse = ESP.getEfuseMac();
-  uint8_t mac[6];
-  for (int i = 0; i < 6; ++i) mac[i] = static_cast<uint8_t>(efuse >> (8 * i));
-  env::makeNodeId(node::state().id, sizeof(node::state().id), NODE_NAME, mac);
+  for (int i = 0; i < 6; ++i) st.mac[i] = static_cast<uint8_t>(efuse >> (8 * i));
+  st.cfg = store::compiled();
+  st.cfgSaved = store::load(st.cfg);
+  env::makeNodeId(st.id, sizeof(st.id), st.cfg.name, st.mac);
 
   Serial.printf("\n%s %s，节点 %s，传感器 %s%s\n", PROJECT_NAME, FW_VERSION, node::state().id,
                 sensors::name(), WYVERN_SIM ? "（仿真）" : "");
+  if (st.cfgSaved) Serial.println("[cfg] 使用网页里保存的网络设置（串口输入 forget 可清除）");
   ensureSensor(millis());
   net::begin();
   web::begin();

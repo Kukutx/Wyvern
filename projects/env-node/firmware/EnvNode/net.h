@@ -1,8 +1,10 @@
 #pragma once
 // Wi-Fi：连路由器（失败按指数退避重试），开机一段时间连不上就开热点兜底，连上后自动关热点。
+// 热点开着时带一个 DNS 服务器，把所有域名解析到本机，手机连上热点会自动弹出设置页（web.h）。
 // 连上后启动 mDNS（http://<节点 ID>.local/）和无线升级（设置了 OTA_PASSWORD 时）。
 
 #include <Arduino.h>
+#include <DNSServer.h>
 #include <ESPmDNS.h>
 #include <WiFi.h>
 #if !WYVERN_SIM
@@ -16,8 +18,8 @@
 namespace net {
 
 // 仿真里只连 Velxio 自带的开放网络
-inline const char* ssid() { return WYVERN_SIM ? SIM_WIFI_SSID : WIFI_SSID; }
-inline const char* pass() { return WYVERN_SIM ? "" : WIFI_PASS; }
+inline const char* ssid() { return WYVERN_SIM ? SIM_WIFI_SSID : node::state().cfg.ssid; }
+inline const char* pass() { return WYVERN_SIM ? "" : node::state().cfg.pass; }
 inline bool haveSta() { return ssid()[0] != '\0'; }
 
 struct Link {
@@ -34,22 +36,30 @@ inline Link& link() {
   return l;
 }
 
+inline DNSServer& dns() {
+  static DNSServer d;
+  return d;
+}
+
 inline bool apActive() { return link().ap; }
 inline bool connected() { return link().connected; }
 
+// 打开热点。仿真里没有热点。
 inline void startAp() {
   Link& l = link();
-  if (l.ap) return;
-  WiFi.mode(haveSta() ? WIFI_AP_STA : WIFI_AP);
+  if (l.ap || WYVERN_SIM) return;
+  WiFi.mode(WIFI_AP_STA);  // 保留 STA，热点模式下也能扫描附近的 Wi-Fi
   WiFi.softAP(AP_SSID, AP_PASSWORD);
+  dns().start(53, "*", WiFi.softAPIP());
   l.ap = true;
-  Serial.printf("[net] 热点 \"%s\" 已打开，连上后访问 http://%s/\n", AP_SSID,
+  Serial.printf("[net] 热点 \"%s\" 已打开，连上后访问 http://%s/setup 设置 Wi-Fi\n", AP_SSID,
                 WiFi.softAPIP().toString().c_str());
 }
 
 inline void stopAp() {
   Link& l = link();
   if (!l.ap) return;
+  dns().stop();
   WiFi.softAPdisconnect(true);
   WiFi.mode(WIFI_STA);
   l.ap = false;
@@ -84,8 +94,8 @@ inline void begin() {
   WiFi.setAutoReconnect(false);          // 重连节奏由下面的退避控制
   link().downSinceMs = millis();
   if (!haveSta()) {
-    Serial.println("[net] 没有配置 Wi-Fi（见 secrets.example.h）");
-    if (!WYVERN_SIM) startAp();
+    Serial.println("[net] 还没有设置 Wi-Fi");
+    startAp();
   }
 }
 
@@ -114,7 +124,8 @@ inline void loop() {
                   static_cast<unsigned long>(l.retry.waitMs() / 1000UL));
   }
 
-  if (!up && !WYVERN_SIM && !l.ap && now - l.downSinceMs >= AP_FALLBACK_MS) startAp();
+  if (!up && !l.ap && now - l.downSinceMs >= AP_FALLBACK_MS) startAp();
+  if (l.ap) dns().processNextRequest();
   if (up || l.ap) startServices();
 
 #if !WYVERN_SIM

@@ -2,7 +2,7 @@
 
 设备地址可以是路由器分配的 IP、`http://<节点 ID>.local/`（mDNS，节点 ID 在开机串口日志和网页标题下面），或者热点模式下的 `http://192.168.4.1/`。
 
-所有接口只支持 GET，不需要登录，带 `Access-Control-Allow-Origin: *`，别的网页可以直接读取。设备只应放在可信的局域网里。
+数据接口只支持 GET，不需要登录，带 `Access-Control-Allow-Origin: *`，别的网页可以直接读取。设备只应放在可信的局域网里。设置接口（`/api/config`、`/api/scan`）另有保护，见文末“网络设置”。
 
 数值单位：温度 °C，湿度 %RH，气压 hPa。没有的值写 `null`（如 DHT22 的气压、传感器还没读到数时）。
 
@@ -104,5 +104,56 @@ scrape_configs:
 | `help` | 显示帮助 |
 | `status` | 当前读数，和 `/api/now` 相同的 JSON |
 | `history [n]` | 最近 n 个历史点，CSV，默认 10 个 |
-| `net` | Wi-Fi、热点和 MQTT 状态 |
+| `net` | Wi-Fi、热点和 MQTT 状态，以及设置来自网页还是编译时 |
+| `setup` | 打开热点，在网页上设置 Wi-Fi 和 MQTT |
+| `forget` | 清除网页里保存的设置并重启 |
 | `reboot` | 重启 |
+
+## 网络设置
+
+设置页 `GET /setup` 用下面三个接口。它们都要求：
+
+- 请求头带 `X-Wyvern: 1`，`Host` 是设备自己的地址（热点 IP、局域网 IP 或 `<节点 ID>.local`）。别的网站的页面发不出这样的请求，用来防跨站请求伪造和 DNS 重绑定；
+- 经设备热点访问；或者设了 `OTA_PASSWORD` 时，在局域网里用摘要认证登录（用户名 `admin`，口令是 `OTA_PASSWORD`）。
+
+不满足时返回 `403`，`{"ok":false,"error":"forbidden"}` 或 `{"ok":false,"error":"hotspot_only"}`；需要登录时返回 `401`。
+
+### GET /api/config
+
+当前设置。密码只说明有没有，不返回内容。
+
+```json
+{"ssid":"Home","has_pass":true,"mqtt_host":"192.168.1.10","mqtt_port":1883,"mqtt_user":"ha",
+ "has_mqtt_pass":true,"name":"env-node","via_ap":true,"saved":true}
+```
+
+`saved` 表示当前设置来自网页保存的内容（否则来自编译时的 `secrets.h` / `config.h`）。
+
+### POST /api/config
+
+请求体是表单编码（`ssid=Home&pass=...&mqtt_host=...&mqtt_port=1883&mqtt_user=...&mqtt_pass=...&name=env-node`），`Content-Type` 用 `text/plain`。没提交的字段保持不变。密码留空表示不改，前提是对应的名字（Wi-Fi 名称、MQTT 用户名）没变；名字改了而密码留空，视为没有密码。
+
+| 字段 | 规则 |
+| --- | --- |
+| `ssid` | 最长 32 字节，可以是中文；留空表示不连路由器，只开热点 |
+| `pass` | 空（开放网络），或 8~63 个 ASCII 字符，或 64 位十六进制 |
+| `mqtt_host` | 空（不用 MQTT），或主机名 / IPv4，只含字母、数字、点、连字符 |
+| `mqtt_port` | 1~65535 |
+| `mqtt_user`、`mqtt_pass` | 最长 64 个 ASCII 字符 |
+| `name` | 1~24 个 ASCII 字符，至少一个字母或数字；节点 ID 由它和 MAC 后缀组成 |
+
+成功：`{"ok":true,"restart_ms":1500,"url":"http://kitchen-a1b2c3.local/"}`，设置写入闪存，1.5 秒后重启。字段不合法：`400`，`{"ok":false,"field":"pass"}`，什么都不改。
+
+```bash
+# 连着设备热点时
+curl -H 'X-Wyvern: 1' -H 'Content-Type: text/plain' --data 'ssid=Home&pass=my-password' http://192.168.4.1/api/config
+```
+
+### GET /api/scan[?refresh=1]
+
+附近的 Wi-Fi，同名只留信号最强的，按信号排序。扫描在后台进行（约 3 秒），`scanning` 为 `true` 时过一秒再请求。
+
+```json
+{"scanning":false,"networks":[{"ssid":"Home","rssi":-48,"open":false},{"ssid":"Cafe","rssi":-74,"open":true}]}
+```
+

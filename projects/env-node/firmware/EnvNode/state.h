@@ -8,6 +8,7 @@
 
 #include "config.h"
 #include "node_logic.h"
+#include "provision.h"
 #include "report.h"
 #include "sensors.h"
 
@@ -15,6 +16,9 @@ namespace node {
 
 struct State {
   char id[40] = {0};      // 节点 ID，如 env-node-a1b2c3
+  uint8_t mac[6] = {0};   // 出厂 MAC，节点 ID 的后缀由它来
+  env::NetConfig cfg{};   // 网络设置：网页里保存的，否则是 secrets.h 里编译进去的
+  bool cfgSaved = false;  // cfg 来自网页保存的设置
   char ip[16] = "0.0.0.0";
   env::Recorder<HISTORY_SIZE> history{HISTORY_BUCKET_S * 1000UL};
   env::Health health{SENSOR_FAIL_LIMIT};

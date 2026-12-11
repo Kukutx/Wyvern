@@ -163,7 +163,7 @@ inline void makeNodeId(char* out, size_t cap, const char* name, const uint8_t ma
 
 // ---- 串口命令 ----
 
-enum class Cmd : uint8_t { None, Help, Status, History, Net, Reboot, Unknown };
+enum class Cmd : uint8_t { None, Help, Status, History, Net, Setup, Forget, Reboot, Unknown };
 
 struct Command {
   Cmd cmd;
@@ -201,6 +201,8 @@ inline Command parseCommand(const char* line) {
   if (arg >= 0) return Command{Cmd::Unknown, -1};
   if (strcmp(word, "status") == 0) return Command{Cmd::Status, -1};
   if (strcmp(word, "net") == 0 || strcmp(word, "wifi") == 0) return Command{Cmd::Net, -1};
+  if (strcmp(word, "setup") == 0) return Command{Cmd::Setup, -1};
+  if (strcmp(word, "forget") == 0) return Command{Cmd::Forget, -1};
   if (strcmp(word, "reboot") == 0) return Command{Cmd::Reboot, -1};
   return Command{Cmd::Unknown, -1};
 }

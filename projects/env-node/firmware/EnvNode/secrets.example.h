@@ -1,6 +1,7 @@
 #pragma once
 // 复制为 secrets.h 后填写。secrets.h 已被 .gitignore 排除，不会提交。
-// 不填 Wi-Fi 也能用：设备会打开热点 Wyvern-Env（口令见 config.h），连上后访问 http://192.168.4.1/
+// 这个文件是可选的：不填 Wi-Fi 时设备会打开热点 Wyvern-Env（口令见 config.h），手机连上后在弹出的
+// 设置页（http://192.168.4.1/setup）里选 Wi-Fi、填 MQTT。网页里保存的设置优先于这里的值。
 
 #define WIFI_SSID "your-wifi"
 #define WIFI_PASS "your-password"

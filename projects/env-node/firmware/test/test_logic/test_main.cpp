@@ -218,6 +218,9 @@ static void test_parse_commands() {
   TEST_ASSERT_EQUAL(static_cast<int>(Cmd::Status), static_cast<int>(env::parseCommand(" STATUS \r").cmd));
   TEST_ASSERT_EQUAL(static_cast<int>(Cmd::Net), static_cast<int>(env::parseCommand("wifi").cmd));
   TEST_ASSERT_EQUAL(static_cast<int>(Cmd::Reboot), static_cast<int>(env::parseCommand("reboot").cmd));
+  TEST_ASSERT_EQUAL(static_cast<int>(Cmd::Setup), static_cast<int>(env::parseCommand("Setup").cmd));
+  TEST_ASSERT_EQUAL(static_cast<int>(Cmd::Forget), static_cast<int>(env::parseCommand(" forget ").cmd));
+  TEST_ASSERT_EQUAL(static_cast<int>(Cmd::Unknown), static_cast<int>(env::parseCommand("forget 1").cmd));
 
   const env::Command h = env::parseCommand("history 12");
   TEST_ASSERT_EQUAL(static_cast<int>(Cmd::History), static_cast<int>(h.cmd));

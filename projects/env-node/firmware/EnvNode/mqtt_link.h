@@ -1,6 +1,6 @@
 #pragma once
 // MQTT：定时发布当前读数，连上时发送 Home Assistant 自动发现配置。
-// MQTT_HOST 为空（默认）时整个模块不工作。主题和负载格式见 ../../docs/api.md。
+// 没有设置 MQTT 服务器（默认）时整个模块不工作。主题和负载格式见 ../../docs/api.md。
 
 #include <Arduino.h>
 #include <PubSubClient.h>
@@ -15,7 +15,8 @@
 
 namespace mqtt {
 
-inline bool enabled() { return !WYVERN_SIM && MQTT_HOST[0] != '\0'; }
+inline const env::NetConfig& cfg() { return node::state().cfg; }
+inline bool enabled() { return !WYVERN_SIM && cfg().mqttHost[0] != '\0'; }
 
 struct Link {
   WiFiClient tcp;
@@ -57,7 +58,7 @@ inline void announce() {
   const char* id = node::state().id;
   char url[64];
   snprintf(url, sizeof(url), "http://%s.local/", id);
-  const env::HaDevice dev = {id, NODE_NAME, FW_VERSION, "Wyvern env-node", url, MQTT_TOPIC_PREFIX};
+  const env::HaDevice dev = {id, cfg().name, FW_VERSION, "Wyvern env-node", url, MQTT_TOPIC_PREFIX};
   for (size_t i = 0; i < env::kHaSensorCount; ++i) {
     const env::HaSensor& x = env::kHaSensors[i];
     char topic[128];
@@ -80,8 +81,8 @@ inline void announce() {
 inline bool connect() {
   Link& l = link();
   const char* id = node::state().id;
-  const char* user = MQTT_USER[0] != '\0' ? MQTT_USER : nullptr;
-  const char* pass = MQTT_USER[0] != '\0' ? MQTT_PASS : nullptr;
+  const char* user = cfg().mqttUser[0] != '\0' ? cfg().mqttUser : nullptr;
+  const char* pass = cfg().mqttUser[0] != '\0' ? cfg().mqttPass : nullptr;
   // 遗嘱：断线后服务器替我们把 status 置为 offline，Home Assistant 里实体显示为不可用
   if (!l.client.connect(id, user, pass, l.statusTopic, 1, true, "offline")) return false;
   l.client.publish(l.statusTopic, "online", true);
@@ -99,11 +100,12 @@ inline void begin() {
   compose(l.statusTopic, sizeof(l.statusTopic), [&](env::TextOut<env::BufferSink>& o) {
     env::writeNodeTopic(o, MQTT_TOPIC_PREFIX, id, "status");
   });
-  l.client.setServer(MQTT_HOST, MQTT_PORT);
+  l.client.setServer(cfg().mqttHost, cfg().mqttPort);  // 只保存指针，cfg 一直有效
   l.client.setBufferSize(1024);  // 默认 256 字节放不下自动发现配置
   l.client.setKeepAlive(30);
   l.client.setSocketTimeout(5);
-  Serial.printf("[mqtt] 服务器 %s:%d，状态主题 %s\n", MQTT_HOST, MQTT_PORT, l.stateTopic);
+  Serial.printf("[mqtt] 服务器 %s:%u，状态主题 %s\n", cfg().mqttHost, static_cast<unsigned>(cfg().mqttPort),
+                l.stateTopic);
 }
 
 inline void loop() {

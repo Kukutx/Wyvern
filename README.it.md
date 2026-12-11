@@ -17,7 +17,7 @@ La documentazione dei singoli progetti è in cinese. Questo README e la [version
 <!-- projects:start -->
 | Progetto | Scheda | Descrizione |
 | --- | --- | --- |
-| [env-node](projects/env-node/) | ESP32 + BME280 / DHT22 | Nodo ambientale: temperatura, umidità e pressione, grafici delle ultime 24 ore nel browser, integrazione con Prometheus e Home Assistant, hotspot di riserva |
+| [env-node](projects/env-node/) | ESP32 + BME280 / DHT22 | Nodo ambientale: temperatura, umidità e pressione, grafici delle ultime 24 ore nel browser, integrazione con Prometheus e Home Assistant, Wi-Fi e MQTT configurabili dal telefono, hotspot di riserva |
 | [plant-waterer](projects/plant-waterer/) | Arduino Uno + sensore di umidità del terreno | Irrigatore automatico: annaffia a piccole dosi quando il terreno è secco, con protezione per serbatoio vuoto, guasto del sensore e limite giornaliero, display LCD e simulazione gratuita su Velxio |
 <!-- projects:end -->
 

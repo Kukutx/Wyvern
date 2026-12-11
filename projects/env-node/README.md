@@ -2,7 +2,7 @@
 
 一块 ESP32 加一个 BME280（或 DHT22），放在房间、阳台或仓库里记录温度、湿度和气压。浏览器打开设备地址就能看实时数值和最近 24 小时的曲线；也可以接入 Home Assistant、Prometheus/Grafana，或者把数据导出成 CSV。
 
-不需要电脑一直开着，也不依赖云服务。没有路由器时，设备会自己开热点，手机连上就能看。
+不需要电脑一直开着，也不依赖云服务。Wi-Fi 和 MQTT 可以在手机上设置，不用改代码重新编译；没有路由器时，设备会自己开热点，手机连上就能看。
 
 | 项目 | 内容 |
 | --- | --- |
@@ -17,6 +17,7 @@
 - 网页仪表盘：当前温度、湿度、气压、露点，所选时间段的最低值和最高值，1 / 6 / 24 小时曲线，鼠标或手指移到曲线上显示具体数值。界面有中文、English、Italiano 三种语言，跟随系统深色模式，不需要外网。
 - 数据接口：`/api/now`（当前读数）、`/api/history`（历史）、`/api/history.csv`（下载 CSV）、`/metrics`（Prometheus），格式见 [docs/api.md](docs/api.md)。
 - MQTT（可选）：定时发布读数，并通过自动发现直接出现在 Home Assistant 里。
+- 网页配网：手机连上设备热点会自动弹出设置页，从扫描到的列表里选 Wi-Fi、填密码，MQTT 也在这里填；设置存在闪存里，重启不丢。密码不会在网页上显示。
 - 热点兜底：开机 2 分钟还连不上路由器，就打开热点 `Wyvern-Env`；路由器恢复后热点自动关闭。
 - 局域网域名：`http://<节点 ID>.local/`，节点 ID 形如 `env-node-a1b2c3`，后 6 位来自芯片 MAC，多块板子不会重名。
 - 无线升级（可选）：设置口令后可以不插 USB 更新固件。
@@ -52,12 +53,22 @@ DHT22 的接法、摆放位置的建议见 [docs/wiring.md](docs/wiring.md)。�
 ## 烧录
 
 1. 用 VS Code（装好 PlatformIO 插件）打开 `projects/env-node/firmware` 文件夹。
-2. 复制 `EnvNode/secrets.example.h` 为 `EnvNode/secrets.h`，填写 Wi-Fi 名和密码。要接 MQTT 或开无线升级，也在这里填。这个文件不会进仓库。
+2. （可选）复制 `EnvNode/secrets.example.h` 为 `EnvNode/secrets.h`，把 Wi-Fi、MQTT 写进固件，开无线升级也在这里填口令。这个文件不会进仓库。不建这个文件也行：第一次开机时在手机上设置，见下面的“第一次设置”。
 3. 用 DHT22 的话，把 `EnvNode/config.h` 里的 `SENSOR_KIND` 改成 `SENSOR_KIND_DHT22`。
 4. 运行 `pio run -t upload` 上传。一直卡在 `Connecting...` 时按住板子上的 BOOT 键。
 5. `pio device monitor` 打开串口，看到 `READY` 即启动成功。连上 Wi-Fi 后会打印 IP，例如 `[net] 已连接 "MyWiFi"，IP 192.168.1.50，信号 -61 dBm`。
 
 也可以用 Arduino IDE 打开 `firmware/EnvNode/EnvNode.ino`：开发板选 ESP32 Dev Module，在库管理器里装 Adafruit BME280 Library、DHT sensor library、PubSubClient（会提示一并安装 Adafruit Unified Sensor 和 Adafruit BusIO，都装上）。
+
+## 第一次设置
+
+1. 设备开机后没有可用的 Wi-Fi 设置时，会打开热点 `Wyvern-Env`（口令 `wyvern123`，在 `config.h` 里改）。
+2. 手机连上这个热点，系统一般会自动弹出设置页；没弹出就在浏览器打开 `http://192.168.4.1/setup`。
+3. 点“扫描”从列表里选你的 Wi-Fi，填密码；要接 Home Assistant 就展开“MQTT”填服务器地址。保存后设备重启并连上路由器，页面会显示新的访问地址。
+
+以后换路由器、改密码也是同样的步骤：设备连不上 Wi-Fi 两分钟后会自己打开热点。网页里保存的设置优先于 `secrets.h`；串口输入 `forget` 清除，回到编译时的设置。
+
+为了安全，设置只能在连着设备热点时修改；在 `secrets.h` 里设了 `OTA_PASSWORD` 的话，也可以在局域网里打开 `http://<地址>/setup`，用用户名 `admin` 和这个口令登录后修改。
 
 ## 使用
 
@@ -114,10 +125,10 @@ BME280 出厂精度约 ±1°C、±3%RH，DHT22 约 ±0.5°C、±2~5%RH，个体�
 
 ```bash
 cd firmware
-pio test -e native     # 纯逻辑单元测试（读数检查、历史、退避、命令解析、各种输出格式），不需要开发板
+pio test -e native     # 纯逻辑单元测试（读数检查、历史、退避、命令解析、配网表单、各种输出格式），不需要开发板
 ```
 
-`firmware/fuzz/` 里是模糊测试：任意串口输入都不能越界，命令解析不受大小写和空白影响，JSON 字符串转义后能原样解回，数值格式和节点 ID 始终合法。运行方法见 [固件约定](../../docs/firmware-guide.md#模糊测试)。
+`firmware/fuzz/` 里是模糊测试：任意串口输入和网页表单都不能越界，表单不能把设置改成不合法的样子，给网页的设置里不会带出密码，命令解析不受大小写和空白影响，JSON 字符串转义后能原样解回，数值格式和节点 ID 始终合法。运行方法见 [固件约定](../../docs/firmware-guide.md#模糊测试)。
 
 开 PR 或合并到 master 后，GitHub Actions 会跑单元测试，并编译真板固件、带 `secrets.h` 的版本和仿真固件，配置在 [`.github/workflows/env-node.yml`](../../.github/workflows/env-node.yml)。
 
@@ -137,7 +148,8 @@ python tools/wyvern.py sim-pack env-node    # 在仓库根目录运行，打包�
 
 - **串口提示 `找不到 bme280`**：先查 SDA/SCL 是否接反；再确认模块是 BME280 而不是 BMP280（BMP280 没有湿度，芯片 ID 不同，库会拒绝）。两种模块外观几乎一样，BME280 的芯片是方形，BMP280 是长方形。
 - **温度比实际高**：传感器离 ESP32 太近，或者装在不通风的盒子里。见 [docs/wiring.md](docs/wiring.md#摆放)。
-- **一直连不上 Wi-Fi**：ESP32 只支持 2.4GHz；Wi-Fi 名和密码区分大小写；`net` 命令可以看当前状态。
+- **一直连不上 Wi-Fi**：ESP32 只支持 2.4GHz；Wi-Fi 名和密码区分大小写；`net` 命令可以看当前状态和设置来源。等两分钟热点打开后，按“第一次设置”重新填一遍。
+- **连上热点后没有弹出设置页**：在浏览器里手动打开 `http://192.168.4.1/setup`。有的手机要先关掉移动数据。
 - **热点连上了但打不开网页**：手机可能因为“这个网络没有互联网”自动切回了移动数据，在提示里选“保持连接”。
 - **曲线有断开的地方**：那段时间传感器没读到数，或者设备重启过（历史在内存里，重启清空）。
 
@@ -164,11 +176,13 @@ env-node/
     │   ├── web_page.h         # 仪表盘页面
     │   ├── mqtt_link.h        # MQTT 与 Home Assistant 自动发现
     │   ├── state.h            # 运行状态
+    │   ├── config_store.h     # 网页保存的设置（闪存）
+    │   ├── provision.h        # 网页配网：表单解析与校验（纯逻辑）
     │   ├── env_math.h         # 读数检查、校准、露点（纯逻辑）
     │   ├── history.h          # 历史压缩与环形缓冲（纯逻辑）
     │   ├── node_logic.h       # 退避、健康判断、分桶、命令解析（纯逻辑）
     │   ├── text_out.h         # 文本输出工具（纯逻辑）
     │   └── report.h           # JSON、CSV、Prometheus、自动发现格式（纯逻辑）
     ├── test/                  # pio test -e native
-    └── fuzz/                  # 模糊测试：串口命令、JSON 转义、数值格式、节点 ID
+    └── fuzz/                  # 模糊测试：串口命令、配网表单、JSON 转义、数值格式、节点 ID
 ```
