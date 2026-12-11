@@ -109,3 +109,37 @@ def test_http_car_token_only_in_header():
         server.shutdown()
     with pytest.raises(CarError, match="连不上"):
         HttpCar("http://127.0.0.1:9", timeout=0.5).status()
+
+
+def test_http_camera_capture_with_token():
+    from wyvern_ai.camera import HttpCamera
+
+    jpeg = b"\xff\xd8\xff\xe0fakejpeg"
+    seen = []
+
+    class H(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_GET(self):
+            seen.append((self.path, self.headers.get("X-Token")))
+            if self.headers.get("X-Token") != "s3cret":
+                self.send_response(401)
+                self.end_headers()
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "image/jpeg")
+            self.end_headers()
+            self.wfile.write(jpeg)
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{server.server_address[1]}"
+    try:
+        img = HttpCamera(url, token="s3cret").capture()
+        assert img.media_type == "image/jpeg" and img.data == jpeg
+        assert seen[-1] == ("/capture", "s3cret")
+        with pytest.raises(CarError, match="口令"):
+            HttpCamera(url).capture()
+    finally:
+        server.shutdown()
