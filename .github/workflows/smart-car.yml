@@ -2,6 +2,7 @@ name: smart-car
 
 on:
   push:
+    branches: [master]   # PR 分支靠 pull_request 触发，避免每次推送跑两遍
     paths:
       - "projects/smart-car/**"
       - "libraries/Wyvern/**"
