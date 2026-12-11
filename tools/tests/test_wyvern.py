@@ -31,6 +31,8 @@ def make_repo(tmp: Path) -> Path:
     """在临时目录里搭一个最小仓库：模板、工具、根 README。"""
     root = tmp / "repo"
     shutil.copytree(REPO / "templates", root / "templates")
+    # 模板固件依赖共享库 Wyvern，新项目总会引用它
+    shutil.copytree(REPO / "libraries" / "Wyvern", root / "libraries" / "Wyvern")
     (root / "projects").mkdir()
     (root / "README.md").write_text(MIN_README, encoding="utf-8")
     # 模板里链接到的仓库级文档，放空壳即可
@@ -157,6 +159,7 @@ class NewProjectTest(unittest.TestCase):
                         self.assertNotIn("__sketch__", str(f))
                 ini = (proj / "firmware" / "platformio.ini").read_text(encoding="utf-8")
                 self.assertIn(f"board = {preset['board']}", ini)
+                self.assertEqual(ini.count("Wyvern=symlink://../../../libraries/Wyvern"), 2)  # 真板和 native 环境
                 self.assertIn(f"default_envs = {board}", ini)
                 self.assertEqual("[env:sim]" in ini, bool(preset["velxio_kind"]))
                 wf = (self.root / ".github" / "workflows" / f"{name}.yml").read_text(encoding="utf-8")
@@ -189,8 +192,10 @@ class NewProjectTest(unittest.TestCase):
         self.assertEqual(code, 0, out)
         ini = (self.root / "projects" / "with-lib" / "firmware" / "platformio.ini").read_text(encoding="utf-8")
         self.assertIn("WyvernCore=symlink://../../../libraries/WyvernCore", ini)
+        self.assertIn("Wyvern=symlink://../../../libraries/Wyvern\n", ini)  # 默认的共享库还在
         wf = (self.root / ".github" / "workflows" / "with-lib.yml").read_text(encoding="utf-8")
-        self.assertIn('"libraries/**"', wf)
+        self.assertEqual(wf.count('      - "libraries/WyvernCore/**"\n'), 2)  # push 和 pull_request 都触发
+        self.assertEqual(wf.count('      - "libraries/Wyvern/**"\n'), 2)
 
     def test_rows_added_to_every_translated_readme(self):
         (self.root / "README.en.md").write_text(MIN_README, encoding="utf-8")
@@ -393,10 +398,12 @@ class SimPackTest(unittest.TestCase):
         lib.mkdir(parents=True)
         (lib / "WyvernCore.h").write_text("#pragma once\n", encoding="utf-8")
         ini = self.root / "projects" / "lcd" / "firmware" / "platformio.ini"
-        text = ini.read_text(encoding="utf-8").replace(
-            "monitor_speed = 115200\n",
-            "monitor_speed = 115200\nlib_deps =\n"
-            "    marcoschwartz/LiquidCrystal_I2C@^1.1.4\n"
+        default_lib = "lib_deps =\n    Wyvern=symlink://../../../libraries/Wyvern\n"
+        text = ini.read_text(encoding="utf-8")
+        self.assertIn(default_lib, text)
+        text = text.replace(
+            default_lib,
+            default_lib + "    marcoschwartz/LiquidCrystal_I2C@^1.1.4\n"
             "    adafruit/DHT sensor library @ ^1.4.6\n"
             "    WyvernCore=symlink://../../../libraries/WyvernCore\n",
             1,
@@ -405,6 +412,12 @@ class SimPackTest(unittest.TestCase):
         files = self.pack("lcd")
         self.assertIn("LiquidCrystal_I2C\nDHT sensor library\n", files["libraries.txt"])
         self.assertIn("WyvernCore.h", files)
+        self.assertIn("wyvern_text.h", files)  # 默认的共享库也平铺进去
+        # 平铺后指向打包文件的尖括号 include 改成引号，其余（核心、外部库）不动
+        self.assertIn('#include "Wyvern.h"', files["Lcd.ino"])
+        self.assertIn("#include <Arduino.h>", files["Lcd.ino"])
+        self.assertIn('#include "wyvern_text.h"', files["app.h"])
+        self.assertIn('#include "wyvern_timing.h"', files["Wyvern.h"])
         (self.root / "projects" / "lcd" / "sim" / "libraries.txt").write_text(
             "# 网页版里的库名\nLiquidCrystal I2C\n", encoding="utf-8"
         )
