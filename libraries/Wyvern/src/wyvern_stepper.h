@@ -21,8 +21,11 @@ namespace wyvern {
 
 class StepPlanner {
  public:
-  // 最高速度（步/秒），必须大于 0
-  void setMaxSpeed(float stepsPerSec) { maxSpeed_ = stepsPerSec > 0.0f ? stepsPerSec : 1.0f; }
+  // 最高速度（步/秒），限制在 0.001~1000000；不大于 0 或 NaN 时取 1
+  void setMaxSpeed(float stepsPerSec) {
+    // 步距 1000000 / 速度 要放进 32 位微秒数
+    maxSpeed_ = stepsPerSec > 0.0f ? (stepsPerSec < 0.001f ? 0.001f : (stepsPerSec > 1e6f ? 1e6f : stepsPerSec)) : 1.0f;
+  }
   // 加速度（步/秒²），0 = 不加减速
   void setAcceleration(float stepsPerSec2) { accel_ = stepsPerSec2 > 0.0f ? stepsPerSec2 : 0.0f; }
 
@@ -35,7 +38,8 @@ class StepPlanner {
       target_ = pos_;
       return;
     }
-    long dist = accel_ > 0.0f ? static_cast<long>(ceilf(speed_ * speed_ / (2.0f * accel_))) : 0;
+    float d = accel_ > 0.0f ? ceilf(speed_ * speed_ / (2.0f * accel_)) : 0.0f;
+    long dist = d < 1e9f ? static_cast<long>(d) : 1000000000L;  // 加速度极小时刹车距离可能超出 long
     target_ = pos_ + (speed_ > 0.0f ? dist : -dist);
   }
 

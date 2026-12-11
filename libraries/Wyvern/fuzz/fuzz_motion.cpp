@@ -17,6 +17,7 @@
 #include "wyvern_drive_goal.h"
 #include "wyvern_filter.h"
 #include "wyvern_numeric.h"
+#include "wyvern_odometry.h"
 #include "wyvern_pid.h"
 #include "wyvern_quadrature.h"
 #include "wyvern_stepper.h"
@@ -245,6 +246,13 @@ void fuzzMixing(FuzzInput& fdp) {
   long v = fdp.ConsumeIntegral<int32_t>();
   long m = mapRange(v, inLo, inHi, outLo, outHi);
   CHECK(m >= std::min(outLo, outHi) && m <= std::max(outLo, outHi));
+
+  // 里程换算：任意 float（含 NaN、无穷、极大值）都不能做超范围转换，结果非负
+  float cm = fdp.ConsumeFloatingPointInRange<float>(-3e38f, 3e38f);
+  float mpt = fdp.ConsumeBool() ? NAN : fdp.ConsumeFloatingPointInRange<float>(-1.0f, 1e30f);
+  float track = fdp.ConsumeFloatingPointInRange<float>(-1e30f, 1e30f);
+  CHECK(ticksForDistance(cm, mpt) >= 0);
+  CHECK(ticksForSpin(cm, track, mpt) >= 0);
 }
 
 void fuzzDriveGoal(FuzzInput& fdp) {

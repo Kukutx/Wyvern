@@ -27,6 +27,8 @@
 - `parseLongArg` / `parseFloatArg`：开头是换行等空白时会被接受；`parseFloatArg` 接受十六进制和溢出成 inf 的值。现在按文法先检查，各平台结果一致。
 - `DriveGoal`：超时判断改用无符号经过时间，超过 2^31 ms 的超时不再立刻判超时。闭环纠偏先限幅再乘，脉冲差很大时不会溢出（结果不变）。
 - `QuadratureDecoder::errors()` 计满后停在 65535，不回绕。
+- `ticksForDistance` / `ticksForSpin`：输入极大、无穷时 float 转 long 越界（未定义行为），现在取 32 位上限；NaN 返回 0。
+- `StepPlanner`：`setMaxSpeed` 限制在 0.001~1000000 步/秒，避免步距放不进 32 位；加速度极小时 `stop()` 的刹车距离取上限。
 
 ## 0.1.0（2026-12-11）
 

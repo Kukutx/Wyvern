@@ -194,6 +194,28 @@ void test_stepper_constant_speed_and_stop() {
   TEST_ASSERT_EQUAL(expected, q.position());
 }
 
+// 极端参数下不做超范围的 float→整数转换（clang 的 UBSan 会报）
+void test_stepper_extreme_parameters_stay_defined() {
+  StepPlanner p;
+  p.setMaxSpeed(1e-9f);  // 取下限 0.001 步/秒：步距 10^9 微秒仍放得进 32 位
+  p.setAcceleration(0);
+  p.moveTo(3);
+  TEST_ASSERT_EQUAL(1, p.poll(0));
+  TEST_ASSERT_EQUAL_FLOAT(0.001f, p.speed());
+  TEST_ASSERT_EQUAL(0, p.poll(900000000u));
+  TEST_ASSERT_EQUAL(1, p.poll(1000000000u));
+
+  StepPlanner q;
+  q.setMaxSpeed(1e12f);  // 取上限 10^6 步/秒
+  q.setAcceleration(0);
+  q.moveTo(10);
+  q.poll(0);
+  TEST_ASSERT_EQUAL_FLOAT(1e6f, q.speed());
+  q.setAcceleration(1e-6f);  // 刹车距离 10^12 / (2 × 10^-6)，超出 long：取上限
+  q.stop();
+  TEST_ASSERT_EQUAL(1000000000L, q.target() - q.position());
+}
+
 void test_stepper_reverses_after_stopping() {
   StepPlanner p;
   p.setMaxSpeed(1000);
@@ -410,6 +432,7 @@ int main() {
   RUN_TEST(test_stepper_trapezoid_reaches_target);
   RUN_TEST(test_stepper_short_move_is_triangle_and_symmetric);
   RUN_TEST(test_stepper_constant_speed_and_stop);
+  RUN_TEST(test_stepper_extreme_parameters_stay_defined);
   RUN_TEST(test_stepper_reverses_after_stopping);
   RUN_TEST(test_thermistor);
   RUN_TEST(test_logger_levels_and_format);

@@ -141,6 +141,11 @@ void test_ticks_math() {
   TEST_ASSERT_EQUAL(98, ticksForDistance(-50, mpt));
   TEST_ASSERT_EQUAL(20, ticksForSpin(90, 130, mpt));  // 轮距 130mm 原地转 90°
   TEST_ASSERT_EQUAL(0, ticksForDistance(50, 0.0f));
+  // 超出 32 位范围取上限，NaN 取 0，不做未定义的转换
+  TEST_ASSERT_EQUAL(2147483520L, ticksForDistance(1e30f, mpt));
+  TEST_ASSERT_EQUAL(2147483520L, ticksForSpin(INFINITY, 130, mpt));
+  TEST_ASSERT_EQUAL(0, ticksForDistance(NAN, mpt));
+  TEST_ASSERT_EQUAL(0, ticksForSpin(90, 130, NAN));
   TEST_ASSERT_EQUAL_FLOAT(0.0f, mmPerTick(65.0f, 0));
 }
 

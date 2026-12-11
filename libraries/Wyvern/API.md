@@ -247,7 +247,7 @@ goal.start(DriveGoal::Straight, +1, ticksForDistance(50, mpt), 150, left.count()
 
 - `const float kPi = 3.14159265f`
 - `inline float mmPerTick(float wheelDiameterMm, int ticksPerRev)`：每个脉冲对应的轮子行程（mm）。ticksPerRev 按实际计数的边沿算：20 槽码盘上下沿都计就是 40。
-- `inline long ticksForDistance(float cm, float mmPerTickV)`：走 cm 厘米需要的脉冲数（四舍五入，不分方向）
+- `inline long ticksForDistance(float cm, float mmPerTickV)`：走 cm 厘米需要的脉冲数（四舍五入，不分方向；超出 32 位范围时取上限）
 - `inline long ticksForSpin(float deg, float trackMm, float mmPerTickV)`：原地转 deg 度时每个轮子需要的脉冲数：轮子沿半径为轮距一半的圆弧走
 - `inline float wrap360(float deg)`：把角度归一到 [0, 360)。用 fmodf，输入再大也不会循环很多次。
 - `inline float angleDiff(float to, float from)`：两个角度之差，归一到 (-180, 180]：从 from 转到 to，正数右转
@@ -575,7 +575,7 @@ void loop() { motor.run(micros()); }  // loop 里不要有 delay，否则步子�
 
 ### `class StepPlanner`
 
-- `void setMaxSpeed(float stepsPerSec)`：最高速度（步/秒），必须大于 0
+- `void setMaxSpeed(float stepsPerSec)`：最高速度（步/秒），限制在 0.001~1000000；不大于 0 或 NaN 时取 1
 - `void setAcceleration(float stepsPerSec2)`：加速度（步/秒²），0 = 不加减速
 - `void moveTo(long target)`
 - `void move(long delta)`

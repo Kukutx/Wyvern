@@ -15,21 +15,29 @@ struct Pose {
 
 const float kPi = 3.14159265f;
 
+namespace detail {
+// 非负数四舍五入成 long。超过 32 位范围时取上限、NaN 和负数取 0：float 直接转换超范围是未定义行为
+inline long roundTicks(float v) {
+  if (!(v >= 0.0f)) return 0;
+  return v < 2147483520.0f ? static_cast<long>(v + 0.5f) : 2147483520L;
+}
+}  // namespace detail
+
 // 每个脉冲对应的轮子行程（mm）。ticksPerRev 按实际计数的边沿算：20 槽码盘上下沿都计就是 40。
 inline float mmPerTick(float wheelDiameterMm, int ticksPerRev) {
   return ticksPerRev > 0 ? kPi * wheelDiameterMm / static_cast<float>(ticksPerRev) : 0.0f;
 }
 
-// 走 cm 厘米需要的脉冲数（四舍五入，不分方向）
+// 走 cm 厘米需要的脉冲数（四舍五入，不分方向；超出 32 位范围时取上限）
 inline long ticksForDistance(float cm, float mmPerTickV) {
-  return mmPerTickV > 0.0f ? static_cast<long>(fabsf(cm) * 10.0f / mmPerTickV + 0.5f) : 0;
+  return mmPerTickV > 0.0f ? detail::roundTicks(fabsf(cm) * 10.0f / mmPerTickV) : 0;
 }
 
 // 原地转 deg 度时每个轮子需要的脉冲数：轮子沿半径为轮距一半的圆弧走
 inline long ticksForSpin(float deg, float trackMm, float mmPerTickV) {
   if (mmPerTickV <= 0.0f) return 0;
   float arcMm = kPi * trackMm * fabsf(deg) / 360.0f;
-  return static_cast<long>(arcMm / mmPerTickV + 0.5f);
+  return detail::roundTicks(arcMm / mmPerTickV);
 }
 
 // 把角度归一到 [0, 360)。用 fmodf，输入再大也不会循环很多次。
