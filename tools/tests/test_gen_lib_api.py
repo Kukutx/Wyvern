@@ -109,6 +109,8 @@ def make_lib(root: Path, headers: dict[str, str] | None = None) -> Path:
     files = {"Demo.h": UMBRELLA, "demo_math.h": MATH, "demo_hw.h": HW, **(headers or {})}
     for name, text in files.items():
         (lib / "src" / name).write_text(text, encoding="utf-8")
+    (lib / "examples" / "Blink").mkdir(parents=True)
+    (lib / "README.md").write_text("`demo_math.h`、`demo_hw.h`；示例 `Blink`\n", encoding="utf-8")
     return lib
 
 
@@ -145,6 +147,14 @@ def test_reports_header_missing_from_table_and_includes(tmp_path):
     _, problems = gen.render(lib)
     assert any("模块表里没有 demo_new.h" in p for p in problems)
     assert any("没有 #include demo_new.h" in p for p in problems)
+
+
+def test_reports_header_and_example_missing_from_readme(tmp_path):
+    lib = make_lib(tmp_path)
+    (lib / "examples" / "Fade").mkdir()
+    (lib / "README.md").write_text("`demo_math.h`；示例 `Blink`\n", encoding="utf-8")
+    _, problems = gen.render(lib)
+    assert problems == ["README.md 没有提到 `demo_hw.h`", "README.md 没有提到示例 `Fade`"]
 
 
 def test_internal_header_is_not_required(tmp_path):

@@ -11,7 +11,7 @@
 更深缩进的下一行是它的续行。
 模块分组和一句话简介取自主头文件（library.properties 的 includes=，如 Wyvern.h）开头的模块表；
 --check 同时检查：每个有公开声明的 src/*.h 都在模块表里、都被主头文件 #include（只有 namespace detail
-的内部头文件除外），API.md 与生成结果一致。
+的内部头文件除外）；README.md 提到了每个公开头文件和每个示例（写成 `名字`）；API.md 与生成结果一致。
 
 用法：
   python tools/gen_lib_api.py                         # 重新生成 libraries/*/API.md
@@ -472,6 +472,12 @@ def render(lib: Path) -> tuple[str, list[str]]:
         if h not in includes:
             problems.append(f"{umbrella_name} 没有 #include {h}")
     problems += [f"{umbrella_name} 的模块表列了不存在的 {h}" for h in sorted(listed - set(headers))]
+    readme = lib / "README.md"
+    if readme.is_file():
+        text = readme.read_text(encoding="utf-8")
+        problems += [f"README.md 没有提到 `{h}`" for h in headers if f"`{h}`" not in text]
+        examples = sorted(p.name for p in (lib / "examples").glob("*/") if p.is_dir())
+        problems += [f"README.md 没有提到示例 `{e}`" for e in examples if f"`{e}`" not in text]
 
     version = props.get("version", "?")
     out = [
