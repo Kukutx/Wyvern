@@ -481,13 +481,13 @@
   },
   "mapHint": {
     "zh": "点地图添加途经点，按住拖动画路线。",
-    "en": "Tap the map to add waypoints, or drag to draw a route.",
-    "it": "Tocca la mappa per aggiungere punti, oppure trascina per disegnare un percorso."
+    "en": "Tap the map to add waypoints, or press and drag to draw a route.",
+    "it": "Tocca la mappa per aggiungere punti, oppure tieni premuto e trascina per disegnare un percorso."
   },
   "mapHintNav": {
     "zh": "点地图添加途经点，按住拖动画路线；会按地图绕开障碍。",
-    "en": "Tap the map to add waypoints, or drag to draw a route. The car plans around known obstacles.",
-    "it": "Tocca la mappa per aggiungere punti, oppure trascina per disegnare un percorso. L'auto aggira gli ostacoli noti."
+    "en": "Tap the map to add waypoints, or press and drag to draw a route. The car plans around known obstacles.",
+    "it": "Tocca la mappa per aggiungere punti, oppure tieni premuto e trascina per disegnare un percorso. L'auto aggira gli ostacoli noti."
   },
   "routeGo": {
     "zh": "出发",
@@ -545,19 +545,19 @@
     "it": "Percorso non completato: {e}"
   },
   "goPlace": {
-    "zh": "去 {name}",
-    "en": "Go to {name}",
-    "it": "Vai a {name}"
+    "zh": "去「{name}」",
+    "en": "Go to “{name}”",
+    "it": "Vai a «{name}»"
   },
   "placeRun": {
-    "zh": "正在前往 {name}",
-    "en": "Heading to {name}",
-    "it": "In viaggio verso {name}"
+    "zh": "正在前往「{name}」",
+    "en": "Heading to “{name}”",
+    "it": "In viaggio verso «{name}»"
   },
   "placeDone": {
-    "zh": "已到达 {name}",
-    "en": "Arrived at {name}",
-    "it": "Arrivata a {name}"
+    "zh": "已到达「{name}」",
+    "en": "Arrived at “{name}”",
+    "it": "Arrivata a «{name}»"
   },
   "err_manual": {
     "zh": "正在手动驾驶，松开方向键 1 秒后再试。",
@@ -753,5 +753,50 @@
     "zh": "还没有小车位置，稍后再试",
     "en": "No car position yet, try again shortly",
     "it": "Posizione dell'auto non ancora disponibile, riprova tra poco"
+  },
+  "places": {
+    "zh": "去：",
+    "en": "Go to:",
+    "it": "Vai a:"
+  },
+  "obj_沙发": {
+    "zh": "沙发",
+    "en": "Sofa",
+    "it": "Divano"
+  },
+  "obj_茶几": {
+    "zh": "茶几",
+    "en": "Coffee table",
+    "it": "Tavolino"
+  },
+  "obj_书架": {
+    "zh": "书架",
+    "en": "Bookshelf",
+    "it": "Libreria"
+  },
+  "obj_红杯子": {
+    "zh": "红杯子",
+    "en": "Red cup",
+    "it": "Tazza rossa"
+  },
+  "obj_蓝球": {
+    "zh": "蓝球",
+    "en": "Blue ball",
+    "it": "Palla blu"
+  },
+  "obj_黄色玩具箱": {
+    "zh": "黄色玩具箱",
+    "en": "Yellow toy box",
+    "it": "Portagiochi giallo"
+  },
+  "obj_绿植": {
+    "zh": "绿植",
+    "en": "Plant",
+    "it": "Pianta"
+  },
+  "obj_内墙": {
+    "zh": "内墙",
+    "en": "Inner wall",
+    "it": "Parete interna"
   }
 }

@@ -127,6 +127,8 @@
 #mapCard.expanded #map { touch-action: pinch-zoom; width: min(100%, calc(100dvh - var(--top-h, 64px) - 200px)); min-width: 240px; max-width: 760px; }
 :root.map-big { overflow: hidden; }
 .places { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.places { align-items: center; }
+.places .label { margin-right: 2px; }
 .places .chip { min-height: 30px; font-size: 12px; }
 .route { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .route .note { flex: 1 0 100%; font-size: 12px; }

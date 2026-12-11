@@ -186,9 +186,13 @@ function tag(ctx, g, x, y, text, color) {
   ctx.textBaseline = 'bottom';
   ctx.lineWidth = 3 * g.dpr;
   ctx.strokeStyle = col('--surface-2');
-  ctx.strokeText(text, g.X(x), g.Y(y) - 7 * g.dpr);
+  // 靠边的标签整体挪回画布内，长译名也不会被截掉
+  const half = ctx.measureText(text).width / 2 + 3 * g.dpr;
+  const tx = Math.min(Math.max(g.X(x), half), ctx.canvas.width - half);
+  const ty = Math.max(g.Y(y) - 7 * g.dpr, 14 * g.dpr);
+  ctx.strokeText(text, tx, ty);
   ctx.fillStyle = color;
-  ctx.fillText(text, g.X(x), g.Y(y) - 7 * g.dpr);
+  ctx.fillText(text, tx, ty);
 }
 
 function drawMap() {
@@ -237,7 +241,7 @@ function drawMap() {
       ctx.lineTo(X(x2), Y(y2));
       ctx.stroke();
     });
-    world.objects.forEach(o => tag(ctx, g, o.x, o.y, o.name, col('--dim')));
+    world.objects.forEach(o => tag(ctx, g, o.x, o.y, STRINGS['obj_' + o.name] ? t('obj_' + o.name) : o.name, col('--dim')));
   }
   // 走过的轨迹
   if (trail.length > 1) {
@@ -367,9 +371,13 @@ function renderPlaces() {
   if (box.dataset.key === key) return;
   box.dataset.key = key;
   box.textContent = '';
+  box.append(el('span', 'label', t('places')));
+  // 按钮上只写地点名（各语言不用处理冠词、格），完整说法放在无障碍名称和提示里
   places.forEach(p => {
-    const b = el('button', 'chip', t('goPlace', { name: p.name }));
+    const b = el('button', 'chip', p.name);
     b.type = 'button';
+    b.title = t('goPlace', { name: p.name });
+    b.setAttribute('aria-label', b.title);
     b.disabled = routeBusy();
     b.addEventListener('click', () => startJob('api/place', { name: p.name }));
     box.append(b);

@@ -109,10 +109,10 @@ def test_go_to_remembered_place(gateway, probe):
     rt.toolbox.call("remember_place", {"name": "门口"})
     rt.motion.move(40)
     page = p.page
-    chip = page.locator("#places .chip:text-is('去 门口')")
+    chip = page.locator("#places .chip[aria-label='去「门口」']")
     chip.wait_for(timeout=5000)
     chip.click()
-    page.wait_for_selector(".toast:text-is('已到达 门口')", timeout=30000)
+    page.wait_for_selector(".toast:text-is('已到达「门口」')", timeout=30000)
     x, y, _ = rt.motion.pose()["xyh"]
     assert abs(x) < 12 and abs(y) < 12
 

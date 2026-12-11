@@ -68,3 +68,12 @@ def test_missing_translation_fails(tmp_path, monkeypatch):
     monkeypatch.setattr(build, "WEB", tmp_path)
     with pytest.raises(build.BuildError, match="缺少 it"):
         build.load_strings(build.PAGES["car"])
+
+
+def test_builtin_scene_objects_are_translated():
+    """模拟器内置场景的物体名会画在网关地图上，非中文界面要能显示对应译名。"""
+    world = pytest.importorskip("wyvern_ai.world")
+    strings = build.load_strings(build.PAGES["gateway"])
+    names = {o["name"] for make in world.BUILTIN.values() for o in make().objects()}
+    missing = sorted(n for n in names if "obj_" + n not in strings)
+    assert not missing, f"gateway strings.json 缺少这些物体的译名：{missing}"
