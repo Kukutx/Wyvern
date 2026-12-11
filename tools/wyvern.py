@@ -78,6 +78,10 @@ BOARD_KEYS = {
     "diagram_id": str,
 }
 
+# 能用 tools/sim/avr-run.mjs 免费本地仿真的 Velxio 开发板，和 avr-run.mjs 的 BOARDS、
+# .github/actions/firmware 里的判断保持一致（tools/tests 里有一致性测试）
+LOCAL_SIM_BOARDS = ("arduino-uno", "arduino-nano")
+
 SKIP_DIRS = {".git", ".pio", ".venv", "venv", "node_modules", "__pycache__", ".pytest_cache", "build"}
 
 
@@ -205,6 +209,7 @@ def build_context(name: str, title: str, board_key: str, preset: dict, libs: lis
         "wifi": preset["wifi"],
         "serial_wait": preset["serial_wait"],
         "sim": bool(preset["velxio_kind"]),
+        "local_sim": preset["velxio_kind"] in LOCAL_SIM_BOARDS,
         "velxio_kind": preset["velxio_kind"],
         "diagram_type": preset["diagram_type"],
         "diagram_id": preset["diagram_id"],

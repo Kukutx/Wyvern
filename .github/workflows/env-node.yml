@@ -11,12 +11,14 @@ on:
       - ".github/workflows/env-node.yml"
       - ".github/actions/firmware/**"
       - "tools/ci/**"
+      - "tools/sim/**"
   pull_request:
     paths:
       - "projects/env-node/**"
       - ".github/workflows/env-node.yml"
       - ".github/actions/firmware/**"
       - "tools/ci/**"
+      - "tools/sim/**"
   workflow_dispatch:
 
 permissions:
@@ -40,4 +42,5 @@ jobs:
           envs: esp32
           secrets-example: EnvNode/secrets.example.h
           sim-env: sim
+          sim-timeout-ms: "20000"  # ESP32 启动加 6 s 采样等待
           velxio-token: ${{ secrets.VELXIO_CLI_TOKEN }}

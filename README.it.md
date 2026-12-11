@@ -6,7 +6,7 @@
 
 [中文](README.md) · [English](README.en.md) · **Italiano**
 
-Wyvern raccoglie progetti hardware ed embedded: sensori, controllo e integrazione hardware–software su Arduino, ESP32, STM32 e RP2040. Tutti i progetti condividono la stessa struttura, la stessa pipeline di build, lo stesso stile di documentazione e gli stessi controlli. Un nuovo progetto si crea con un solo comando; per ogni pull request e ogni commit su master partono i test unitari e la compilazione del firmware e, sulle schede che Velxio sa simulare, la CI verifica anche il progetto di simulazione.
+Wyvern raccoglie progetti hardware ed embedded: sensori, controllo e integrazione hardware–software su Arduino, ESP32, STM32 e RP2040. Tutti i progetti condividono la stessa struttura, la stessa pipeline di build, lo stesso stile di documentazione e gli stessi controlli. Un nuovo progetto si crea con un solo comando; per ogni pull request e ogni commit su master partono i test unitari e la compilazione del firmware e, sulle schede che Velxio sa simulare, la CI verifica anche il progetto di simulazione e, per i progetti Uno e Nano, esegue gratuitamente l'intero scenario di test simulato.
 
 Il nome viene dalla viverna dell'araldica europea: un drago piccolo e agile, con due sole zampe, adatto a dispositivi embedded di piccole dimensioni.
 
@@ -63,7 +63,7 @@ Wyvern/
 │   └── sim/                facoltativo: simulazione Velxio (circuito + passi di test automatici)
 ├── libraries/              librerie Arduino condivise tra progetti, incluse con symlink://
 ├── templates/              modello per nuovi progetti e preset delle schede (boards.json)
-├── tools/                  strumenti del repository: wyvern.py (new, check, BOM, sim-pack) e altri
+├── tools/                  strumenti del repository: wyvern.py (new, check, BOM, sim-pack), sim/ (simulazione locale per Uno e Nano) e altri
 ├── docs/                   documentazione generale
 └── .github/                workflow di CI; i passi di build comuni sono in actions/firmware/
 ```

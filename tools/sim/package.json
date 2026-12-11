@@ -1,0 +1,12 @@
+{
+  "name": "wyvern-sim",
+  "private": true,
+  "description": "Arduino Uno / Nano 项目的本地仿真（avr8js），见 avr-run.mjs",
+  "type": "module",
+  "license": "MIT",
+  "engines": { "node": ">=20" },
+  "dependencies": {
+    "avr8js": "0.21.1",
+    "yaml": "2.9.1"
+  }
+}

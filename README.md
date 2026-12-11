@@ -6,7 +6,7 @@
 
 **中文** · [English](README.en.md) · [Italiano](README.it.md)
 
-Wyvern 是一个硬件与嵌入式开发的项目仓库。Arduino、ESP32、STM32、RP2040 上的传感器、控制和软硬件集成项目都放在这里，共用一套目录约定、构建流程、文档写法和检查工具：新项目一条命令生成，每个 PR 和 master 上的提交都会自动跑单元测试、编译固件，支持仿真的开发板还会检查 Velxio 仿真工程。
+Wyvern 是一个硬件与嵌入式开发的项目仓库。Arduino、ESP32、STM32、RP2040 上的传感器、控制和软硬件集成项目都放在这里，共用一套目录约定、构建流程、文档写法和检查工具：新项目一条命令生成，每个 PR 和 master 上的提交都会自动跑单元测试、编译固件，支持仿真的开发板还会检查 Velxio 仿真工程，Uno 和 Nano 项目的仿真测试场景也会免费完整跑一遍。
 
 名字取自欧洲纹章里的双足飞龙：体型小、动作快，和小型嵌入式设备的特点相近。
 
@@ -61,7 +61,7 @@ Wyvern/
 │   └── sim/                可选：Velxio 仿真工程（电路 + 自动化测试步骤）
 ├── libraries/              多个项目共用的 Arduino 库，项目用 symlink:// 引用
 ├── templates/              新项目模板和开发板预设（boards.json）
-├── tools/                  仓库工具：wyvern.py（新建、检查、物料表、仿真打包）等
+├── tools/                  仓库工具：wyvern.py（新建、检查、物料表、仿真打包）、sim/（Uno / Nano 本地仿真）等
 ├── docs/                   通用文档
 └── .github/                CI 工作流；各项目共用的构建步骤在 actions/firmware/
 ```

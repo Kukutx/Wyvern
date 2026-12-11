@@ -14,6 +14,7 @@
 | STM32（Blue Pill、Black Pill 等） | 仅 velxio.dev 网页版 | 付费计划；免费账号每个系列有 3 次试用 |
 | CI 自动仿真（`velxio-cli run`） | Velxio 服务器 | 付费计划（含 CI 分钟数） |
 | CI 工程检查（`velxio-cli lint`） | 本机或 CI 上 | 免费，不需要账号和网络 |
+| Uno / Nano 场景本地运行（[`tools/sim`](../tools/sim/avr-run.mjs)，avr8js） | 本机或 CI 上 | 免费，不需要账号和网络 |
 
 计划和价格会调整，以 [velxio.dev](https://velxio.dev/) 为准（本文依据 2026 年 12 月的官方文档）。
 
@@ -136,16 +137,42 @@ velxio-cli login         # 运行仿真需要登录付费账号
 velxio-cli run .         # 按 scenario.yaml 运行
 ```
 
+## 免费的本地仿真（Uno / Nano）
+
+Uno 和 Nano 项目的场景可以不登录 Velxio，在本机或 CI 里直接跑。[`tools/sim/avr-run.mjs`](../tools/sim/avr-run.mjs) 用 [avr8js](https://github.com/wokwi/avr8js)（Wokwi 和 Velxio 网页版的 AVR 内核同源）运行编译好的 `.hex`，读同一份 `velxio.toml`、`diagram.json`、`scenario.yaml`：
+
+```bash
+cd tools/sim && npm ci && cd ../..                    # 一次性安装，需要 Node.js 20 或更新
+cd projects/plant-waterer/firmware && pio run -e sim && cd ../../..
+node tools/sim/avr-run.mjs projects/plant-waterer/sim --timeout 30000
+```
+
+每一步成功会打印 `ok … at 3.214 s`，失败时打印原因、最后一段串口输出和 LCD 屏幕内容，退出码为 1。`--timeout` 和 `velxio-cli run` 一样，是整个场景的仿真时间预算（毫秒，默认 10000）；`--echo` 同时打印固件的串口输出。
+
+它覆盖的范围比 Velxio 小：
+
+| 支持 | 不支持 |
+| --- | --- |
+| 开发板引脚、串口收发、定时器、EEPROM | 板载外设以外的传感器模型（DHT22、超声波等） |
+| 电位器（`set-control … value`，0–1023 对应 0–5 V） | 截图比较（`take-screenshot` 跳过，改为打印 LCD 文字） |
+| 按键（`set-control … pressed`，按接线判断高低电平） | `expect-pin` 检查元件引脚（只支持开发板引脚） |
+| LCD1602 I2C（应答 I2C，还原屏幕文字） | ESP32、RP2040、STM32 |
+
+用到不支持的元件或步骤时会直接报错，不会悄悄跳过。场景要在两边都能跑，就只用上表左列的元件和步骤；需要更复杂的电路时，项目照常写 Velxio 场景，本地仿真只对 Uno / Nano 生效。
+
 ## 在 CI 里自动仿真
 
 每个项目的工作流在编译后都会：
 
 1. 编译 `sim` 环境的固件；
 2. 运行 `velxio-cli lint`，检查仿真工程（免费）；
-3. 如果仓库配置了 `VELXIO_CLI_TOKEN`，在 Velxio 上按 `scenario.yaml` 跑一遍，失败则 CI 失败；没有配置则跳过这一步；
-4. 打包网页版工程，上传为构建产物。
+3. Uno / Nano 项目用上一节的本地仿真按 `scenario.yaml` 跑一遍（免费），失败则 CI 失败；
+4. 如果仓库配置了 `VELXIO_CLI_TOKEN`，在 Velxio 上也跑一遍，失败则 CI 失败；没有配置则跳过这一步；
+5. 打包网页版工程，上传为构建产物。
 
-开启第 3 步：
+两种运行共用工作流里的 `sim-timeout-ms`（仿真时间预算，默认 10000 毫秒），场景较长的项目在自己的工作流里调大。
+
+开启第 4 步：
 
 1. 在 velxio.dev 订阅包含 CI 分钟数的计划。
 2. 运行 `velxio-cli login --ci --name wyvern`，它会打印一次令牌。
@@ -167,3 +194,4 @@ CI 用的 velxio-cli 版本和校验值固定在 [`tools/ci/install-velxio-cli.s
 
 - Velxio 官方文档（velxio.dev/docs，源码仓库 velxio/velxio_docs）：开发板支持、WiFi 仿真、CI、`velxio.toml` 和场景格式，2026 年 12 月查阅。
 - Velxio 网页版导入 Wokwi 格式 zip 的规则来自其开源前端代码（`frontend/src/utils/wokwiZip.ts`）。
+- 本地仿真里元件的引脚名、控制量和 LCD 的 I2C 接法对照 Velxio 前端的元件定义；`--timeout` 和 `wait-serial` 的语义对照 Velxio CI 文档（预算是整个场景的仿真时间，`wait-serial` 从上一次匹配之后开始找）。

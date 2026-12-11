@@ -118,7 +118,7 @@
 | ESP32、ESP32-S3、ESP32-C3 | Velxio 服务器上的 QEMU | 免费可用，免费计划单次运行有时长限制 |
 | STM32 系列 | 仅 velxio.dev 网页版 | 需要付费计划 |
 
-CI 里的自动仿真（`velxio-cli run`）需要付费计划的令牌；`velxio-cli lint` 免费。详见 [Velxio 仿真](velxio.md)。以上情况为 2026 年 12 月查阅 Velxio 文档所得，计划和限制可能调整，以[官网](https://velxio.dev/)为准。
+CI 里在 Velxio 上自动仿真（`velxio-cli run`）需要付费计划的令牌；`velxio-cli lint` 免费；Uno 和 Nano 的测试场景另有免费的本地仿真（avr8js），CI 每次都跑。详见 [Velxio 仿真](velxio.md)。以上情况为 2026 年 12 月查阅 Velxio 文档所得，计划和限制可能调整，以[官网](https://velxio.dev/)为准。
 
 ## 新增开发板预设
 

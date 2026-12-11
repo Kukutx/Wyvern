@@ -21,7 +21,7 @@
 - **按键**：短按手动浇一次，浇水时短按停止；长按 2 秒解除锁定。
 - **LCD1602（可选）**：显示湿度、阈值、当前阶段和剩余时间。
 - **串口命令行**：查看状态（JSON）、改参数、校准传感器。
-- 可以在 Velxio 里免费仿真：电位器当湿度传感器，LED 当水泵。
+- 可以在 Velxio 里免费仿真：电位器当湿度传感器，LED 当水泵；CI 每次都会把自动测试场景完整跑一遍。
 
 ## 物料清单
 
@@ -136,7 +136,7 @@ cd firmware
 pio test -e native     # 纯逻辑单元测试：状态机、参数校验、按键、命令解析、LCD 排版，不需要开发板
 ```
 
-开 PR 或合并到 master 后，GitHub Actions 会跑单元测试，并编译真板固件和仿真固件，配置在 [`.github/workflows/plant-waterer.yml`](../../.github/workflows/plant-waterer.yml)。
+开 PR 或合并到 master 后，GitHub Actions 会跑单元测试，编译真板固件和仿真固件，再用本地仿真把 `sim/scenario.yaml` 完整跑一遍，配置在 [`.github/workflows/plant-waterer.yml`](../../.github/workflows/plant-waterer.yml)。
 
 ## 仿真
 
@@ -148,7 +148,14 @@ python tools/wyvern.py sim-pack plant-waterer   # 在仓库根目录运行，生
 
 打开 [velxio.dev](https://velxio.dev/)，导入生成的 zip 后点运行。电路里电位器代替湿度传感器（数值越大越湿），蓝色 LED 代替水泵，另外接了按键和 LCD。仿真版把开泵改成 2 秒、渗透 5 秒、间隔 1 分钟，方便观察。把电位器调到三分之一左右，几秒后 LED 就会亮。
 
-`sim/scenario.yaml` 是自动测试：先让土变干，确认 D7 输出高电平，再让土变湿，确认一轮正常结束；然后模拟短按按键和串口 `stop`。详见 [docs/velxio.md](../../docs/velxio.md)。
+`sim/scenario.yaml` 是自动测试：先让土变干，确认 D7 输出高电平，再让土变湿，确认一轮正常结束；然后模拟短按按键和串口 `stop`。它不需要 Velxio 账号，本机也能跑：
+
+```bash
+cd tools/sim && npm ci && cd ../..   # 在仓库根目录运行，一次性安装
+node tools/sim/avr-run.mjs projects/plant-waterer/sim --timeout 30000
+```
+
+详见 [docs/velxio.md](../../docs/velxio.md)。
 
 ## 常见问题
 

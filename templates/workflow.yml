@@ -11,6 +11,7 @@ on:
       - ".github/workflows/{{name}}.yml"
       - ".github/actions/firmware/**"
       - "tools/ci/**"
+      - "tools/sim/**"
 {{#libs}}
       - "libraries/**"
 {{/libs}}
@@ -20,6 +21,7 @@ on:
       - ".github/workflows/{{name}}.yml"
       - ".github/actions/firmware/**"
       - "tools/ci/**"
+      - "tools/sim/**"
 {{#libs}}
       - "libraries/**"
 {{/libs}}

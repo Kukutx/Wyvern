@@ -147,6 +147,9 @@ class NewProjectTest(unittest.TestCase):
                 for f in wifi_files:
                     self.assertEqual((proj / "firmware" / sketch / f).exists(), preset["wifi"], f)
                 self.assertEqual((proj / "sim" / "velxio.toml").exists(), bool(preset["velxio_kind"]))
+                local_sim = preset["velxio_kind"] in wyvern.LOCAL_SIM_BOARDS
+                proj_readme = (proj / "README.md").read_text(encoding="utf-8")
+                self.assertEqual("tools/sim/avr-run.mjs" in proj_readme, local_sim)
                 for f in proj.rglob("*"):
                     if f.is_file():
                         text = f.read_text(encoding="utf-8")
@@ -441,6 +444,22 @@ class RepoTest(unittest.TestCase):
     def test_repository_is_clean(self):
         report = wyvern.run_check(REPO)
         self.assertEqual(report.errors, [])
+
+    def test_local_sim_boards_agree(self):
+        """wyvern.py、tools/sim/avr-run.mjs 和 CI 复合动作对“哪些板能本地仿真”的判断一致。"""
+        import re
+
+        expected = set(wyvern.LOCAL_SIM_BOARDS)
+        runner = (REPO / "tools" / "sim" / "avr-run.mjs").read_text(encoding="utf-8")
+        m = re.search(r"const BOARDS = \{([^}]*)\}", runner)
+        self.assertIsNotNone(m)
+        self.assertEqual(set(re.findall(r"'([a-z0-9-]+)':", m.group(1))), expected)
+        action = (REPO / ".github" / "actions" / "firmware" / "action.yml").read_text(encoding="utf-8")
+        m = re.search(r"^\s*([a-z0-9|-]+)\) ;;$", action, re.M)
+        self.assertIsNotNone(m)
+        self.assertEqual(set(m.group(1).split("|")), expected)
+        kinds = {p["velxio_kind"] for p in wyvern.load_boards(REPO).values()}
+        self.assertLessEqual(expected, kinds)
 
 
 if __name__ == "__main__":

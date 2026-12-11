@@ -1,5 +1,5 @@
 # 所有项目共用的固件构建步骤：单元测试 → 编译 → （可选）带 secrets.h 再编译一次
-# → （可选）Velxio 仿真 → 上传固件。各项目的工作流只传参数，见 templates/workflow.yml。
+# → （可选）仿真（Uno / Nano 本地 avr8js；有令牌时 Velxio）→ 上传固件。各项目的工作流只传参数，见 templates/workflow.yml。
 name: Wyvern firmware
 description: PlatformIO 单元测试、编译、Velxio 仿真和固件上传
 
@@ -23,7 +23,7 @@ inputs:
     description: 仿真工程目录（含 velxio.toml），相对项目目录
     default: sim
   sim-timeout-ms:
-    description: 仿真的模拟时间上限（毫秒）
+    description: 仿真的模拟时间预算（毫秒），本地仿真和 Velxio 共用
     default: "10000"
   velxio-token:
     description: Velxio CI 令牌；留空则只做 velxio-cli lint，不运行仿真
@@ -113,6 +113,21 @@ runs:
       working-directory: ${{ inputs.project }}/${{ inputs.sim-dir }}
       run: velxio-cli lint .
 
+    - name: 本地仿真（Uno / Nano，avr8js，免费）
+      if: inputs.sim-env != ''
+      shell: bash
+      working-directory: ${{ inputs.project }}/${{ inputs.sim-dir }}
+      env:
+        TIMEOUT_MS: ${{ inputs.sim-timeout-ms }}
+      run: |
+        board=$(sed -n 's/^board *= *"\(.*\)".*/\1/p' velxio.toml)
+        case "$board" in
+          arduino-uno|arduino-nano) ;;
+          *) echo "$board 不是 AVR 开发板，本地仿真跳过"; exit 0 ;;
+        esac
+        npm ci --prefix "$GITHUB_WORKSPACE/tools/sim" --ignore-scripts --no-audit --no-fund
+        node "$GITHUB_WORKSPACE/tools/sim/avr-run.mjs" . --timeout "$TIMEOUT_MS"
+
     - name: 在 Velxio 上运行仿真
       if: inputs.sim-env != '' && inputs.velxio-token != ''
       shell: bash
@@ -125,7 +140,7 @@ runs:
     - name: 仿真未运行的原因
       if: inputs.sim-env != '' && inputs.velxio-token == ''
       shell: bash
-      run: echo "仓库没有配置 VELXIO_CLI_TOKEN，只做了 lint。需要在 CI 里跑仿真时见 docs/velxio.md。"
+      run: echo "仓库没有配置 VELXIO_CLI_TOKEN，Velxio 上只做了 lint（Uno / Nano 项目已在上一步本地仿真）。需要在 CI 里跑 Velxio 仿真时见 docs/velxio.md。"
 
     - name: 打包 Velxio 网页版工程
       id: simpack
