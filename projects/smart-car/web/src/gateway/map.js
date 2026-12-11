@@ -18,6 +18,8 @@ let drawing = null;              // 正在拖动画的线
 let view = null;                 // 视野 {cx, cy, half}，只扩不缩，清除轨迹时重置
 let mapData = null;              // api/map 的结果
 let gridImg = null;              // 栅格渲染成的离屏画布
+let gridKey = '';                // 上次渲染的栅格（内容没变就不重画）
+let cursor = null;               // 键盘操作地图时的十字光标（地图坐标）
 let mapTimer = 0;
 
 const maxPoints = () => +info.max_path_points || 20;
@@ -92,9 +94,12 @@ function addPose(p, d) {
 }
 
 // 栅格：每格一个有符号字节，>occ 是障碍，<-occ 是空地，其余没探过（透明）
-function renderGrid() {
+function renderGrid(force) {
   const g = mapData && mapData.grid;
-  if (!g) { gridImg = null; return; }
+  if (!g) { gridImg = null; gridKey = ''; return; }
+  const key = [g.x0, g.y0, g.w, g.h, g.cells].join();
+  if (key === gridKey && gridImg && !force) return;
+  gridKey = key;
   const raw = atob(g.cells);
   const off = document.createElement('canvas');
   off.width = g.w;
@@ -258,6 +263,20 @@ function drawMap() {
     ctx.setLineDash([]);
     route.forEach(([x, y], i) => dot(ctx, g, x, y, 8, col('--accent'), i + 1));
   }
+  // 键盘光标：地图有焦点时显示
+  if (cursor && document.activeElement === canvas) {
+    const cx = X(cursor[0]);
+    const cy = Y(cursor[1]);
+    const s = 10 * dpr;
+    ctx.strokeStyle = col('--accent-ink');
+    ctx.lineWidth = 2 * dpr;
+    ctx.beginPath();
+    ctx.moveTo(cx - s, cy);
+    ctx.lineTo(cx + s, cy);
+    ctx.moveTo(cx, cy - s);
+    ctx.lineTo(cx, cy + s);
+    ctx.stroke();
+  }
   if (!lastPose) return;
   // 超声波测距线
   const h = lastPose.heading * Math.PI / 180;
@@ -350,6 +369,9 @@ function addPoints(pts) {
   renderRoute();
 }
 
+// “1 个途经点”和“3 个途经点”在英语、意大利语里单复数不同
+const pointsText = n => t(n === 1 ? 'routePoint1' : 'routePoints', { n });
+
 function renderRoute() {
   const runningNow = job && job.state === 'run';
   // 路线或去地点进行中时，“出发”变成“停车”
@@ -365,7 +387,7 @@ function renderRoute() {
   let text;
   if (runningNow && job.kind === 'place') text = t('placeRun', { name: job.place });
   else if (runningNow) text = t('routeRun', { d: job.done, n: job.total });
-  else if (route.length) text = t('routePoints', { n: route.length });
+  else if (route.length) text = pointsText(route.length);
   else text = t(info.navigation ? 'mapHintNav' : 'mapHint');
   if ($('#routeInfo').textContent !== text) $('#routeInfo').textContent = text;
   drawMap();
@@ -465,6 +487,36 @@ function setMapBig(on) {
 }
 $('#mapBig').addEventListener('click', () => setMapBig(!$('#mapCard').classList.contains('expanded')));
 
+// 键盘：地图获得焦点后方向键移动十字光标（按住 Shift 步子大些），Enter 或空格在光标处加途经点，Backspace 撤销
+const CURSOR_STEP_CM = 10;
+canvas.addEventListener('focus', () => {
+  if (!cursor && lastPose) cursor = [lastPose.x, lastPose.y];
+  drawMap();
+});
+canvas.addEventListener('blur', () => drawMap());
+canvas.addEventListener('keydown', e => {
+  if (e.altKey || e.ctrlKey || e.metaKey) return;
+  const step = CURSOR_STEP_CM * (e.shiftKey ? 5 : 1);
+  const move = { ArrowUp: [0, step], ArrowDown: [0, -step], ArrowLeft: [-step, 0], ArrowRight: [step, 0] }[e.key];
+  if (move) {
+    const c = cursor || (lastPose ? [lastPose.x, lastPose.y] : [0, 0]);
+    cursor = clampPoint([c[0] + move[0], c[1] + move[1]]);
+    announce(t('mapCursor', { x: num(cursor[0]), y: num(cursor[1]) }));
+    drawMap();
+  } else if ((e.key === 'Enter' || e.key === ' ') && cursor && lastPose) {
+    addPoints([cursor]);
+    announce(pointsText(route.length));
+  } else if (e.key === 'Backspace' && route.length) {
+    route.pop();
+    renderRoute();
+    announce(pointsText(route.length));
+  } else {
+    return;
+  }
+  e.preventDefault();
+  e.stopPropagation();
+});
+
 $('#routeUndo').addEventListener('click', () => { route.pop(); renderRoute(); });
 $('#routeClear').addEventListener('click', () => { route = []; renderRoute(); });
 $('#routeGo').addEventListener('click', () => {
@@ -509,7 +561,7 @@ hooks.status.push(s => {
   renderRoute();
 });
 hooks.info.push(() => { view = null; loadMap(); renderRoute(); });
-hooks.theme.push(() => { cssCache = null; renderGrid(); drawMap(); });
+hooks.theme.push(() => { cssCache = null; renderGrid(true); drawMap(); });
 hooks.lang.push(() => { renderPlaces(); renderRoute(); });
 hooks.reset.push(() => { trail = []; view = null; drawMap(); });
 if (window.ResizeObserver) new ResizeObserver(() => drawMap()).observe(canvas);

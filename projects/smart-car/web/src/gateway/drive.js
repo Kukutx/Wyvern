@@ -102,7 +102,9 @@ const typing = () => {
   const a = document.activeElement;
   if (!a) return false;
   // 分段选择（radiogroup）用方向键切换选项，不能同时开车
-  return a.tagName === 'TEXTAREA' || a.tagName === 'INPUT' || a.tagName === 'SELECT' || a.isContentEditable || !!a.closest('[role=radiogroup]');
+  // 地图有焦点时方向键移动光标，WASD 也不开车
+  return a.tagName === 'TEXTAREA' || a.tagName === 'INPUT' || a.tagName === 'SELECT' || a.isContentEditable ||
+    !!a.closest('[role=radiogroup]') || a.id === 'map';
 };
 addEventListener('keydown', e => {
   if (!DRIVE_KEYS[e.code] || e.altKey || e.ctrlKey || e.metaKey || typing() || $('#settings').open || $('#driveCard').hidden) return;

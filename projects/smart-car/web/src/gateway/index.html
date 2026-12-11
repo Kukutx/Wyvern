@@ -97,7 +97,7 @@
       <div class="card panel" id="mapCard" hidden>
         <div class="panel-head"><span class="label" id="mapTitle">地图</span><button id="clearTrail" class="link-btn" type="button" data-t="clearTrail">清除轨迹</button>
           <button id="mapBig" class="icon-btn sm" type="button" aria-pressed="false" data-t-tip="mapBig"><svg class="i"><use href="#i-expand"/></svg></button></div>
-        <canvas id="map" role="img" data-t-aria="mapAria"></canvas>
+        <canvas id="map" role="img" tabindex="0" data-t-aria="mapAria"></canvas>
         <div id="pose" class="pose"></div>
         <p class="note warn" id="mapWarn" hidden data-t="mapUnreliable"></p>
         <div class="places" id="places" hidden></div>
@@ -182,6 +182,7 @@
       <span><kbd>Esc</kbd></span><span data-t="keyStop"></span>
       <span><kbd>/</kbd></span><span data-t="keyFocus"></span>
       <span><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd></span><span data-t="keyDrive"></span>
+      <span><kbd>↑</kbd> <kbd>Enter</kbd></span><span data-t="keyMap"></span>
     </div>
     <p><button id="resetBtn" class="btn ghost" type="button"><svg class="i"><use href="#i-reset"/></svg><span data-t="resetAll">恢复默认设置</span></button></p>
   </div>

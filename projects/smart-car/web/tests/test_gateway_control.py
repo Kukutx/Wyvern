@@ -284,3 +284,27 @@ def test_enlarged_map_keeps_estop_and_draws_with_plain_drag(gateway, probe):
     page.wait_for_selector("#mapCard:not(.expanded)")
     assert page.evaluate("() => document.documentElement.classList.contains('map-big')") is False
     assert p.errors == [], p.errors
+
+
+def test_keyboard_adds_waypoints_on_focused_map(gateway, probe):
+    rt, p = open_page(gateway, probe, locale="en-US")
+    page = p.page
+    page.wait_for_selector("#mapCard:not([hidden])")
+    page.locator("#map").focus()
+    for _ in range(2):
+        page.keyboard.press("Shift+ArrowUp")
+    page.keyboard.press("Enter")
+    assert page.text_content("#routeInfo") == "1 waypoint"
+    page.keyboard.press("ArrowRight")
+    page.keyboard.press(" ")
+    assert page.text_content("#routeInfo") == "2 waypoints"
+    page.keyboard.down("w")                     # 地图有焦点时 WASD 不开车
+    page.wait_for_timeout(300)
+    page.keyboard.up("w")
+    assert not moving(rt)
+    page.keyboard.press("Backspace")
+    assert page.text_content("#routeInfo") == "1 waypoint"
+    page.click("#routeGo")
+    page.wait_for_selector(".toast:text-is('Route complete')", timeout=30000)
+    y = rt.motion.pose()["xyh"][1]
+    assert 85 < y < 115                         # 向前 100cm

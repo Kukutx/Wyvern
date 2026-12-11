@@ -733,5 +733,20 @@
     "zh": "放大地图",
     "en": "Enlarge map",
     "it": "Ingrandisci la mappa"
+  },
+  "mapCursor": {
+    "zh": "光标 ({x}, {y}) cm",
+    "en": "Cursor ({x}, {y}) cm",
+    "it": "Cursore ({x}, {y}) cm"
+  },
+  "keyMap": {
+    "zh": "地图选中时：方向键移动光标，Enter 加途经点，Backspace 撤销",
+    "en": "With the map focused: arrows move the cursor, Enter adds a waypoint, Backspace undoes",
+    "it": "Con la mappa selezionata: le frecce spostano il cursore, Invio aggiunge un punto, Backspace annulla"
+  },
+  "routePoint1": {
+    "zh": "1 个途经点",
+    "en": "1 waypoint",
+    "it": "1 punto"
   }
 }
