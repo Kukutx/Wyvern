@@ -28,7 +28,7 @@ class Calibration:
     deg_per_s: float = 120.0
 
     @classmethod
-    def load(cls, path: Path) -> Calibration:
+    def load(cls, path: Path) -> "Calibration":
         if path.exists():
             data = json.loads(path.read_text(encoding="utf-8"))
             return cls(**{k: data[k] for k in ("speed", "cm_per_s", "deg_per_s") if k in data})
