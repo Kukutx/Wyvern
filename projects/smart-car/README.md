@@ -134,7 +134,7 @@ wyvern-ai web --car http://wyvern-car.local       # 连真车，浏览器打开 
 | SG90 舵机云台（超声波装在上面） | `ENABLE_SERVO` | 信号 GPIO17，电源接 5V | `/api/scan` 左右扫描测距，AI 用来找空旷方向 |
 | 三路循迹模块（TCRT5000） | `ENABLE_LINE` | 左 GPIO21、中 GPIO22、右 GPIO23 | `/api/line` 沿黑线行驶 |
 | 车载摄像头（ESP32-CAM） | 独立板子 | 只接 5V 和 GND | AI 的 `look` 工具，手机看实时画面，见 [camera/](camera/) |
-| 离线语音遥控器（ESP32-S3 + INMP441） | 独立板子 | 见 [voice/](voice/) | 说 “Hi ESP, go forward” 直接控车，不用电脑和网络 |
+| 离线语音遥控器（ESP32-S3 + INMP441） | 独立板子 | 见 [voice/](voice/) | 说“你好小智，前进”直接控车，不用电脑和网络（另有英文版） |
 
 码盘的轮径、轮距（`WHEEL_DIAMETER_MM`、`TRACK_WIDTH_MM`）按实物量一下填进 `config.h`，转角才准。
 `/api/info` 会告诉调用方当前固件开了哪些模块和各项限值。
@@ -163,7 +163,7 @@ smart-car/
 ├── ai-bridge/               # 电脑端 AI 网关（Python）
 ├── web/                     # 遥控页和 AI 网关页的源码、构建脚本、假固件、浏览器测试
 ├── camera/                  # 车载摄像头固件（ESP32-CAM）
-├── voice/                   # 离线语音遥控器固件（ESP32-S3 + ESP-SR）
+├── voice/                   # 离线语音遥控器：zh-idf/ 中文（ESP-IDF）、WyvernVoice/ 英文（Arduino）
 └── firmware/
     ├── platformio.ini       # esp32dev（真板）、esp32dev-full（全部模块）、esp32dev-sim（仿真）、native（单元测试）
     ├── SmartCar/            # 固件源码，也是 Arduino IDE 草图目录
