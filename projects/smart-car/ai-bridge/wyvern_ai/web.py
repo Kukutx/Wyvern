@@ -105,6 +105,13 @@ def web_manifest(page: str) -> bytes:
     return json.dumps(data, ensure_ascii=False).encode("utf-8")
 
 
+def int_in(v: object, lo: int, hi: int) -> int | None:
+    """JSON 里的整数并且在 [lo, hi] 内才返回；布尔值、小数、Infinity 都不算。"""
+    if isinstance(v, bool) or not isinstance(v, int) or not lo <= v <= hi:
+        return None
+    return v
+
+
 def is_loopback(host: str) -> bool:
     if host in ("localhost", ""):
         return True
@@ -381,13 +388,9 @@ def make_handler(rt: Runtime, token: str = "", extra_hosts: frozenset[str] = fro
             data = self._read_json()
             if data is None:
                 return
-            try:
-                x, y, speed = (int(data[k]) for k in ("x", "y", "speed"))
-                if not (-100 <= x <= 100 and -100 <= y <= 100 and 20 <= speed <= 100):
-                    raise ValueError
-                if isinstance(data["x"], bool) or isinstance(data["y"], bool):
-                    raise ValueError
-            except (KeyError, TypeError, ValueError):
+            x, y = int_in(data.get("x"), -100, 100), int_in(data.get("y"), -100, 100)
+            speed = int_in(data.get("speed"), 20, 100)
+            if x is None or y is None or speed is None:
                 self._error(400, "bad_args", "需要整数 x、y（-100..100）和 speed（20..100）")
                 return
             try:
@@ -434,11 +437,12 @@ def make_handler(rt: Runtime, token: str = "", extra_hosts: frozenset[str] = fro
             if len(text) > MAX_TEXT:
                 self._error(400, "too_long", f"指令超过 {MAX_TEXT} 字")
                 return
-            if pilot.manual_active():
-                self._error(409, "manual", "正在手动驾驶，松开方向键 1 秒后再发")
-                return
             if not chat_lock.acquire(blocking=False):
                 self._error(409, "busy", "上一条指令还在执行")
+                return
+            if pilot.manual_active():          # 拿到锁之后再看：手动驾驶的指令也在锁里发
+                chat_lock.release()
+                self._error(409, "manual", "正在手动驾驶，松开方向键 1 秒后再发")
                 return
             pilot.task = "chat"
             try:

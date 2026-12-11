@@ -120,8 +120,10 @@ function httpGet(path, timeout) {
 }
 
 const INFO_RETRY_MS = 3000;
+let infoTimer = 0;
 
 function loadInfo() {
+  clearTimeout(infoTimer);
   link.infoTried = true;
   httpGet('api/info', 2500).then(i => {
     info = i || {};
@@ -130,7 +132,11 @@ function loadInfo() {
     renderStatus();
   }, err => {
     // 旧固件没有这个接口（404）就算了；暂时连不上时过一会儿再取（走 WebSocket 时不会有别的 HTTP 请求触发它）
-    if (err.status !== 404) setTimeout(loadInfo, INFO_RETRY_MS);
+    if (err.status === 404) return;
+    infoTimer = setTimeout(() => {
+      if (document.hidden || link.auth) link.infoTried = false;   // 回到前台或口令改好后再取
+      else loadInfo();
+    }, INFO_RETRY_MS);
   });
 }
 
@@ -541,6 +547,11 @@ function releaseAll() {
 function hardStop() {
   releaseAll();
   sendStop();
+  // 停车指令 0,0 不会让固件退出循迹，循迹中要另外调用 /api/stop
+  if (lineMine || (st && st.mode === 'line')) {
+    lineLease(false);
+    httpGet('api/stop').then(onStatus, () => {});
+  }
 }
 
 $('#stop').addEventListener('click', () => {
@@ -560,6 +571,7 @@ document.addEventListener('visibilitychange', () => {
   keepAwake();
   link.wsTries = 0;
   connectWs();
+  if (!link.infoTried) loadInfo();
 });
 addEventListener('pagehide', releaseAll);
 addEventListener('blur', releaseAll);
@@ -657,10 +669,10 @@ $('#tokenForm').addEventListener('submit', e => {
   token = $('#optToken').value.trim();
   saveToken(localStorage, TOKEN_KEY, token);
   link.auth = false;
-  link.infoTried = false;
   link.wsTries = 0;
   dropWs();
   connectWs();
+  loadInfo();
   toast(t('tokenSaved'));
 });
 

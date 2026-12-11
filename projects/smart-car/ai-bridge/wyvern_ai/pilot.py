@@ -178,15 +178,19 @@ class Pilot:
     # ------------------------------------------------------------------ 手动驾驶
     def drive(self, x: int, y: int, speed: int) -> CarStatus:
         """手动驾驶一小段（DRIVE_LEASE_MS）。x=y=0 表示松手停车。"""
-        if self.lock.locked():
+        # 发指令期间拿着锁：AI 指令和路线不会在检查之后、发出之前插进来抢电机
+        if not self.lock.acquire(blocking=False):
             raise PilotBusy("busy", "AI 或地图路线正在控制小车，先急停或等它结束")
-        if x == 0 and y == 0:
-            self._manual_at = -math.inf
-            return self.rt.car.stop()
-        st = self.rt.car.drive(x, y, speed, DRIVE_LEASE_MS, avoid=True)
-        self._manual_at = self.clock()
-        self.rt.motion.mark_pose_unreliable()
-        return st
+        try:
+            if x == 0 and y == 0:
+                self._manual_at = -math.inf
+                return self.rt.car.stop()
+            st = self.rt.car.drive(x, y, speed, DRIVE_LEASE_MS, avoid=True)
+            self._manual_at = self.clock()
+            self.rt.motion.mark_pose_unreliable()
+            return st
+        finally:
+            self.lock.release()
 
     # ------------------------------------------------------------------ 路线、地点
     def plan(self, points: list, navigate: bool) -> list[tuple[float, float]]:
@@ -239,6 +243,13 @@ class Pilot:
     def _start(self, state: TaskState, calls: list[tuple[str, dict]]) -> TaskState:
         if not self.lock.acquire(blocking=False):
             raise PilotBusy("busy", "AI 或地图路线正在控制小车")
+        try:
+            self.check_free_for_auto()       # 拿到锁之后再确认一次，手动驾驶不会在中间插进来
+        except PilotBusy:
+            self.lock.release()
+            raise
+        # 在返回 202 之前开新一轮（会清掉上一次的急停标记）；之后收到的急停都会让路线停下
+        self.rt.toolbox.new_turn()
         self.task = state.kind
         self.job = state
         self._thread = threading.Thread(target=self._run, args=(state, calls), daemon=True)
@@ -248,9 +259,8 @@ class Pilot:
     def _run(self, state: TaskState, calls: list[tuple[str, dict]]) -> None:
         tb = self.rt.toolbox
         try:
-            tb.new_turn()
             for name, args in calls:
-                if self.rt.motion.abort.is_set():      # 两段之间按了急停
+                if self.rt.motion.abort.is_set():      # 刚开始或两段之间按了急停
                     state.state = "aborted"
                     return
                 # 路线是用户在地图上亲手画的：单轮的行驶时长、调用次数上限按每一段算，不按整条路线算

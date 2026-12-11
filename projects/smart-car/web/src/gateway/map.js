@@ -44,8 +44,12 @@ function worldBox() {
   return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
 }
 
+// 只有用键盘（Tab）选中地图时才进入键盘模式；鼠标点地图也会让它获得焦点，但不算
+const mapKeyboard = () => document.activeElement === canvas && canvas.matches(':focus-visible');
+
 function extent() {
   const pts = trail.concat(route.map(([x, y]) => ({ x, y })));
+  if (cursor && mapKeyboard()) pts.push({ x: cursor[0], y: cursor[1] });
   if (job && job.state === 'run') job.targets.forEach(([x, y]) => pts.push({ x, y }));
   if (lastPose) pts.push(lastPose);
   if (mapData) {
@@ -264,7 +268,7 @@ function drawMap() {
     route.forEach(([x, y], i) => dot(ctx, g, x, y, 8, col('--accent'), i + 1));
   }
   // 键盘光标：地图有焦点时显示
-  if (cursor && document.activeElement === canvas) {
+  if (cursor && mapKeyboard()) {
     const cx = X(cursor[0]);
     const cy = Y(cursor[1]);
     const s = 10 * dpr;
@@ -503,9 +507,13 @@ canvas.addEventListener('keydown', e => {
     cursor = clampPoint([c[0] + move[0], c[1] + move[1]]);
     announce(t('mapCursor', { x: num(cursor[0]), y: num(cursor[1]) }));
     drawMap();
-  } else if ((e.key === 'Enter' || e.key === ' ') && cursor && lastPose) {
-    addPoints([cursor]);
-    announce(pointsText(route.length));
+  } else if (e.key === 'Enter' || e.key === ' ') {
+    if (cursor && lastPose) {
+      addPoints([cursor]);
+      announce(pointsText(route.length));
+    } else {
+      announce(t('mapNoPose'));
+    }
   } else if (e.key === 'Backspace' && route.length) {
     route.pop();
     renderRoute();

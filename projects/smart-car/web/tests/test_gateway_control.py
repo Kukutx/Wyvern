@@ -266,8 +266,9 @@ def test_enlarged_map_keeps_estop_and_draws_with_plain_drag(gateway, probe):
     assert page.get_attribute("#mapBig", "aria-pressed") == "true"
     # 急停按钮没有被放大的地图盖住
     covered = page.evaluate("""() => {
-      const r = document.querySelector('#stop').getBoundingClientRect();
-      return !document.querySelector('#stop').contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+      const stop = document.querySelector('#stop');
+      const r = stop.getBoundingClientRect();
+      return !stop.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
     }""")
     assert not covered
     page.wait_for_timeout(300)
@@ -308,3 +309,17 @@ def test_keyboard_adds_waypoints_on_focused_map(gateway, probe):
     page.wait_for_selector(".toast:text-is('Route complete')", timeout=30000)
     y = rt.motion.pose()["xyh"][1]
     assert 85 < y < 115                         # 向前 100cm
+
+
+def test_mouse_click_on_map_keeps_wasd_driving(gateway, probe):
+    """点地图加途经点后按 W 照样开车：地图只有用 Tab 选中时才接管方向键和 WASD。"""
+    rt, p = open_page(gateway, probe)
+    page = p.page
+    page.wait_for_selector("#mapCard:not([hidden])")
+    page.wait_for_timeout(400)
+    tap_map(page, 0.5, 0.4)
+    assert page.text_content("#routeInfo") == "1 个途经点"
+    page.keyboard.down("w")
+    assert wait_until(lambda: moving(rt), timeout=3)
+    page.keyboard.up("w")
+    assert wait_until(lambda: not moving(rt), timeout=1.5)

@@ -311,7 +311,7 @@ def test_line_follow_ends_when_line_is_lost(fake_car, probe):
 
 
 def test_stick_cancels_line_follow(fake_car, probe):
-    car, url = fake_car()
+    _, url = fake_car()
     p = probe()
     p.page.goto(url)
     p.page.wait_for_selector("#lineBtn:not([hidden])")
@@ -330,3 +330,17 @@ def test_no_line_button_without_sensors(fake_car, probe):
     p.page.wait_for_selector("#link[data-state=ok]")
     p.page.wait_for_timeout(300)
     assert p.page.is_hidden("#lineBtn")
+
+
+@pytest.mark.parametrize("key", ["Space", "Escape"])
+def test_keyboard_stop_ends_line_follow(fake_car, probe, key):
+    car, url = fake_car()
+    p = probe()
+    p.page.goto(url)
+    p.page.wait_for_selector("#lineBtn:not([hidden])")
+    p.page.click("#lineBtn")
+    p.page.wait_for_selector("#lineBtn[aria-pressed=true]")
+    p.page.locator("body").click(position={"x": 5, "y": 300})
+    p.page.keyboard.press(key)
+    p.page.wait_for_selector("#lineBtn[aria-pressed=false]")
+    assert car.sim.status().mode == "manual"

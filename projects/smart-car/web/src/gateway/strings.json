@@ -155,9 +155,9 @@
     "it": "Distanza frontale"
   },
   "mapAria": {
-    "zh": "地图俯视图：小车位置和朝向、走过的轨迹、障碍、记住的地点和规划的路线。点按添加途经点，拖动画路线。",
-    "en": "Top-down map: car position and heading, trail, obstacles, saved places and planned route. Tap to add waypoints, drag to draw a route.",
-    "it": "Mappa dall'alto: posizione e direzione dell'auto, traccia, ostacoli, luoghi salvati e percorso pianificato. Tocca per aggiungere punti, trascina per disegnare un percorso."
+    "zh": "地图俯视图：小车位置和朝向、走过的轨迹、障碍、记住的地点和规划的路线。点按添加途经点，拖动画路线。键盘：Tab 选中地图后用方向键移动光标，Enter 加途经点。",
+    "en": "Top-down map: car position and heading, trail, obstacles, saved places and planned route. Tap to add waypoints, drag to draw a route. Keyboard: Tab to the map, move the cursor with the arrow keys, press Enter to add a waypoint.",
+    "it": "Mappa dall'alto: posizione e direzione dell'auto, traccia, ostacoli, luoghi salvati e percorso pianificato. Tocca per aggiungere punti, trascina per disegnare un percorso. Tastiera: con Tab seleziona la mappa, sposta il cursore con le frecce e premi Invio per aggiungere un punto."
   },
   "pose": {
     "zh": "位置 ({x}, {y}) cm · 朝向 {h}°",
@@ -740,13 +740,18 @@
     "it": "Cursore ({x}, {y}) cm"
   },
   "keyMap": {
-    "zh": "地图选中时：方向键移动光标，Enter 加途经点，Backspace 撤销",
-    "en": "With the map focused: arrows move the cursor, Enter adds a waypoint, Backspace undoes",
-    "it": "Con la mappa selezionata: le frecce spostano il cursore, Invio aggiunge un punto, Backspace annulla"
+    "zh": "地图选中时：方向键移动光标（Shift 走得更远），Enter 或空格加途经点，Backspace 撤销",
+    "en": "With the map focused: arrows move the cursor (Shift for bigger steps), Enter or Space adds a waypoint, Backspace undoes",
+    "it": "Con la mappa selezionata: le frecce spostano il cursore (Maiusc per passi più lunghi), Invio o Spazio aggiunge un punto, Backspace annulla"
   },
   "routePoint1": {
     "zh": "1 个途经点",
     "en": "1 waypoint",
     "it": "1 punto"
+  },
+  "mapNoPose": {
+    "zh": "还没有小车位置，稍后再试",
+    "en": "No car position yet, try again shortly",
+    "it": "Posizione dell'auto non ancora disponibile, riprova tra poco"
   }
 }

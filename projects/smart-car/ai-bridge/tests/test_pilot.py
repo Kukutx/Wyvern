@@ -12,7 +12,16 @@ import pytest
 from test_web_security import call
 
 from wyvern_ai.car import CarError, FakeClock
-from wyvern_ai.pilot import COORD_LIMIT_CM, GRID_OCC, MANUAL_HOLD_S, MAX_LEGS, MAX_PATH_POINTS, Pilot, PilotBusy
+from wyvern_ai.pilot import (
+    COORD_LIMIT_CM,
+    GRID_OCC,
+    MANUAL_HOLD_S,
+    MAX_LEGS,
+    MAX_PATH_POINTS,
+    Pilot,
+    PilotBusy,
+    TaskState,
+)
 from wyvern_ai.runtime import Settings, build
 from wyvern_ai.web import make_handler
 
@@ -288,6 +297,7 @@ def test_http_info_status_and_map(server):
 @pytest.mark.parametrize("body", [
     {}, {"x": 0, "y": 50}, {"x": True, "y": 50, "speed": 60}, {"x": 0, "y": 101, "speed": 60},
     {"x": 0, "y": 50, "speed": 10}, {"x": "a", "y": 0, "speed": 60}, [1, 2],
+    {"x": math.inf, "y": 0, "speed": 60}, {"x": 1.5, "y": 0, "speed": 60},
 ])
 def test_http_drive_validation(server, body):
     _, port = server()
@@ -351,3 +361,47 @@ def test_pose_includes_map_correction():
     p = pl.pose(st)
     x, y, h = rt.motion.pose()["xyh"]
     assert (p["x"], p["y"], p["heading"]) == pytest.approx((x, y, h % 360), abs=0.2)
+
+
+def test_stop_right_after_start_is_not_lost(monkeypatch):
+    """202 返回后、后台第一段开始前按的急停不能被“开新一轮”清掉。"""
+    rt, pl, _, _ = make()
+    monkeypatch.setattr(pl, "can_navigate", lambda: False)
+    gate = threading.Event()
+    real_run = pl._run
+
+    def slow_run(state, calls):
+        gate.wait(5)
+        real_run(state, calls)
+
+    monkeypatch.setattr(pl, "_run", slow_run)
+    job = pl.start_path([[0, 30]])
+    rt.motion.emergency_stop()
+    gate.set()
+    pl.wait()
+    assert job.state == "aborted" and job.done == 0
+
+
+def test_manual_drive_holds_lock_while_sending(monkeypatch):
+    """手动指令发出期间拿着锁：AI 和路线这时进不来。"""
+    rt, pl, _, lock = make()
+    seen = []
+    real_drive = rt.car.drive
+
+    def spy(*a, **kw):
+        seen.append(lock.locked())
+        return real_drive(*a, **kw)
+
+    monkeypatch.setattr(rt.car, "drive", spy)
+    pl.drive(0, 80, 60)
+    assert seen == [True] and not lock.locked()
+
+
+def test_route_refused_if_manual_started_meanwhile(monkeypatch):
+    _, pl, _, lock = make()
+    monkeypatch.setattr(pl, "check_free_for_auto", lambda: None)
+    pl.drive(0, 80, 60)                    # 页面检查之后、开始之前有人按了方向键
+    monkeypatch.undo()
+    with pytest.raises(PilotBusy) as e:
+        pl._start(TaskState("path", 1), [])
+    assert e.value.code == "manual" and not lock.locked()
