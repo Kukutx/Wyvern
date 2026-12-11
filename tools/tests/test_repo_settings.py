@@ -131,18 +131,19 @@ class RepoSettingsTest(unittest.TestCase):
         assert states(results)["规则集：默认分支保护"] == "needs-change"
         assert states(results)["Copilot Autofix（CodeQL 告警附带修复建议）"] == "manual"
         # 可选项没开只提示，不算需要处理
-        assert states(results)["规则集：Copilot 自动审查（可选，需要 Copilot）"] == "optional-off"
+        assert states(results)["规则集：Copilot 自动审查（可选）"] == "optional-off"
         assert states(results)["密钥扫描：AI 识别通用口令（Copilot secret scanning）"] == "optional-off"
 
     def test_apply_then_check_is_clean(self) -> None:
-        self.fake.reject_rule_types = {"copilot_code_review"}
         applied = states(rs.run_all(self.gh, apply=True))
         assert applied["私密漏洞报告"] == "changed"
         assert applied["Dependabot 安全更新（自动开修复 PR）"] == "changed"
         assert applied["密钥推送保护（推送含密钥的提交时直接拒绝）"] == "changed"
         # 没许可的可选项：接口接受但没生效，算“不可用”而不是失败
         assert applied["密钥扫描：检查泄露的密钥是否仍有效"] == "unavailable"
-        assert applied["规则集：Copilot 自动审查（可选，需要 Copilot）"] == "unavailable"
+        # 默认不建 Copilot 审查规则集（消耗额度）
+        assert applied["规则集：Copilot 自动审查（可选）"] == "optional-off"
+        assert all(r["name"] != "Copilot 自动审查" for r in self.fake.rulesets.values())
         assert applied["规则集：默认分支保护"] == "changed"
         assert self.fake.workflow["default_workflow_permissions"] == "read"
         assert self.fake.delete_branch
@@ -161,6 +162,22 @@ class RepoSettingsTest(unittest.TestCase):
         assert rs.check_default_setup(self.gh, apply=True).state == "changed"
         assert self.fake.default_setup == "not-configured"
         assert rs.check_default_setup(self.gh, apply=False).state == "ok"
+
+    def test_copilot_review_only_with_flag(self) -> None:
+        self.fake.reject_rule_types = {"copilot_code_review"}  # 额度用完时接口返回 402/422
+        results = states(rs.check_rulesets(self.gh, apply=True, copilot=True))
+        assert results["规则集：Copilot 自动审查（可选）"] == "unavailable"
+        assert results["规则集：默认分支保护"] == "changed"
+
+        self.fake.reject_rule_types = set()
+        results = states(rs.check_rulesets(self.gh, apply=True, copilot=True))
+        assert results["规则集：Copilot 自动审查（可选）"] == "changed"
+        copilot = next(r for r in self.fake.rulesets.values() if r["name"] == "Copilot 自动审查")
+        assert copilot["rules"][0]["parameters"]["review_on_push"] is False  # 只在开 PR 时审一次
+
+        # 建好之后不加参数运行：报告已存在，不去动它
+        results = states(rs.check_rulesets(self.gh, apply=True))
+        assert results["规则集：Copilot 自动审查（可选）"] == "ok"
 
     def test_ruleset_drift_is_updated_in_place(self) -> None:
         rs.run_all(self.gh, apply=True)

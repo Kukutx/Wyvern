@@ -3,12 +3,14 @@
 
 只用 Python 标准库，通过已登录的 gh 命令行调用 GitHub 接口，需要仓库管理员权限。
 默认只检查并报告；加 --apply 才修改。每一项单独执行，某一项失败不影响其他项。
-标为“可选”的项可能需要付费许可或 Copilot 订阅，不可用时只提示，不算失败。
+标为“可选”的项可能需要付费许可，不可用时只提示，不算失败。
+Copilot 自动审查按次消耗 Copilot 额度，默认不建，需要时加 --copilot-review。
 
 用法：
   python tools/repo_settings.py              # 只检查
   python tools/repo_settings.py --apply      # 把不符合推荐的项改过来
   python tools/repo_settings.py --repo owner/name
+  python tools/repo_settings.py --apply --copilot-review   # 同时建 Copilot 自动审查规则集
 
 退出码：0 表示全部符合（或已改好），1 表示有必选项不符合或修改失败，2 表示 gh 不可用。
 """
@@ -104,22 +106,22 @@ RULESETS: tuple[tuple[dict[str, Any], bool], ...] = (
         },
         False,
     ),
-    (
-        {
-            "name": "Copilot 自动审查",
-            "target": "branch",
-            "enforcement": "active",
-            "conditions": _DEFAULT_BRANCH,
-            "rules": [
-                {
-                    "type": "copilot_code_review",
-                    "parameters": {"review_on_push": True, "review_draft_pull_requests": False},
-                }
-            ],
-        },
-        True,  # 需要 Copilot 订阅
-    ),
 )
+
+# 只在加 --copilot-review 时创建：每次审查消耗 Copilot 额度（额度用完时接口返回 402）。
+# 只在 PR 开出来（或转为可审查）时审一次，不在每次推送后重审，省额度。
+COPILOT_RULESET: dict[str, Any] = {
+    "name": "Copilot 自动审查",
+    "target": "branch",
+    "enforcement": "active",
+    "conditions": _DEFAULT_BRANCH,
+    "rules": [
+        {
+            "type": "copilot_code_review",
+            "parameters": {"review_on_push": False, "review_draft_pull_requests": False},
+        }
+    ],
+}
 
 # security_and_analysis 里的开关：(键名, 说明, 是否可选)
 SECURITY_ANALYSIS = (
@@ -269,7 +271,12 @@ def check_security_analysis(gh: Gh, apply: bool) -> list[Result]:
             results.append(Result(label, "changed", "已开启"))
         else:
             state = "unavailable" if optional else "failed"
-            results.append(Result(label, state, "接口接受了请求但状态没变，可能需要付费许可"))
+            detail = (
+                "接口接受了请求但状态没变：需要 GitHub Secret Protection 许可，个人账号没有时属正常"
+                if optional
+                else "接口接受了请求但状态没变，可能需要付费许可"
+            )
+            results.append(Result(label, state, detail))
     return results
 
 
@@ -327,14 +334,23 @@ def is_subset(want: Any, have: Any) -> bool:
     return bool(want == have)
 
 
-def check_rulesets(gh: Gh, apply: bool) -> list[Result]:
+def check_rulesets(gh: Gh, apply: bool, copilot: bool = False) -> list[Result]:
+    specs = list(RULESETS) + ([(COPILOT_RULESET, True)] if copilot else [])
     listing = gh.api("GET", "repos/{repo}/rulesets?includes_parents=false&per_page=100")
     if not listing.ok or not isinstance(listing.data, list):
-        return [_fail(f"规则集：{spec['name']}", listing, optional) for spec, optional in RULESETS]
+        return [_fail(f"规则集：{spec['name']}", listing, optional) for spec, optional in specs]
     existing = {item.get("name"): item.get("id") for item in listing.data if isinstance(item, dict)}
     results = []
-    for spec, optional in RULESETS:
-        name = f"规则集：{spec['name']}" + ("（可选，需要 Copilot）" if optional else "")
+    if not copilot:
+        name = f"规则集：{COPILOT_RULESET['name']}（可选）"
+        if COPILOT_RULESET["name"] in existing:
+            results.append(Result(name, "ok", "已存在；没加 --copilot-review，不检查内容"))
+        else:
+            results.append(
+                Result(name, "optional-off", "默认不建：每次审查消耗 Copilot 额度，需要时加 --copilot-review")
+            )
+    for spec, optional in specs:
+        name = f"规则集：{spec['name']}" + ("（可选）" if optional else "")
         ruleset_id = existing.get(spec["name"])
         if ruleset_id is not None:
             current = gh.api("GET", f"repos/{{repo}}/rulesets/{ruleset_id}")
@@ -367,7 +383,7 @@ MANUAL = (
 )
 
 
-def run_all(gh: Gh, apply: bool) -> list[Result]:
+def run_all(gh: Gh, apply: bool, copilot: bool = False) -> list[Result]:
     results: list[Result] = []
     steps: list[Callable[[], list[Result]]] = [
         lambda: [check_toggle(gh, "私密漏洞报告", "repos/{repo}/private-vulnerability-reporting", apply, _json_flag)],
@@ -382,7 +398,7 @@ def run_all(gh: Gh, apply: bool) -> list[Result]:
         lambda: [check_actions_token(gh, apply)],
         lambda: [check_default_setup(gh, apply)],
         lambda: [check_delete_branch(gh, apply)],
-        lambda: check_rulesets(gh, apply),
+        lambda: check_rulesets(gh, apply, copilot),
     ]
     for step in steps:
         try:
@@ -405,6 +421,9 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--apply", action="store_true", help="把不符合推荐的项改过来（默认只检查）")
     parser.add_argument("--repo", help="owner/name，默认取 git remote origin")
+    parser.add_argument(
+        "--copilot-review", action="store_true", help="同时检查或创建 Copilot 自动审查规则集（消耗 Copilot 额度）"
+    )
     args = parser.parse_args(argv)
 
     if hasattr(sys.stdout, "reconfigure"):
@@ -418,7 +437,7 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     print(f"仓库 {repo}，{'检查并修改' if args.apply else '只检查'}\n")
-    results = run_all(Gh(repo), args.apply)
+    results = run_all(Gh(repo), args.apply, args.copilot_review)
     for result in results:
         print(result.line())
     bad = [r for r in results if r.state in ("failed", "needs-change")]
