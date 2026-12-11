@@ -25,7 +25,7 @@ inline const char* pass() { return WYVERN_SIM ? "" : node::state().cfg.pass; }
 inline bool haveSta() { return ssid()[0] != '\0'; }
 
 struct Link {
-  env::Backoff retry{WIFI_RETRY_MIN_MS, WIFI_RETRY_MAX_MS};
+  wyvern::Backoff retry{WIFI_RETRY_MIN_MS, WIFI_RETRY_MAX_MS};
   uint32_t downSinceMs = 0;
   uint32_t lastTryMs = 0;
   bool connected = false;

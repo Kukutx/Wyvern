@@ -15,6 +15,7 @@
 - `wyvern_weather.h`：露点、绝对湿度、体感温度（酷热指数）、按气压算海拔和海平面气压，输入无效时得 NaN。
 - `interpolate()`（wyvern_numeric.h）：按折线查表，把非线性读数换算成物理量。
 - `Uptime`（wyvern_timing.h）：开机秒数，按整秒累加，`millis()` 回绕后不归零。原来项目模板和五个示范项目各有一份。
+- `Backoff`（wyvern_timing.h）：失败重试的指数退避，连 WiFi、MQTT 时用。原来项目模板的 `net.h` 和 env-node 各写一份。
 - `splitWords()` 和 `Word`（wyvern_text.h）：把一行按空白拆成词，指向原串不复制，`Word::is()` 忽略大小写比较；词数超出时返回上限加一，调用方可以回“参数太多”。原来项目模板和五个示范项目各写一遍。
 - `LineReader::push()` 返回 `LineResult`（`None`、`Line`、`TooLong`），超长的行在结束时报一次，固件可以回一句“太长”；`feed()` 不变。
 - `Debouncer::reset()`、`ButtonLogic::reset()`：开机时把当前电平当作稳定状态，上电时已经按着的键不报按下、单击、长按和连发。

@@ -9,7 +9,7 @@
 **纯逻辑（不依赖 Arduino，可在电脑上测试）**
 
 - [wyvern_numeric.h](#wyvern_numerich)：clamp、死区、斜坡、区间映射、interpolate 折线查表
-- [wyvern_timing.h](#wyvern_timingh)：Every 周期任务、Lease 指令有效期、Debouncer 消抖、Blinker 闪灯、Uptime 开机秒数
+- [wyvern_timing.h](#wyvern_timingh)：Every 周期、Lease 有效期、Debouncer 消抖、Blinker 闪灯、Uptime 开机秒数、Backoff 退避
 - [wyvern_filter.h](#wyvern_filterh)：Ema 滑动平均、MedianFilter 中值滤波、Hysteresis 迟滞比较、RunningStats 统计
 - [wyvern_pid.h](#wyvern_pidh)：Pid 控制器
 - [wyvern_text.h](#wyvern_texth)：LineReader 按行读串口、splitWords 拆词、parseInts 解析逗号分隔整数
@@ -87,7 +87,7 @@
 
 ## wyvern_timing.h
 
-非阻塞定时：周期任务（Every）、带有效期的指令（Lease）、按键消抖（Debouncer）、状态灯闪烁（Blinker）、开机秒数（Uptime）。时间由调用方传入（通常是 millis()），不依赖 Arduino，可在电脑上单测。全部用 uint32_t 减法比较，millis() 约 49.7 天回绕一次也不会出错。
+非阻塞定时：周期任务（Every）、带有效期的指令（Lease）、按键消抖（Debouncer）、状态灯闪烁（Blinker）、开机秒数（Uptime）、失败重试的退避（Backoff）。时间由调用方传入（通常是 millis()），不依赖 Arduino，可在电脑上单测。全部用 uint32_t 减法比较，millis() 约 49.7 天回绕一次也不会出错。
 
 ### `class Every`
 
@@ -110,7 +110,11 @@
 
 ### `class Debouncer`
 
-消抖：原始电平连续稳定 stableMs 后才认为状态改变。if (btn.update(digitalRead(PIN) == LOW, millis()) && btn.rose()) { ... 按下 ... }
+消抖：原始电平连续稳定 stableMs 后才认为状态改变。
+
+```cpp
+if (btn.update(digitalRead(PIN) == LOW, millis()) && btn.rose()) { ... 按下 ... }
+```
 
 - `explicit Debouncer(uint16_t stableMs = 20, bool initial = false)`
 - `bool update(bool raw, uint32_t now)`：稳定状态发生变化时返回 true
@@ -121,7 +125,11 @@
 
 ### `class Blinker`
 
-闪烁图案：pattern 的低 length 位从低到高依次表示每个时隙亮(1)或灭(0)，每个时隙 slotMs。Blinker led = Blinker::slow();  digitalWrite(LED, led.level(millis()));
+闪烁图案：pattern 的低 length 位从低到高依次表示每个时隙亮(1)或灭(0)，每个时隙 slotMs。
+
+```cpp
+Blinker led = Blinker::slow();  digitalWrite(LED, led.level(millis()));
+```
 
 - `Blinker(uint32_t pattern = 0, uint8_t length = 1, uint16_t slotMs = 100)`
 - `void set(uint32_t pattern, uint8_t length, uint16_t slotMs)`
@@ -138,6 +146,25 @@
 
 - `uint32_t update(uint32_t now)`
 - `uint32_t seconds() const`
+
+### `class Backoff`
+
+失败重试的指数退避：连 WiFi、MQTT、服务器失败后，下一次等的时间翻倍，直到上限；成功后复位。路由器或服务器重启时，所有设备不会一起疯狂重试。
+
+```cpp
+wyvern::Backoff retry(2000, 60000);  // 第一次失败后等 2 秒，之后 4、8、16 秒……最长 1 分钟
+if (!connected && retry.due(millis())) {
+  if (tryConnect()) retry.reset();
+  else retry.fail(millis());
+}
+```
+
+- `Backoff(uint32_t minMs, uint32_t maxMs)`
+- `bool due(uint32_t now) const`：可以尝试了吗：还没失败过，或者从上次失败起已经等够
+- `void fail(uint32_t now)`：这次尝试失败了：从 now 起等 nextDelayMs()，下一次再失败时等待时间翻倍
+- `void reset()`：成功了：回到最短等待
+- `uint32_t waitMs() const`：最近一次失败后要等的时间（写日志用）
+- `uint32_t nextDelayMs() const`：再失败一次时要等的时间
 
 ## wyvern_filter.h
 
@@ -174,7 +201,15 @@
 
 ### `class RunningStats`
 
-一段时间内读数的个数、平均值、最小、最大和标准差，不保存样本（Welford 算法，长时间累加也不丢精度）。用来做遥测（每秒报一次平均和波动）、看传感器噪声有多大、量 loop() 耗时。wyvern::RunningStats loopUs; loopUs.add(static_cast<float>(micros() - start)); if (report.due(now)) { Serial.println(loopUs.highest()); loopUs.reset(); } 最小、最大叫 lowest() / highest()：AVR 的 Arduino.h 把 min、max 定义成了宏。
+一段时间内读数的个数、平均值、最小、最大和标准差，不保存样本（Welford 算法，长时间累加也不丢精度）。用来做遥测（每秒报一次平均和波动）、看传感器噪声有多大、量 loop() 耗时。
+
+```cpp
+wyvern::RunningStats loopUs;
+loopUs.add(static_cast<float>(micros() - start));
+if (report.due(now)) { Serial.println(loopUs.highest()); loopUs.reset(); }
+```
+
+最小、最大叫 lowest() / highest()：AVR 的 Arduino.h 把 min、max 定义成了宏。
 
 - `void add(float x)`：加入一个读数；NaN 不计入
 - `void reset()`

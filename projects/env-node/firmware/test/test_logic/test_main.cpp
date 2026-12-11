@@ -98,43 +98,6 @@ static void test_range_of_skips_missing_values() {
 
 // ---- node_logic ----
 
-static void test_backoff_doubles_until_max_and_resets() {
-  env::Backoff b(1000, 5000);
-  TEST_ASSERT_TRUE(b.due(0));
-  b.fail(0);
-  TEST_ASSERT_FALSE(b.due(999));
-  TEST_ASSERT_TRUE(b.due(1000));
-  b.fail(1000);  // 等 2000
-  TEST_ASSERT_FALSE(b.due(2999));
-  TEST_ASSERT_TRUE(b.due(3000));
-  b.fail(3000);  // 4000
-  TEST_ASSERT_EQUAL_UINT32(4000, b.waitMs());
-  b.fail(7000);  // 5000（封顶）
-  TEST_ASSERT_EQUAL_UINT32(5000, b.waitMs());
-  TEST_ASSERT_EQUAL_UINT32(5000, b.nextDelayMs());
-  TEST_ASSERT_FALSE(b.due(11999));
-  TEST_ASSERT_TRUE(b.due(12000));
-  b.reset();
-  TEST_ASSERT_TRUE(b.due(12001));
-  TEST_ASSERT_EQUAL_UINT32(1000, b.nextDelayMs());
-}
-
-static void test_backoff_survives_millis_wraparound() {
-  env::Backoff b(1000, 8000);
-  const uint32_t nearWrap = 0xFFFFFF00u;
-  b.fail(nearWrap);
-  TEST_ASSERT_FALSE(b.due(nearWrap + 500));
-  TEST_ASSERT_TRUE(b.due(nearWrap + 1000));  // 已回绕到小数值
-}
-
-// 失败后很久才再检查（比如 Wi-Fi 断了一个月，期间不尝试 MQTT）：仍然立即可以重试
-static void test_backoff_due_after_a_month() {
-  env::Backoff b(1000, 8000);
-  b.fail(5000);
-  const uint32_t month = 30UL * 24UL * 3600UL * 1000UL;  // 超过 2^31 毫秒
-  TEST_ASSERT_TRUE(b.due(5000 + month));
-}
-
 static void test_health_marks_fault_after_limit() {
   env::Health h(3);
   h.failure();
@@ -267,9 +230,6 @@ int main() {
   RUN_TEST(test_accumulator_averages_each_field_separately);
   RUN_TEST(test_ring_keeps_newest_items_in_order);
   RUN_TEST(test_range_of_skips_missing_values);
-  RUN_TEST(test_backoff_doubles_until_max_and_resets);
-  RUN_TEST(test_backoff_survives_millis_wraparound);
-  RUN_TEST(test_backoff_due_after_a_month);
   RUN_TEST(test_health_marks_fault_after_limit);
   RUN_TEST(test_recorder_closes_buckets_and_records_gaps);
   RUN_TEST(test_recorder_caps_gap_filling_at_capacity);

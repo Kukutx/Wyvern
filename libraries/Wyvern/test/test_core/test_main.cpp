@@ -808,6 +808,40 @@ void test_tone_player_repeat_loop_stop_and_restart() {
   TEST_ASSERT_EQUAL_UINT16(0, p.hz());
 }
 
+void test_backoff_doubles_until_max_and_resets() {
+  Backoff b(1000, 5000);
+  TEST_ASSERT_TRUE(b.due(0));
+  b.fail(0);
+  TEST_ASSERT_FALSE(b.due(999));
+  TEST_ASSERT_TRUE(b.due(1000));
+  b.fail(1000);  // 等 2000
+  TEST_ASSERT_FALSE(b.due(2999));
+  TEST_ASSERT_TRUE(b.due(3000));
+  b.fail(3000);  // 4000
+  TEST_ASSERT_EQUAL_UINT32(4000, b.waitMs());
+  b.fail(7000);  // 5000（封顶）
+  TEST_ASSERT_EQUAL_UINT32(5000, b.waitMs());
+  TEST_ASSERT_EQUAL_UINT32(5000, b.nextDelayMs());
+  TEST_ASSERT_FALSE(b.due(11999));
+  TEST_ASSERT_TRUE(b.due(12000));
+  b.reset();
+  TEST_ASSERT_TRUE(b.due(12001));
+  TEST_ASSERT_EQUAL_UINT32(1000, b.nextDelayMs());
+}
+
+void test_backoff_survives_millis_wraparound() {
+  Backoff b(1000, 8000);
+  const uint32_t nearWrap = 0xFFFFFF00u;
+  b.fail(nearWrap);
+  TEST_ASSERT_FALSE(b.due(nearWrap + 500));
+  TEST_ASSERT_TRUE(b.due(nearWrap + 1000));  // 已回绕到小数值
+  // 失败后很久才再检查（比如 WiFi 断了一个月，期间不尝试 MQTT）：仍然立即可以重试
+  Backoff c(1000, 8000);
+  c.fail(5000);
+  const uint32_t month = 30UL * 24UL * 3600UL * 1000UL;  // 超过 2^31 毫秒
+  TEST_ASSERT_TRUE(c.due(5000 + month));
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_clamp_sign_abs);
@@ -849,5 +883,7 @@ int main() {
   RUN_TEST(test_event_bus_subscribe_publish);
   RUN_TEST(test_event_bus_post_and_dispatch);
   RUN_TEST(test_event_bus_reentrancy);
+  RUN_TEST(test_backoff_doubles_until_max_and_resets);
+  RUN_TEST(test_backoff_survives_millis_wraparound);
   return UNITY_END();
 }
