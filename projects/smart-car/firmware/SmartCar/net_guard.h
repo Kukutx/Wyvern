@@ -54,15 +54,22 @@ inline bool tokenEquals(const char* given, const char* expected) {
   return diff == 0 && ei > 0;
 }
 
-// 连续失败 maxFails 次后锁定 lockMs；成功一次清零。时间用 millis()，按无符号差值计算，溢出安全。
+// 连续失败 maxFails 次后锁定 lockMs；成功一次清零。时间用 millis()，按无符号差值计算。
+// 无符号差值每 49.7 天回绕一次：锁定过期后如果一直没人碰，回绕时差值又会落进锁定期，
+// 平白再锁一次。所以调用方要在主循环里每轮调用 tick()，及时把过期的锁清掉。
 class AuthThrottle {
  public:
   AuthThrottle(uint8_t maxFails, uint32_t lockMs) : maxFails_(maxFails), lockMs_(lockMs) {}
 
   bool locked(uint32_t now) const { return fails_ >= maxFails_ && now - lockedAt_ < lockMs_; }
 
+  // 锁定期已过就清零计数
+  void tick(uint32_t now) {
+    if (fails_ >= maxFails_ && now - lockedAt_ >= lockMs_) fails_ = 0;
+  }
+
   void fail(uint32_t now) {
-    if (fails_ >= maxFails_ && now - lockedAt_ >= lockMs_) fails_ = 0;  // 锁定期已过，重新计数
+    tick(now);
     if (fails_ < 255) ++fails_;
     if (fails_ >= maxFails_) lockedAt_ = now;
   }

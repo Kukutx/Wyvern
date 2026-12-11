@@ -101,6 +101,20 @@ void test_throttle_millis_wraparound() {
   TEST_ASSERT_FALSE(t.locked(near + 1000));
 }
 
+void test_throttle_tick_prevents_phantom_lock_after_49_days() {
+  AuthThrottle t(1, 1000);
+  t.fail(0);
+  TEST_ASSERT_TRUE(t.locked(10));
+  t.tick(5000);                                  // 主循环在锁定过期后清掉了锁
+  TEST_ASSERT_FALSE(t.locked(5000));
+  TEST_ASSERT_FALSE(t.locked(uint32_t(0x100000000ull + 10)));  // millis() 回绕一圈后也不会“再锁上”
+  t.fail(6000);
+  t.tick(6999);                                  // 锁定期内 tick 不解锁
+  TEST_ASSERT_TRUE(t.locked(6999));
+  t.tick(7000);
+  TEST_ASSERT_FALSE(t.locked(7000));
+}
+
 void test_http_status_mapping() {
   TEST_ASSERT_EQUAL(200, httpStatus(Access::Allowed));
   TEST_ASSERT_EQUAL(401, httpStatus(Access::NeedToken));
@@ -121,6 +135,7 @@ int main() {
   RUN_TEST(test_throttle_locks_after_failures);
   RUN_TEST(test_throttle_relock_after_expiry);
   RUN_TEST(test_throttle_millis_wraparound);
+  RUN_TEST(test_throttle_tick_prevents_phantom_lock_after_49_days);
   RUN_TEST(test_http_status_mapping);
   return UNITY_END();
 }
