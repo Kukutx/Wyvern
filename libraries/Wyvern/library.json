@@ -1,8 +1,8 @@
 {
   "name": "Wyvern",
   "version": "0.2.0",
-  "description": "Building blocks for small robots and DIY devices: timers and a task scheduler, filters, PID, logging, a serial command line, differential drive, DC and stepper motors, buttons, rotary encoders, non-blocking ultrasonic, pulse counters, servos, NTC thermistors, settings saved to EEPROM or NVS, JSON output without heap or printf, an interrupt-safe queue, an event bus, a state machine helper, a portable hardware watchdog and I2C bus recovery. Header-only, no heap allocation.",
-  "keywords": "robot, motor, h-bridge, tb6612, l298n, drv8833, stepper, a4988, 28byj-48, ultrasonic, hc-sr04, encoder, rotary encoder, button, odometry, pid, servo, thermistor, ntc, timer, scheduler, debounce, filter, logging, cli, eeprom, settings, json, telemetry, watchdog, state machine, queue, event bus, interrupt, i2c",
+  "description": "Building blocks for small robots and DIY devices: timers and a task scheduler, filters, PID, logging, a serial command line with a table of tunable parameters, differential drive, DC and stepper motors, buttons, rotary encoders, non-blocking ultrasonic, pulse counters, servos, NTC thermistors, settings saved to EEPROM or NVS, JSON output without heap or printf, an interrupt-safe queue, an event bus, a state machine helper, a portable hardware watchdog and I2C bus recovery. Header-only, no heap allocation.",
+  "keywords": "robot, motor, h-bridge, tb6612, l298n, drv8833, stepper, a4988, 28byj-48, ultrasonic, hc-sr04, encoder, rotary encoder, button, odometry, pid, servo, thermistor, ntc, timer, scheduler, debounce, filter, logging, cli, config, eeprom, settings, json, telemetry, watchdog, state machine, queue, event bus, interrupt, i2c",
   "repository": {
     "type": "git",
     "url": "https://github.com/Kukutx/Wyvern.git"

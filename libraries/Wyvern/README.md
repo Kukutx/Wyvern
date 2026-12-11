@@ -43,6 +43,7 @@ Arduino IDE 靠这一行找到本库，所以即使只用其中一部分，也�
 | `wyvern_scheduler.h` | `Scheduler`：多个周期任务，可增删、暂停、改周期，记录最大延迟 | 否 |
 | `wyvern_log.h` | `Logger` 分级日志（时间戳、单条定长缓冲，超长截断）、`RateLimiter` 限频 | 否 |
 | `wyvern_cli.h` | `CommandLine` 串口命令表（就地拆分参数）、`parseLongArg` / `parseFloatArg` 严格解析 | 否 |
+| `wyvern_config.h` | `ConfigTable` 可调参数表：字段直接指向自己的配置结构体，按名字读写、检查范围和长度，一行接进串口命令（`set gain 2.5`），整表导出 JSON | 否 |
 | `wyvern_json.h` | `JsonBuffer` 定长缓冲区拼 JSON（自动逗号、转义，溢出可检测，NaN 写 `null`）；`formatFixed` 不靠 printf 格式化小数，AVR 也能用 | 否 |
 | `wyvern_queue.h` | `IsrQueue`：中断和主循环之间传数据的定长队列，不关中断，满了计数丢弃；多核芯片上也安全 | 否 |
 | `wyvern_state.h` | `StateMachine`：状态机的进入时间、上一个状态、“刚进入”信号，状态本身用自己的枚举 | 否 |
@@ -76,7 +77,7 @@ Arduino IDE 靠这一行找到本库，所以即使只用其中一部分，也�
 - `KnobDimmer`：旋钮调光，单击 / 双击 / 长按，多任务调度和日志
 - `StepperCommands`：串口命令控制步进电机（28BYJ-48 + ULN2003，或 A4988 / DRV8825）
 - `NtcThermometer`：热敏电阻测温，迟滞控制风扇，传感器断线告警限频
-- `PersistentConfig`：串口命令修改设置，掉电保存
+- `PersistentConfig`：参数表 + 串口 `get` / `set` 命令修改设置，掉电保存
 - `JsonTelemetry`：每秒从串口输出一行 JSON，电脑端直接解析
 - `DoorMonitor`：门磁报警，中断把跳变放进队列，主循环消抖、用状态机计时
 - `I2cScanner`：开机恢复 I2C 总线，每 5 秒列出总线上的设备地址

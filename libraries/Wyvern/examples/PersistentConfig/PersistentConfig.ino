@@ -1,13 +1,13 @@
-// 掉电保存的设置：用串口命令改闪灯周期和名字，save 之后断电重启仍然有效。
-// 演示 Settings（ESP32 存 NVS，AVR / ESP8266 / STM32 / RP2040 存 EEPROM）、CommandLine、Logger。
+// 掉电保存的设置：用串口命令改闪灯周期、开关和名字，save 之后断电重启仍然有效。
+// 演示 ConfigTable 参数表、Settings（ESP32 存 NVS，AVR / ESP8266 / STM32 / RP2040 / Uno R4 存 EEPROM）、CommandLine。
 //
 // 串口监视器（115200，行尾选“换行”）输入：
-//   show            打印当前设置          period 250    闪灯周期（毫秒）
-//   name kitchen    设备名（最多 15 个字符）
-//   save            保存                  defaults      恢复默认值（还要 save 才会写入）
+//   get                 打印全部设置        get period     打印一项
+//   set period 250      闪灯周期（毫秒）    set blink off  停止闪灯
+//   set name kitchen    设备名（最多 15 个字节）
+//   save                保存                defaults       恢复默认值（还要 save 才会写入）
 
 #include <Wyvern.h>
-#include <string.h>
 
 #ifdef LED_BUILTIN
 const uint8_t kLedPin = LED_BUILTIN;
@@ -18,41 +18,38 @@ const uint8_t kLedPin = 2;
 // 要保存的内容：只放定长成员。增删或改动字段后把 kConfigVersion 加 1，旧记录会被当作无效、改用默认值
 struct Config {
   uint16_t periodMs;
+  bool blink;
   char name[16];
 };
-const uint16_t kConfigVersion = 1;
-const Config kDefaults = {500, "wyvern"};
+const uint16_t kConfigVersion = 2;
+const Config kDefaults = {500, true, "wyvern"};
+
+Config cfg = kDefaults;
+// 每个参数的名字和范围只写在这里：串口命令、范围检查、出错提示都从这张表来
+const wyvern::ConfigField kFields[] = {
+    wyvern::intField("period", cfg.periodMs, 20, 10000),
+    wyvern::boolField("blink", cfg.blink),
+    wyvern::textField("name", cfg.name),
+};
+wyvern::ConfigTable config(kFields, sizeof(kFields) / sizeof(kFields[0]));
 
 wyvern::Settings<Config> settings(kConfigVersion);
-Config cfg;
-wyvern::Every blink(kDefaults.periodMs);
+wyvern::Every blinkTimer(kDefaults.periodMs);
 wyvern::LineReader<48> reader;
 wyvern::Logger<Print> logger(Serial);
 bool ledOn = false;
 
-void apply() { blink.setPeriod(cfg.periodMs); }
-
-void cmdShow(int, char**) { logger.info("cfg", "period=%u name=%s", static_cast<unsigned>(cfg.periodMs), cfg.name); }
-
-void cmdPeriod(int argc, char** argv) {
-  long v;
-  if (argc != 2 || !wyvern::parseLongArg(argv[1], 20, 10000, &v)) {
-    logger.warn("cfg", "用法：period <20..10000>");
-    return;
+void apply() {
+  blinkTimer.setPeriod(cfg.periodMs);
+  if (!cfg.blink) {
+    ledOn = false;
+    digitalWrite(kLedPin, LOW);
   }
-  cfg.periodMs = static_cast<uint16_t>(v);
-  apply();
-  cmdShow(0, nullptr);
 }
 
-void cmdName(int argc, char** argv) {
-  if (argc != 2 || strlen(argv[1]) >= sizeof(cfg.name)) {
-    logger.warn("cfg", "用法：name <最多 %u 个字符>", static_cast<unsigned>(sizeof(cfg.name) - 1));
-    return;
-  }
-  strncpy(cfg.name, argv[1], sizeof(cfg.name) - 1);
-  cfg.name[sizeof(cfg.name) - 1] = '\0';
-  cmdShow(0, nullptr);
+// get / set 共用：config.command() 按参数个数区分打印全部、打印一项、修改一项
+void cmdConfig(int argc, char** argv) {
+  if (config.command(argc, argv, Serial)) apply();
 }
 
 void cmdSave(int, char**) {
@@ -62,15 +59,14 @@ void cmdSave(int, char**) {
 void cmdDefaults(int, char**) {
   cfg = kDefaults;
   apply();
-  cmdShow(0, nullptr);
+  config.print(Serial);
 }
 
 const wyvern::Command kCommands[] = {
-    {"show", "show              打印当前设置", cmdShow},
-    {"period", "period <毫秒>     闪灯周期 20..10000", cmdPeriod},
-    {"name", "name <名字>       设备名", cmdName},
-    {"save", "save              保存", cmdSave},
-    {"defaults", "defaults          恢复默认值", cmdDefaults},
+    {"get", "get [名字]         打印设置", cmdConfig},
+    {"set", "set <名字> <值>    修改设置", cmdConfig},
+    {"save", "save               保存", cmdSave},
+    {"defaults", "defaults           恢复默认值", cmdDefaults},
 };
 wyvern::CommandLine commands(kCommands, sizeof(kCommands) / sizeof(kCommands[0]));
 
@@ -81,14 +77,14 @@ void setup() {
   wyvern::SettingsStatus st = settings.load(cfg, kDefaults);
   logger.info("cfg", "读取设置：%s", wyvern::settingsStatusName(st));  // 第一次上电是 empty
   apply();
-  cmdShow(0, nullptr);
+  config.print(Serial);
 }
 
 void loop() {
   if (reader.poll(Serial) && commands.dispatch(reader.line()) == wyvern::CommandLine::Unknown) {
     commands.printHelp(Serial);
   }
-  if (blink.due(millis())) {
+  if (cfg.blink && blinkTimer.due(millis())) {
     ledOn = !ledOn;
     digitalWrite(kLedPin, ledOn ? HIGH : LOW);
   }

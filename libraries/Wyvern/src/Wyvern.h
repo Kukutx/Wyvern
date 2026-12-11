@@ -19,6 +19,7 @@
 //     wyvern_thermistor.h  NTC 热敏电阻：ADC 读数换算阻值、B 值 / Steinhart-Hart 换算温度
 //     wyvern_log.h         Logger 分级日志（带时间戳、可截断）、RateLimiter 限频
 //     wyvern_cli.h         CommandLine 串口命令表、参数严格解析
+//     wyvern_config.h      ConfigTable 可调参数表：按名字查改、范围检查、串口 get/set、导出 JSON
 //     wyvern_scheduler.h   Scheduler 多个周期任务（可增删、暂停、改周期）
 //     wyvern_json.h        JsonWriter / JsonBuffer 定长缓冲区拼 JSON、formatFixed 不靠 printf 格式化小数
 //     wyvern_queue.h       IsrQueue 中断与主循环之间传数据的定长队列（不关中断）
@@ -48,6 +49,7 @@
 #include "wyvern_battery.h"
 #include "wyvern_button.h"
 #include "wyvern_cli.h"
+#include "wyvern_config.h"
 #include "wyvern_diff_drive.h"
 #include "wyvern_drive_goal.h"
 #include "wyvern_events.h"

@@ -21,6 +21,7 @@
 - [wyvern_thermistor.h](#wyvern_thermistorh)：NTC 热敏电阻：ADC 读数换算阻值、B 值 / Steinhart-Hart 换算温度
 - [wyvern_log.h](#wyvern_logh)：Logger 分级日志（带时间戳、可截断）、RateLimiter 限频
 - [wyvern_cli.h](#wyvern_clih)：CommandLine 串口命令表、参数严格解析
+- [wyvern_config.h](#wyvern_configh)：ConfigTable 可调参数表：按名字查改、范围检查、串口 get/set、导出 JSON
 - [wyvern_scheduler.h](#wyvern_schedulerh)：Scheduler 多个周期任务（可增删、暂停、改周期）
 - [wyvern_json.h](#wyvern_jsonh)：JsonWriter / JsonBuffer 定长缓冲区拼 JSON、formatFixed 不靠 printf 格式化小数
 - [wyvern_queue.h](#wyvern_queueh)：IsrQueue 中断与主循环之间传数据的定长队列（不关中断）
@@ -414,6 +415,78 @@ void loop() {
 
 - `inline bool parseLongArg(const char* s, long lo, long hi, long* out)`：严格解析十进制整数：可带正负号，整串都必须是数字（不接受空白），且在 [lo, hi] 内
 - `inline bool parseFloatArg(const char* s, float lo, float hi, float* out)`：严格解析小数（如 "1.5"、"-0.25"、"3"、"1e3"），在 [lo, hi] 内。不接受空白、十六进制、inf、nan，超出 float 表示范围（如 "1e999"）也算失败
+
+## wyvern_config.h
+
+可调参数表：把设置结构体的成员登记成“名字 + 类型 + 范围”，按名字读写、串口命令修改、导出 JSON。每个参数的名字、范围、显示格式只在表里写一次，命令行、遥测、网页接口都从这里取。
+
+```cpp
+struct Config { uint16_t periodMs; float gain; bool beep; char name[16]; };
+Config cfg = {500, 1.5f, true, "wyvern"};
+const wyvern::ConfigField kFields[] = {
+    wyvern::intField("period", cfg.periodMs, 20, 10000),
+    wyvern::floatField("gain", cfg.gain, 0.0f, 10.0f, 2),  // 显示 2 位小数
+    wyvern::boolField("beep", cfg.beep),                     // 接受 1/0、true/false、on/off
+    wyvern::textField("name", cfg.name),                     // 长度按数组大小检查
+};
+wyvern::ConfigTable config(kFields, sizeof(kFields) / sizeof(kFields[0]));
+
+config.set("period", "250");          // 返回 ConfigStatus::Ok，格式不对或越界时不改动
+void cmdConfig(int argc, char** argv) { config.command(argc, argv, Serial); }  // set / get 命令
+config.toJson(json);                  // 在当前 JSON 对象里写 "period":250,"gain":1.50,...
+```
+
+- 整数成员可以是任意宽度、有无符号（uint8_t、int16_t、long……），范围用 long 表示。- 解析用 parseLongArg / parseFloatArg：带空白、多余字符、十六进制、越界一律拒绝，不做猜测式修正。- 表里存的是成员地址，表和结构体要一样长寿（通常都是全局变量）。
+
+### `enum class ConfigType : uint8_t`
+
+- `Int`
+- `Float`
+- `Bool`
+- `Text`
+
+### `enum class ConfigStatus : uint8_t`
+
+- `Ok`
+- `UnknownField`
+- `BadValue`
+- `OutOfRange`
+- `TooLong`
+
+- `inline const char* configStatusName(ConfigStatus s)`
+
+### `struct ConfigField`
+
+- `const char* name`
+- `ConfigType type`
+- `uint8_t decimals`：Float 显示几位小数
+- `void* value`
+- `union`
+- `struct`
+- `long lo, hi`
+- `float lo, hi`
+- `size_t size`：Text 的数组大小（含结尾的 0）
+- `bool (*writeInt)(void* p, long v)`：按成员的真实类型读写整数；放不进该类型时不写、返回 false
+- `long (*readInt)(const void* p)`
+
+- `template <class T> ConfigField intField(const char* name, T& value, long lo, long hi)`：整数参数：value 可以是任意整数类型，取值限制在 [lo, hi]，同时要放得进 value 的类型（uint8_t 写 300 算越界）
+- `inline ConfigField floatField(const char* name, float& value, float lo, float hi, uint8_t decimals = 3)`
+- `inline ConfigField boolField(const char* name, bool& value)`
+- `template <size_t N> ConfigField textField(const char* name, char (&value)[N])`
+
+### `class ConfigTable`
+
+- `ConfigTable(const ConfigField* fields, uint8_t count)`
+- `uint8_t count() const`
+- `const ConfigField& at(uint8_t i) const`
+- `const ConfigField* find(const char* name) const`
+- `ConfigStatus set(const char* name, const char* text) const`：按名字设置；解析失败、越界、文字太长时不改动，返回原因
+- `static ConfigStatus set(const ConfigField& f, const char* text)`
+- `static size_t format(const ConfigField& f, char* out, size_t cap)`：当前值写成文字（set() 能原样读回）；cap 不够时返回 0
+- `void toJson(JsonWriter& j) const`：在 JSON 当前对象里逐个写 "名字":值（布尔写 true/false）
+- `template <class Out> void print(Out& out) const`：每个参数打印一行 “名字 = 值”；Out 只要有 print(const char*)
+- `template <class Out> bool command(int argc, char** argv, Out& out) const`：串口命令：“set <名字> <值>” 修改并打印新值，“get” 打印全部，“get <名字>” 打印一个。argv[0] 是命令名本身（set / get 以外的名字也行，按参数个数区分）。处理了返回 true，用法不对返回 false
+- `static bool parseBool(const char* s, bool* out)`：接受 1/0、true/false、on/off
 
 ## wyvern_scheduler.h
 

@@ -31,7 +31,7 @@ void setup() {
 void loop() {
   uint32_t now = millis();
   if (button.update(digitalRead(kButtonPin) == LOW, now) && button.rose()) {
-    current = (current + 1) % kPatterns;
+    current = static_cast<uint8_t>((current + 1) % kPatterns);
   }
   digitalWrite(kLedPin, patterns[current].level(now) ? HIGH : LOW);
   if (report.due(now)) {

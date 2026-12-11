@@ -12,6 +12,7 @@
 - `wyvern_log.h`：`Logger` 分级日志、`RateLimiter` 限频。
 - `wyvern_cli.h`：`CommandLine` 串口命令表、`parseLongArg` / `parseFloatArg`。
 - `wyvern_scheduler.h`：`Scheduler` 多个周期任务。
+- `wyvern_config.h`：`ConfigTable` 可调参数表，整数、小数、开关、文本四种字段，写入前检查格式和范围，失败不改原值；`command()` 直接当串口 `get` / `set` 命令的处理函数，`toJson()` 整表导出。
 - `wyvern_settings.h`：`crc32`、设置记录编解码，`Settings` 掉电保存（ESP32 用 NVS；AVR、ESP8266、STM32、RP2040 用 EEPROM 库）。
 - `wyvern_json.h`：`JsonWriter` / `JsonBuffer` 在定长缓冲区里拼 JSON（接受 Arduino `String`），`formatFixed` 不用 printf 格式化小数。
 - `wyvern_queue.h`：`IsrQueue` 中断和主循环之间传数据的定长队列（单生产者单消费者，不关中断，多核芯片上也安全）。

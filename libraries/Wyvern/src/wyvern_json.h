@@ -161,7 +161,7 @@ class JsonWriter {
   // 对象里的键名；下一个写入的值属于它
   JsonWriter& key(const char* k) {
     if (failed()) return *this;
-    if (depth_ == 0 || isArray(depth_ - 1) || afterKey_ || k == nullptr) return misuse();
+    if (depth_ == 0 || isArray(static_cast<uint8_t>(depth_ - 1)) || afterKey_ || k == nullptr) return misuse();
     separator();
     putString(k);
     put(':');
@@ -259,7 +259,7 @@ class JsonWriter {
       }
       return true;
     }
-    if (!isArray(depth_ - 1)) {
+    if (!isArray(static_cast<uint8_t>(depth_ - 1))) {
       if (!afterKey_) {
         misuse_ = true;
         return false;

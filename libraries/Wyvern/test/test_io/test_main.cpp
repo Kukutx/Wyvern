@@ -1,4 +1,4 @@
-// 纯逻辑：按键、正交解码、步进规划、热敏电阻、日志、命令行、定时任务
+// 纯逻辑：按键、正交解码、步进规划、热敏电阻、日志、命令行、可调参数表、定时任务
 #include <math.h>
 #include <string.h>
 #include <unity.h>
@@ -6,6 +6,7 @@
 #include <string>
 #include <wyvern_button.h>
 #include <wyvern_cli.h>
+#include <wyvern_config.h>
 #include <wyvern_log.h>
 #include <wyvern_quadrature.h>
 #include <wyvern_scheduler.h>
@@ -449,6 +450,156 @@ void test_settings_codec() {
   TEST_ASSERT_EQUAL_STRING("no-storage", settingsStatusName(SettingsStatus::NoStorage));
 }
 
+// ---------- 可调参数表 ----------
+struct TunedConfig {
+  uint16_t period;
+  int8_t offset;
+  long big;
+  float gain;
+  bool beep;
+  char name[8];
+};
+TunedConfig tuned = {500, -3, 100000L, 1.5f, true, "abc"};
+const ConfigField kTunedFields[] = {
+    intField("period", tuned.period, 20, 10000),
+    intField("offset", tuned.offset, 100, -100),  // 上下限写反也行
+    intField("big", tuned.big, -2000000000L, 2000000000L),
+    floatField("gain", tuned.gain, 0.0f, 10.0f, 2),
+    boolField("beep", tuned.beep),
+    textField("name", tuned.name),
+};
+ConfigTable tunedTable(kTunedFields, sizeof(kTunedFields) / sizeof(kTunedFields[0]));
+
+void test_config_set_and_validate() {
+  TEST_ASSERT_EQUAL(6, tunedTable.count());
+  TEST_ASSERT_TRUE(tunedTable.find("gain") == &kTunedFields[3]);
+  TEST_ASSERT_NULL(tunedTable.find("nope"));
+  TEST_ASSERT_NULL(tunedTable.find(nullptr));
+
+  TEST_ASSERT_EQUAL(ConfigStatus::Ok, tunedTable.set("period", "250"));
+  TEST_ASSERT_EQUAL(250, tuned.period);
+  TEST_ASSERT_EQUAL(ConfigStatus::OutOfRange, tunedTable.set("period", "5"));
+  TEST_ASSERT_EQUAL(ConfigStatus::BadValue, tunedTable.set("period", "25x"));
+  TEST_ASSERT_EQUAL(ConfigStatus::BadValue, tunedTable.set("period", " 25"));
+  TEST_ASSERT_EQUAL(ConfigStatus::BadValue, tunedTable.set("period", nullptr));
+  TEST_ASSERT_EQUAL(250, tuned.period);  // 失败时不改动
+  TEST_ASSERT_EQUAL(ConfigStatus::UnknownField, tunedTable.set("nope", "1"));
+
+  TEST_ASSERT_EQUAL(ConfigStatus::Ok, tunedTable.set("offset", "-100"));
+  TEST_ASSERT_EQUAL(-100, tuned.offset);
+  TEST_ASSERT_EQUAL(ConfigStatus::OutOfRange, tunedTable.set("offset", "101"));
+  TEST_ASSERT_EQUAL(ConfigStatus::Ok, tunedTable.set("big", "-2000000000"));
+  TEST_ASSERT_EQUAL(-2000000000L, tuned.big);
+  TEST_ASSERT_EQUAL(ConfigStatus::BadValue, tunedTable.set("big", "99999999999"));
+
+  // 范围比成员类型宽时，按成员类型再拦一次
+  uint8_t small = 7;
+  unsigned long counter = 3;
+  const ConfigField narrow[] = {intField("small", small, 0, 1000), intField("counter", counter, -5, 5)};
+  ConfigTable narrowTable(narrow, 2);
+  TEST_ASSERT_EQUAL(ConfigStatus::Ok, narrowTable.set("small", "255"));
+  TEST_ASSERT_EQUAL(255, small);
+  TEST_ASSERT_EQUAL(ConfigStatus::OutOfRange, narrowTable.set("small", "256"));
+  TEST_ASSERT_EQUAL(255, small);
+  TEST_ASSERT_EQUAL(ConfigStatus::OutOfRange, narrowTable.set("counter", "-1"));
+  TEST_ASSERT_EQUAL(ConfigStatus::Ok, narrowTable.set("counter", "5"));
+  TEST_ASSERT_EQUAL(5, counter);
+
+  TEST_ASSERT_EQUAL(ConfigStatus::Ok, tunedTable.set("gain", "2.25"));
+  TEST_ASSERT_EQUAL_FLOAT(2.25f, tuned.gain);
+  TEST_ASSERT_EQUAL(ConfigStatus::OutOfRange, tunedTable.set("gain", "10.5"));
+  TEST_ASSERT_EQUAL(ConfigStatus::BadValue, tunedTable.set("gain", "nan"));
+  TEST_ASSERT_EQUAL(ConfigStatus::BadValue, tunedTable.set("gain", "1e999"));
+
+  TEST_ASSERT_EQUAL(ConfigStatus::Ok, tunedTable.set("beep", "off"));
+  TEST_ASSERT_FALSE(tuned.beep);
+  TEST_ASSERT_EQUAL(ConfigStatus::Ok, tunedTable.set("beep", "true"));
+  TEST_ASSERT_TRUE(tuned.beep);
+  TEST_ASSERT_EQUAL(ConfigStatus::BadValue, tunedTable.set("beep", "yes"));
+
+  TEST_ASSERT_EQUAL(ConfigStatus::TooLong, tunedTable.set("name", "toolong!"));  // 8 个字节放不下 8 个字符
+  TEST_ASSERT_EQUAL_STRING("abc", tuned.name);
+  TEST_ASSERT_EQUAL(ConfigStatus::Ok, tunedTable.set("name", "1234567"));
+  TEST_ASSERT_EQUAL_STRING("1234567", tuned.name);
+  TEST_ASSERT_EQUAL(ConfigStatus::Ok, tunedTable.set("name", ""));
+  TEST_ASSERT_EQUAL_STRING("", tuned.name);
+  tunedTable.set("name", "1234567");
+
+  bool b = false;
+  TEST_ASSERT_TRUE(ConfigTable::parseBool("1", &b) && b);
+  TEST_ASSERT_TRUE(ConfigTable::parseBool("on", &b) && b);
+  TEST_ASSERT_TRUE(ConfigTable::parseBool("0", &b) && !b);
+  TEST_ASSERT_TRUE(ConfigTable::parseBool("false", &b) && !b);
+  TEST_ASSERT_FALSE(ConfigTable::parseBool("ON", &b));
+  TEST_ASSERT_FALSE(ConfigTable::parseBool(nullptr, &b));
+
+  TEST_ASSERT_EQUAL_STRING("ok", configStatusName(ConfigStatus::Ok));
+  TEST_ASSERT_EQUAL_STRING("unknown-field", configStatusName(ConfigStatus::UnknownField));
+  TEST_ASSERT_EQUAL_STRING("bad-value", configStatusName(ConfigStatus::BadValue));
+  TEST_ASSERT_EQUAL_STRING("out-of-range", configStatusName(ConfigStatus::OutOfRange));
+  TEST_ASSERT_EQUAL_STRING("too-long", configStatusName(ConfigStatus::TooLong));
+}
+
+void test_config_format_json_and_command() {
+  tuned = TunedConfig{300, -100, -2000000000L, 2.25f, false, "1234567"};
+  char buf[24];
+  const char* expect[] = {"300", "-100", "-2000000000", "2.25", "0", "1234567"};
+  for (uint8_t i = 0; i < tunedTable.count(); i++) {
+    TEST_ASSERT_TRUE(ConfigTable::format(tunedTable.at(i), buf, sizeof(buf)) > 0);
+    TEST_ASSERT_EQUAL_STRING(expect[i], buf);
+    TEST_ASSERT_EQUAL(ConfigStatus::Ok, ConfigTable::set(tunedTable.at(i), buf));  // 格式化结果能原样读回
+  }
+  TEST_ASSERT_EQUAL(0, ConfigTable::format(tunedTable.at(0), buf, 3));  // "300" 放不下
+  TEST_ASSERT_EQUAL(0, ConfigTable::format(tunedTable.at(4), buf, 1));
+  TEST_ASSERT_EQUAL(0, ConfigTable::format(tunedTable.at(5), buf, 7));
+  TEST_ASSERT_EQUAL(0, ConfigTable::format(tunedTable.at(0), nullptr, 8));
+
+  JsonBuffer<160> j;
+  j.beginObject();
+  tunedTable.toJson(j);
+  j.end();
+  TEST_ASSERT_TRUE(j.ok());
+  TEST_ASSERT_EQUAL_STRING(
+      "{\"period\":300,\"offset\":-100,\"big\":-2000000000,\"gain\":2.25,\"beep\":false,\"name\":\"1234567\"}",
+      j.c_str());
+
+  Capture out;
+  char set[] = "set", get[] = "get", period[] = "period", gain[] = "gain", v400[] = "400", v1[] = "1", name[] = "name",
+       longName[] = "too-long-name", zzz[] = "zzz";
+  char* a1[] = {set, period, v400};
+  TEST_ASSERT_TRUE(tunedTable.command(3, a1, out));
+  TEST_ASSERT_EQUAL_STRING("period = 400\n", out.text.c_str());
+  TEST_ASSERT_EQUAL(400, tuned.period);
+  out.text.clear();
+  char* a2[] = {get, gain};
+  TEST_ASSERT_TRUE(tunedTable.command(2, a2, out));
+  TEST_ASSERT_EQUAL_STRING("gain = 2.25\n", out.text.c_str());
+  out.text.clear();
+  char* a3[] = {get};
+  TEST_ASSERT_TRUE(tunedTable.command(1, a3, out));
+  TEST_ASSERT_EQUAL_STRING("period = 400\noffset = -100\nbig = -2000000000\ngain = 2.25\nbeep = 0\nname = 1234567\n",
+                           out.text.c_str());
+  out.text.clear();
+  char* a4[] = {set, period, v1};
+  TEST_ASSERT_FALSE(tunedTable.command(3, a4, out));
+  TEST_ASSERT_EQUAL_STRING("period: out-of-range（20 .. 10000）\n", out.text.c_str());
+  out.text.clear();
+  char* a5[] = {set, name, longName};
+  TEST_ASSERT_FALSE(tunedTable.command(3, a5, out));
+  TEST_ASSERT_EQUAL_STRING("name: too-long（最多 7 个字节）\n", out.text.c_str());
+  out.text.clear();
+  char* a6[] = {set, zzz, v1};
+  TEST_ASSERT_FALSE(tunedTable.command(3, a6, out));
+  TEST_ASSERT_EQUAL_STRING("zzz: unknown-field\n", out.text.c_str());
+  out.text.clear();
+  char* a7[] = {set, gain, v1, v1};
+  TEST_ASSERT_FALSE(tunedTable.command(4, a7, out));  // 参数太多
+  TEST_ASSERT_EQUAL_STRING("用法：set [名字 [值]]\n", out.text.c_str());
+  out.text.clear();
+  TEST_ASSERT_FALSE(tunedTable.command(0, a7, out));
+  TEST_ASSERT_EQUAL_STRING("", out.text.c_str());
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_button_click_without_double_click);
@@ -471,5 +622,7 @@ int main() {
   RUN_TEST(test_scheduler);
   RUN_TEST(test_crc32_known_values);
   RUN_TEST(test_settings_codec);
+  RUN_TEST(test_config_set_and_validate);
+  RUN_TEST(test_config_format_json_and_command);
   return UNITY_END();
 }
