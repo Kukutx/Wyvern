@@ -8,6 +8,7 @@
 | --- | --- | --- |
 | WiFi | ESP32 自己开热点 | 连接 Velxio 的虚拟网络 |
 | 控制通道 | WebSocket，失败时改用 HTTP | 只用 HTTP（Velxio 只转发 80 端口） |
+| 家里 WiFi / mDNS | 按 `secrets.h` 配置 | 不用 |
 | 需要的第三方库 | WebSockets | 无 |
 
 ## 1. 建项目
@@ -64,6 +65,16 @@ Velxio 元件库里有没有 TB6612 或 L298N 模块未逐一确认，这里用 
 串口显示 IP 后，Velxio 的 WiFi 图标变绿，通过它的 IoT Gateway（HTTP 网关）打开 ESP32 的网页，就是手机上会看到的同一个遥控页面。右上角应显示“已连接 · HTTP”。拖动摇杆或用键盘方向键，观察 LED 和页面上的轮速、距离是否同步变化。
 
 网关多了一层转发，延迟比真板高，这里只用来验证功能。
+
+## 6. 用 AI 网关控制仿真里的车
+
+仿真里的固件同样提供 `/api/*` 接口，AI 网关可以直接接上。把 Velxio IoT Gateway 的地址（形如 `https://…/api/gateway/<id>`，以界面显示为准）传给 `--car`：
+
+```bash
+wyvern-ai chat --car "<IoT Gateway 地址>"
+```
+
+然后说“前进 50 厘米然后右转”，观察 LED 和串口输出。网关多一层转发，动作的时间精度不如真板，这里只验证链路是否打通。
 
 ## 仿真覆盖不到的
 

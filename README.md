@@ -23,4 +23,4 @@ Wyvern/
 
 | 项目 | 平台 | 说明 |
 | --- | --- | --- |
-| [smart-car](projects/smart-car/) | ESP32 | 手机网页遥控的双电机小车，带超声波避障 |
+| [smart-car](projects/smart-car/) | ESP32 + Python | 手机网页遥控、自然语言 AI 控制的双电机小车，带超声波避障 |

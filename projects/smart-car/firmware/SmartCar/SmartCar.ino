@@ -1,12 +1,15 @@
 // Wyvern 智能小车：ESP32 + TB6612FNG + 两个直流减速电机 + HC-SR04（可选）
 // 手机连上小车的 WiFi 热点，浏览器打开 http://192.168.4.1 ，用网页摇杆遥控。
+// 配置了家里 WiFi（secrets.h）时同时接入家庭网络，可用 http://wyvern-car.local 访问，
+// 供电脑上的 AI 网关（../ai-bridge）通过 /api/* 控制。
 //
-// 控制链路：网页摇杆 → WebSocket(81) 或 HTTP /drive → drive::mix() 混控
-//           → 避障拦截 → 斜坡限速 → TB6612 PWM
-// 安全：FAILSAFE_MS 内收不到指令自动停车；页面切到后台也会立即停车。
+// 控制链路：网页摇杆 / 串口 / AI 网关 → drive::mix() 混控 → 避障拦截 → 斜坡限速 → TB6612 PWM
+// 安全：每条指令都有有效期，过期自动停车（网页 FAILSAFE_MS，API 指令自带时长，最长 API_MAX_MS）；
+//       避障拦截在板子上执行，不依赖手机或 AI。
 
 #include <WiFi.h>
 #include <WebServer.h>
+#include <ESPmDNS.h>
 #include "config.h"
 #include "drive.h"
 #include "motor.h"
@@ -35,26 +38,46 @@ uint32_t cmdHoldMs = FAILSAFE_MS;  // 指令有效期：网页指令用 FAILSAFE
 bool hasClient = false;
 Wheels target{0, 0}, output{0, 0};
 bool blocked = false;
+bool estop = false;          // 急停：本周期直接清零输出，不走斜坡
 
-// ---------- 指令解析："x,y,speed,avoid" ----------
-bool parseCommand(const char* s, uint32_t holdMs) {
-  int x, y, sp, av;
-  if (sscanf(s, "%d,%d,%d,%d", &x, &y, &sp, &av) != 4) return false;
+// ---------- 指令 ----------
+// 所有来源（网页、串口、API）都走这里；holdMs 是这条指令的有效期，过期即停车
+void setCommand(int x, int y, int speed, bool avoid, uint32_t holdMs) {
   cmd.x = drive::clampi(x, -100, 100);
   cmd.y = drive::clampi(y, -100, 100);
-  cmd.speed = drive::clampi(sp, 0, 100);
-  cmd.avoid = av != 0;
+  cmd.speed = drive::clampi(speed, 0, 100);
+  cmd.avoid = avoid;
   lastCmdMs = millis();
   cmdHoldMs = holdMs;
   hasClient = true;
+}
+
+// 文本格式 "x,y,speed,avoid"，网页和串口用
+bool parseCommand(const char* s, uint32_t holdMs) {
+  int x, y, sp, av;
+  if (sscanf(s, "%d,%d,%d,%d", &x, &y, &sp, &av) != 4) return false;
+  setCommand(x, y, sp, av != 0, holdMs);
   return true;
 }
 
+void stopNow() {
+  setCommand(0, 0, cmd.speed, cmd.avoid, 0);
+  estop = true;
+}
+
+uint32_t remainingMs() {
+  uint32_t elapsed = millis() - lastCmdMs;
+  return (hasClient && elapsed < cmdHoldMs) ? cmdHoldMs - elapsed : 0;
+}
+
 String statusJson() {
-  // l/r：当前左右轮占空比；d：距离 cm（-1 未测到）；b：是否因障碍拦截了前进
-  char buf[80];
-  snprintf(buf, sizeof(buf), "{\"l\":%d,\"r\":%d,\"d\":%.1f,\"b\":%d}",
-           output.left, output.right, sonar.cm(), blocked ? 1 : 0);
+  // l/r：当前左右轮占空比；d：距离 cm（-1 未测到）；b：是否因障碍拦截了前进；
+  // rem：当前指令剩余有效期 ms；ip：家庭网络 IP（未接入为空）
+  char buf[160];
+  snprintf(buf, sizeof(buf),
+           "{\"l\":%d,\"r\":%d,\"d\":%.1f,\"b\":%d,\"rem\":%u,\"ip\":\"%s\"}",
+           output.left, output.right, sonar.cm(), blocked ? 1 : 0, (unsigned)remainingMs(),
+           WiFi.status() == WL_CONNECTED ? WiFi.localIP().toString().c_str() : "");
   return String(buf);
 }
 
@@ -70,6 +93,32 @@ void handleDrive() {
 }
 
 void handleStatus() { http.send(200, "application/json", statusJson()); }
+
+// ---------- AI / 程序控制接口 /api/* ----------
+// 与网页摇杆不同，API 指令自带时长：车按指令走 ms 毫秒后自动停，调用方不用发心跳。
+// 这样 AI 在“思考”时车是停着的，网络断开也不会失控。
+bool authorized() {
+  if (strlen(API_TOKEN) == 0) return true;
+  return http.arg("token") == API_TOKEN || http.header("X-Token") == API_TOKEN;
+}
+
+int argInt(const char* name, int fallback) {
+  return http.hasArg(name) ? http.arg(name).toInt() : fallback;
+}
+
+// GET /api/drive?x=0&y=100&speed=60&ms=800&avoid=1
+void handleApiDrive() {
+  if (!authorized()) { http.send(401, "text/plain", "unauthorized"); return; }
+  int ms = drive::clampi(argInt("ms", FAILSAFE_MS), 0, API_MAX_MS);
+  setCommand(argInt("x", 0), argInt("y", 0), argInt("speed", cmd.speed), argInt("avoid", 1) != 0, ms);
+  http.send(200, "application/json", statusJson());
+}
+
+void handleApiStop() {
+  if (!authorized()) { http.send(401, "text/plain", "unauthorized"); return; }
+  stopNow();
+  http.send(200, "application/json", statusJson());
+}
 
 // ---------- 串口指令（仿真和调试用）----------
 // 在串口监视器输入同样的 "x,y,speed,avoid"，例如 0,100,70,1 前进、0,0,70,1 停车。
@@ -93,6 +142,13 @@ void pollSerial() {
 }
 
 // ---------- WiFi ----------
+void startMdns() {
+  if (MDNS.begin(MDNS_NAME)) {
+    MDNS.addService("http", "tcp", HTTP_PORT);
+    Serial.printf("[mdns] http://%s.local\n", MDNS_NAME);
+  }
+}
+
 void startWifi() {
 #if CAR_SIM_MODE
   WiFi.mode(WIFI_STA);
@@ -104,12 +160,31 @@ void startWifi() {
   }
   Serial.printf("\n[wifi] 已连接，IP：%s\n", WiFi.localIP().toString().c_str());
 #else
-  WiFi.mode(WIFI_AP);
+  bool useHome = strlen(HOME_WIFI_SSID) > 0;
+  // 热点始终开启，手机直连永远可用；配置了家里 WiFi 时同时接入（AP+STA）。
+  // 注意：接入家庭网络后，热点会跟随路由器的信道。
+  WiFi.mode(useHome ? WIFI_AP_STA : WIFI_AP);
   WiFi.softAP(AP_SSID, AP_PASSWORD, AP_CHANNEL);
   WiFi.setSleep(false);  // 关闭省电，降低控制延迟
   Serial.printf("[wifi] 热点 %s 已开启，手机连上后打开 http://%s\n", AP_SSID,
                 WiFi.softAPIP().toString().c_str());
+  if (useHome) {
+    WiFi.setAutoReconnect(true);
+    WiFi.begin(HOME_WIFI_SSID, HOME_WIFI_PASS);
+    Serial.printf("[wifi] 连接家里 WiFi %s", HOME_WIFI_SSID);
+    uint32_t t0 = millis();
+    while (WiFi.status() != WL_CONNECTED && millis() - t0 < STA_CONNECT_TIMEOUT_MS) {
+      delay(250);
+      Serial.print('.');
+    }
+    if (WiFi.status() == WL_CONNECTED) {
+      Serial.printf("\n[wifi] 已接入家庭网络，IP：%s\n", WiFi.localIP().toString().c_str());
+    } else {
+      Serial.println("\n[wifi] 暂未连上，后台会继续重试；热点不受影响");
+    }
+  }
 #endif
+  startMdns();
 }
 
 void setup() {
@@ -129,6 +204,11 @@ void setup() {
   http.on("/", handleRoot);
   http.on("/drive", handleDrive);
   http.on("/status", handleStatus);
+  http.on("/api/status", handleStatus);
+  http.on("/api/drive", handleApiDrive);
+  http.on("/api/stop", handleApiStop);
+  const char* headerKeys[] = {"X-Token"};
+  http.collectHeaders(headerKeys, 1);
   http.onNotFound([] { http.send(404, "text/plain", "not found"); });
   http.begin();
 
@@ -184,13 +264,15 @@ void loop() {
     blocked = cmd.avoid && cm > 0 && cm < OBSTACLE_CM && (target.left + target.right > 0);
     target = drive::blockForward(target, blocked);
 
-    // 被拦截时直接刹停，不走斜坡
-    output.left = blocked && target.left == 0 ? 0 : drive::rampToward(output.left, target.left, RAMP_STEP);
-    output.right = blocked && target.right == 0 ? 0 : drive::rampToward(output.right, target.right, RAMP_STEP);
+    // 被拦截或急停时直接刹停，不走斜坡
+    bool hard = estop || blocked;
+    estop = false;
+    output.left = hard && target.left == 0 ? 0 : drive::rampToward(output.left, target.left, RAMP_STEP);
+    output.right = hard && target.right == 0 ? 0 : drive::rampToward(output.right, target.right, RAMP_STEP);
     leftMotor.set(output.left);
     rightMotor.set(output.right);
 
-    // 状态灯：有遥控连接时常亮，否则 1Hz 慢闪
+    // 状态灯：正在执行指令时常亮，否则 1Hz 慢闪
     digitalWrite(PIN_STATUS_LED, alive ? HIGH : ((now / 500) % 2));
   }
 

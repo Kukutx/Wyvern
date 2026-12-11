@@ -2,6 +2,8 @@
 // 手机遥控页面。ESP32 在 / 返回这一页，手机浏览器打开即可，不用装 App。
 // 控制指令格式（文本）："x,y,速度档,避障开关"，例如 "0,100,70,1"
 //   x/y：摇杆 -100..100（右、前为正）；速度档 0..100；避障 1 开 0 关
+// 只在摇杆推动时发指令（含 100ms 心跳），松手发一次停车后就不再发，
+// 这样页面开着也不会覆盖 AI 网关发来的动作指令。
 // 优先走 WebSocket（81 端口）；连不上时自动改用 HTTP GET drive?c=...（Velxio 仿真就是这种情况）。
 // 所有 HTTP 地址都用相对路径，这样经过 Velxio 的网关代理也能用。
 
@@ -63,7 +65,7 @@ static const char INDEX_HTML[] PROGMEM = R"HTML(<!DOCTYPE html>
   const $ = id => document.getElementById(id);
   const joy = $('joy'), knob = $('knob');
   const state = { x: 0, y: 0, s: 70, o: 1 };
-  let ws = null, wsOk = false, httpBusy = false, lastSent = '', lastSentAt = 0;
+  let ws = null, wsOk = false, httpBusy = false, lastSent = '', lastSentAt = 0, lastPoll = 0;
 
   // ---------- 连接 ----------
   function connectWs() {
@@ -82,6 +84,8 @@ static const char INDEX_HTML[] PROGMEM = R"HTML(<!DOCTYPE html>
 
   function send(force) {
     const c = cmd(), now = Date.now();
+    const moving = state.x !== 0 || state.y !== 0;
+    if (!moving && !force) { pollStatus(now); return; }
     // 内容变化时最快 30ms 一发；不变时每 100ms 发一次心跳，供小车判断连接是否还在
     if (!force && c === lastSent && now - lastSentAt < 100) return;
     if (!force && c !== lastSent && now - lastSentAt < 30) return;
@@ -98,6 +102,16 @@ static const char INDEX_HTML[] PROGMEM = R"HTML(<!DOCTYPE html>
     lastSent = c; lastSentAt = now;
   }
   setInterval(send, 20);
+
+  // 空闲时不发指令；HTTP 模式下改为定时拉取状态（WebSocket 模式由小车主动推送）
+  function pollStatus(now) {
+    if (wsOk || httpBusy || now - lastPoll < 300) return;
+    lastPoll = now; httpBusy = true;
+    fetch('status', { cache: 'no-store' })
+      .then(r => r.text()).then(t => { showStatus(t); setLink(true, 'HTTP'); })
+      .catch(() => setLink(false))
+      .finally(() => { httpBusy = false; });
+  }
 
   function showStatus(text) {
     let st; try { st = JSON.parse(text); } catch (e) { return; }
@@ -121,6 +135,7 @@ static const char INDEX_HTML[] PROGMEM = R"HTML(<!DOCTYPE html>
   function release() {
     activeId = null; state.x = 0; state.y = 0;
     knob.style.transform = 'translate(0,0)';
+    httpBusy = false;  // 停车指令不排队，直接发
     send(true);
   }
   joy.addEventListener('pointerdown', e => {
@@ -136,6 +151,7 @@ static const char INDEX_HTML[] PROGMEM = R"HTML(<!DOCTYPE html>
     if (activeId !== null) return;
     state.y = (keys.has('up') ? 100 : 0) - (keys.has('down') ? 100 : 0);
     state.x = (keys.has('right') ? 100 : 0) - (keys.has('left') ? 100 : 0);
+    if (!state.x && !state.y) send(true);
   }
   const keyMap = { ArrowUp:'up', w:'up', ArrowDown:'down', s:'down', ArrowLeft:'left', a:'left', ArrowRight:'right', d:'right' };
   addEventListener('keydown', e => { const k = keyMap[e.key]; if (k) { keys.add(k); fromKeys(); e.preventDefault(); } });

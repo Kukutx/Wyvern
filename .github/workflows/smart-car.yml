@@ -3,21 +3,20 @@ name: smart-car
 on:
   push:
     paths:
-      - "projects/smart-car/firmware/**"
+      - "projects/smart-car/**"
       - ".github/workflows/smart-car.yml"
   pull_request:
     paths:
-      - "projects/smart-car/firmware/**"
+      - "projects/smart-car/**"
       - ".github/workflows/smart-car.yml"
   workflow_dispatch:
 
-defaults:
-  run:
-    working-directory: projects/smart-car/firmware
-
 jobs:
-  build:
+  firmware:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: projects/smart-car/firmware
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -32,5 +31,29 @@ jobs:
         run: pio test -e native
       - name: 编译真板固件
         run: pio run -e esp32dev
+      - name: 编译真板固件（带 secrets.h，覆盖家庭 WiFi 分支）
+        run: |
+          cp SmartCar/secrets.example.h SmartCar/secrets.h
+          pio run -e esp32dev
+          rm SmartCar/secrets.h
       - name: 编译仿真固件
         run: pio run -e esp32dev-sim
+
+  ai-bridge:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: projects/smart-car/ai-bridge
+    strategy:
+      matrix:
+        python-version: ["3.10", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - run: pip install -e ".[all,dev]"
+      - name: 单元测试
+        run: pytest -q
+      - name: 命令行可用（模拟器）
+        run: wyvern-ai status --car sim

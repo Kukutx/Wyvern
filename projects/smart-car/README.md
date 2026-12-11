@@ -15,6 +15,7 @@ ESP32 自己开一个 WiFi 热点，手机连上后用浏览器打开 `http://19
 - 安全停车：500ms 收不到指令（手机锁屏、切后台、走出信号范围）自动停车；起步和换向有斜坡，减少电机冲击和电压骤降。
 - 避障：前方小于 20cm 时禁止前进，后退和原地转向不受影响；网页上可开关，并实时显示距离。
 - 串口调试：串口监视器里输入同样的指令也能控制，方便仿真和排错。
+- AI 控制：接入家里 WiFi 后，可以在电脑上用自然语言指挥（“前进 50 厘米然后右转”），模型可选云端 Claude 或本地 Ollama，见 [AI 控制](#ai-控制)。
 - 所有引脚、热点名、速度上限都在 [`firmware/SmartCar/config.h`](firmware/SmartCar/config.h) 一个文件里改。
 
 ## 物料清单
@@ -93,6 +94,22 @@ L298N 更常见，但自身压降约 2V，电机会慢一些。接法：ENA→GP
 
 在电脑浏览器打开同一地址时，可以用方向键或 WASD 控制，方便调试。
 
+### 接入家里 WiFi（可选）
+
+复制 `firmware/SmartCar/secrets.example.h` 为 `secrets.h`（不会进仓库），填入家里 WiFi 名和密码后重新烧录。小车会在保留热点的同时接入家庭网络，同一网络里的手机和电脑可以直接打开 `http://wyvern-car.local`（Windows 若解析不了 `.local`，用串口打印的 IP）。AI 控制需要这一步。
+
+## AI 控制
+
+电脑上运行 [AI 网关](ai-bridge/)，打字或说话下指令，由大模型拆成具体动作发给小车：
+
+```bash
+cd ai-bridge && pip install -e ".[all]"
+wyvern-ai chat --car sim                          # 先用内置模拟器试，不需要硬件
+wyvern-ai web --car http://wyvern-car.local       # 连真车，浏览器打开 http://localhost:8765
+```
+
+模型默认用云端 Claude，加 `--provider ollama` 改用本地模型。为什么这样设计、安全如何保证，见 [docs/ai.md](docs/ai.md)。
+
 ## 调参
 
 | 参数（`config.h`） | 默认 | 什么时候改 |
@@ -110,6 +127,7 @@ L298N 更常见，但自身压降约 2V，电机会慢一些。接法：ENA→GP
 - **连上热点但页面打不开**：确认地址是 `http://` 不是 `https://`；部分手机会自动切回移动数据，先关掉移动数据再试。
 - **右上角显示“已连接 · HTTP”**：WebSocket（81 端口）没连上，已自动降级为 HTTP，能用但延迟稍高。一般是浏览器或网络拦截了 81 端口。
 - **距离一直显示 `--`**：超声波没接或 Echo 没有信号，检查供电和分压电阻。避障在没有读数时不会拦截。
+- **`wyvern-car.local` 打不开**：确认 `secrets.h` 里的 WiFi 名和密码正确（串口会打印是否接入成功），电脑和小车在同一网络；部分路由器的访客网络会隔离设备。
 
 ## 先仿真再上板
 
@@ -120,12 +138,17 @@ L298N 更常见，但自身压降约 2V，电机会慢一些。接法：ENA→GP
 ```
 smart-car/
 ├── README.md
-├── docs/velxio-sim.md       # Velxio 仿真步骤
+├── ROADMAP.md
+├── docs/
+│   ├── ai.md                # AI 方案与安全设计
+│   └── velxio-sim.md        # Velxio 仿真步骤
+├── ai-bridge/               # 电脑端 AI 网关（Python）
 └── firmware/
     ├── platformio.ini       # esp32dev（真板）、esp32dev-sim（仿真）、native（单元测试）
     ├── SmartCar/            # 固件源码，也是 Arduino IDE 草图目录
-    │   ├── SmartCar.ino     # 主程序：WiFi、HTTP、WebSocket、控制循环
+    │   ├── SmartCar.ino     # 主程序：WiFi、HTTP、WebSocket、/api/*、控制循环
     │   ├── config.h         # 所有可调参数
+    │   ├── secrets.example.h  # 家里 WiFi、API 口令模板（复制为 secrets.h）
     │   ├── drive.h          # 摇杆混控、避障拦截、斜坡（纯逻辑，可单测）
     │   ├── motor.h          # TB6612 驱动
     │   ├── sonar.h          # HC-SR04 测距
@@ -133,8 +156,6 @@ smart-car/
     └── test/test_drive/     # drive.h 的单元测试：pio test -e native
 ```
 
-## 后续可以加
+## 路线图
 
-- 红外循迹（3 路 TCRT5000）做自动巡线模式。
-- 舵机云台 + 超声波，扫描后自动选择方向的自主避障。
-- ESP32-CAM 做图传，页面上叠加摄像头画面。
+测速码盘、离线语音命令词、摄像头 + 多模态等后续计划见 [ROADMAP.md](ROADMAP.md)。
