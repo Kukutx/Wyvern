@@ -234,7 +234,8 @@ def build(root: Path, out: Path, site_dir: Path) -> Site:
         target = docs / dst
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(root / src, target)
-    config = MKDOCS_HEAD.format(repo=REPO, site_url=SITE_URL, site_dir=os.path.relpath(site_dir, out).replace(os.sep, "/"))
+    rel_site_dir = os.path.relpath(site_dir, out).replace(os.sep, "/")
+    config = MKDOCS_HEAD.format(repo=REPO, site_url=SITE_URL, site_dir=rel_site_dir)
     (out / "mkdocs.yml").write_text(config + "\n".join(nav_yaml(site, root)) + "\n", encoding="utf-8")
     return site
 

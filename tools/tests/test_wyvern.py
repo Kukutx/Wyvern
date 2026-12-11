@@ -1,4 +1,4 @@
-"""tools/wyvern.py 的测试：python -m unittest discover -s tools/tests -v"""
+"""tools/wyvern.py 的测试：python -m pytest tools/tests"""
 
 from __future__ import annotations
 
@@ -450,9 +450,9 @@ class LocalSimTest(unittest.TestCase):
 
         (self.root / "tools" / "sim" / "node_modules" / "avr8js").mkdir(parents=True)
         wf = self.root / ".github" / "workflows" / "lcd.yml"
-        wf.write_text(wf.read_text(encoding="utf-8").replace(
-            "          project: projects/lcd\n", '          project: projects/lcd\n          sim-timeout-ms: "25000"\n', 1
-        ), encoding="utf-8")
+        old = "          project: projects/lcd\n"
+        new = old + '          sim-timeout-ms: "25000"\n'
+        wf.write_text(wf.read_text(encoding="utf-8").replace(old, new, 1), encoding="utf-8")
         cmds = wyvern.sim_commands(project, self.root, False, None, True)
         self.assertEqual(len(cmds), 1)  # 依赖已装、不编译：只剩跑场景
         self.assertEqual(cmds[0][-3:], ["--timeout", "25000", "--echo"])

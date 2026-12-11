@@ -48,7 +48,7 @@ _BLOCK_LINE_RE = re.compile(
 )
 _BLOCK_INLINE_RE = re.compile(r"\{\{([#^])([a-z_][a-z0-9_]*)\}\}(.*?)\{\{/\2\}\}", re.DOTALL)
 
-SKETCH_DIR_TOKEN = "__sketch__"
+SKETCH_DIR_TOKEN = "__sketch__"  # noqa: S105 模板里草图目录的占位名，不是口令
 COND_SUFFIX_RE = re.compile(r"\.if-([a-z_][a-z0-9_]*)$")
 
 PROJECTS_START = "<!-- projects:start -->"
@@ -320,7 +320,8 @@ def cmd_new(args, root: Path = ROOT) -> int:
         print(f"  {p.relative_to(root).as_posix()}", file=out)
     print(
         "\n下一步：\n"
-        f"  1. 搜索 {TEMPLATE_TODO}，把模板里的占位内容换成你的项目内容（包括根目录英文、意大利语 README 项目表里的说明）\n"
+        f"  1. 搜索 {TEMPLATE_TODO}，把模板里的占位内容换成你的项目内容"
+        "（包括根目录英文、意大利语 README 项目表里的说明）\n"
         f"  2. 在 projects/{name}/hardware/bom.csv 里写物料，然后运行 python tools/wyvern.py check --fix\n"
         f"  3. cd projects/{name}/firmware && pio run   # 编译\n"
         "  4. 提交前运行 python tools/wyvern.py check",
@@ -570,7 +571,8 @@ def sim_pack(project: Path, out: Path | None = None) -> Path:
         raise WyvernError(f"找不到 {ini_path}")
     cfg = read_pio_ini(ini_path)
     src_dir = project / "firmware" / cfg.get("platformio", "src_dir", fallback="src").strip()
-    env = "sim" if cfg.has_section("env:sim") else cfg.get("platformio", "default_envs", fallback="").split(",")[0].strip()
+    default_env = cfg.get("platformio", "default_envs", fallback="").split(",")[0].strip()
+    env = "sim" if cfg.has_section("env:sim") else default_env
     if not env:
         raise WyvernError("platformio.ini 里既没有 [env:sim] 也没有 default_envs")
 
@@ -612,7 +614,7 @@ def sim_pack(project: Path, out: Path | None = None) -> Path:
     if len(inos) != 1:
         raise WyvernError(f"{src_dir} 里应当正好有一个 .ino，实际 {len(inos)} 个")
     if defines:
-        header = "// 由 tools/wyvern.py sim-pack 生成：platformio.ini [env:%s] 的编译参数\n" % env
+        header = f"// 由 tools/wyvern.py sim-pack 生成：platformio.ini [env:{env}] 的编译参数\n"
         header += "".join(f"#define {name} {value}\n" for name, value in defines)
         files[inos[0]] = header + "\n" + files[inos[0]]
 
@@ -713,10 +715,11 @@ class Report:
 
 def tracked_files(root: Path) -> list[Path]:
     """git 跟踪的文件 + 未被忽略的新文件；不是 git 仓库时退回遍历目录。"""
-    if (root / ".git").exists():
+    git = shutil.which("git")
+    if git and (root / ".git").exists():
         try:
-            out = subprocess.run(
-                ["git", "-C", str(root), "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+            out = subprocess.run(  # noqa: S603 固定的 git 命令，参数里只有仓库路径
+                [git, "-C", str(root), "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
                 check=True,
                 capture_output=True,
             ).stdout
@@ -855,9 +858,9 @@ def check_project(project: Path, root: Path, files: set[Path], report: Report, f
     for cfg in project.rglob("config.h"):
         if any(part in SKIP_DIRS for part in cfg.parts):
             continue
-        if '"secrets.h"' in cfg.read_text(encoding="utf-8", errors="replace"):
-            if not (cfg.parent / "secrets.example.h").exists():
-                report.error(cfg.relative_to(root).as_posix(), "引用了 secrets.h，但同目录没有 secrets.example.h")
+        text = cfg.read_text(encoding="utf-8", errors="replace")
+        if '"secrets.h"' in text and not (cfg.parent / "secrets.example.h").exists():
+            report.error(cfg.relative_to(root).as_posix(), "引用了 secrets.h，但同目录没有 secrets.example.h")
 
     try:
         for problem in sync_bom(project, fix):

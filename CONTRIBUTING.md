@@ -43,7 +43,7 @@
 
 ## 工具和模板
 
-- `tools/wyvern.py` 只用 Python 标准库，支持 Python 3.10 以上，Windows、macOS、Linux 都要能用。改动后运行 `python -m unittest discover -s tools/tests`。
+- `tools/wyvern.py` 只用 Python 标准库，支持 Python 3.10 以上，Windows、macOS、Linux 都要能用。改动后运行 `python -m pytest tools/tests`（测试依赖 pytest：`pip install "pytest>=9.2,<10"`）。
 - 改模板（`templates/project/`）或开发板预设（`templates/boards.json`）后，`templates` 工作流会对每个预设生成项目并编译，本地可以先用 `python tools/wyvern.py new` 生成一个试试。
 - 模板占位符：`{{name}}` 是变量，`{{#flag}}…{{/flag}}` 是条件块，文件名以 `.if-<flag>` 结尾的文件只在条件成立时生成。
 - 多个项目共用的代码放 `libraries/`，用 `symlink://` 引用，不在项目间复制。

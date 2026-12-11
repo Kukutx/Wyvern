@@ -4,7 +4,7 @@
 
 ## 怎么验证的
 
-- [ ] 单元测试（`pio test -e native` 或 `python -m unittest discover -s tools/tests`）
+- [ ] 单元测试（`pio test -e native` 或 `python -m pytest tools/tests`）
 - [ ] 编译通过（CI）
 - [ ] 仿真（Velxio 场景或网页版手动）
 - [ ] 真板验证
