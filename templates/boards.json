@@ -77,7 +77,7 @@
     "diagram_id": "uno"
   },
   "nano": {
-    "label": "Arduino Nano（ATmega328P 新引导程序）",
+    "label": "Arduino Nano",
     "mcu": "ATmega328P",
     "family": "avr",
     "platform": "platformio/atmelavr @ 5.3.0",
@@ -90,7 +90,7 @@
     "led_note": "板载 L 灯（D13）",
     "wifi": false,
     "serial_wait": false,
-    "upload": "Mini-USB 直连；上传报 not in sync 时，把 platformio.ini 里的 board 改成 nanoatmega328（旧引导程序）",
+    "upload": "Mini-USB 直连。上传报 not in sync 多半是旧引导程序（不少兼容板）：把 platformio.ini 里的 board 改成 nanoatmega328，Arduino IDE 里处理器选 ATmega328P (Old Bootloader)",
     "velxio_kind": "arduino-nano",
     "diagram_type": "wokwi-arduino-nano",
     "diagram_id": "nano"

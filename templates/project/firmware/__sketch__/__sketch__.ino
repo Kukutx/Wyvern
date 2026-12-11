@@ -1,4 +1,4 @@
-// {{title}}
+// {{name}}{{#has_title}}：{{title}}{{/has_title}}
 // 开发板：{{board_label}}。引脚和参数在 config.h，纯逻辑在 app.h（可单元测试）。
 //
 // 串口（115200）输入 help 查看命令。启动完成时打印一行 READY，

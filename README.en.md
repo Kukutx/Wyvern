@@ -23,6 +23,7 @@ Project documentation is written in Chinese. This README and the [Chinese one](R
 | [macropad](projects/macropad/) | Raspberry Pi Pico | USB macro keypad: shows up as a regular keyboard; each key sends a shortcut, a piece of text or a media key, with separate actions for tap and hold, and a free Velxio simulation |
 | [fan-controller](projects/fan-controller/) | STM32F411CE Black Pill + 4-pin fan | Fan controller: drives a 4-pin PC fan from a temperature curve (25 kHz hardware PWM), reads its speed and falls back to full speed if the fan stalls or the sensor fails; the curve is set over serial and survives power-off |
 | [lora-link](projects/lora-link/) | ESP32 + SX1276 / SX1262 | Point-to-point LoRa sensor link: brings temperature and humidity back from hundreds of metres to a few kilometres away without Wi-Fi; signed packets against spoofing, sequence numbers against replay, automatic pacing within the EU 1% duty cycle, and one JSON line per packet on the gateway |
+| [motion-light](projects/motion-light/) | Arduino Nano + PIR sensor + photoresistor | Motion night light: fades on when it is dark and someone walks by, fades off after a delay, and is not fooled into "daylight" by its own glow; the [tutorial](docs/tutorial.md) builds it from scratch, with a free Velxio simulation |
 <!-- projects:end -->
 
 ## Getting started
@@ -88,9 +89,10 @@ The full rules are in [CONTRIBUTING.md](CONTRIBUTING.md) (Chinese).
 | Document | Contents |
 | --- | --- |
 | [Setup guide](docs/getting-started.md) | Tools and drivers, first upload, serial debugging, common problems |
+| [Tutorial](docs/tutorial.md) | Builds the motion night light from scratch: requirements, parts, generating the project, pure logic and unit tests first, hardware, simulation, pull request |
 | [Board reference](docs/boards.md) | Logic levels, usable pins, boot-sensitive pins, upload methods, simulation support |
 | [Wiring and BOM rules](docs/wiring-and-bom.md) | How to document wiring and parts; power, logic levels, grounding |
-| [Firmware conventions](docs/firmware-guide.md) | Layout, non-blocking loop, configuration and secrets, logging, serial commands, tests |
+| [Firmware conventions](docs/firmware-guide.md) | Layout, non-blocking loop, interrupts, configuration and secrets, logging, serial commands, tests |
 | [Velxio simulation](docs/velxio.md) | Simulating in the browser, writing simulation tests, running them in CI |
 | [Troubleshooting](docs/troubleshooting.md) | By symptom: upload errors, boot loops, garbled serial output, sensors not detected, motor problems, Wi-Fi, build errors |
 

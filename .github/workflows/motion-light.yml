@@ -1,0 +1,45 @@
+# motion-light：单元测试 + 编译固件 + Velxio 仿真。
+# 构建步骤统一在 .github/actions/firmware/action.yml，这里只写本项目的参数。
+name: motion-light
+
+on:
+  # 推到 master 时跑；其他分支通过 PR 触发，避免同一次提交跑两遍
+  push:
+    branches: [master]
+    paths:
+      - "projects/motion-light/**"
+      - ".github/workflows/motion-light.yml"
+      - ".github/actions/firmware/**"
+      - "tools/ci/**"
+      - "tools/sim/**"
+  pull_request:
+    paths:
+      - "projects/motion-light/**"
+      - ".github/workflows/motion-light.yml"
+      - ".github/actions/firmware/**"
+      - "tools/ci/**"
+      - "tools/sim/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  firmware:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/firmware
+        with:
+          project: projects/motion-light
+          envs: nano
+          sim-env: sim
+          sim-timeout-ms: "30000"  # 场景含两次延时，约 9 s 仿真时间
+          velxio-token: ${{ secrets.VELXIO_CLI_TOKEN }}

@@ -104,6 +104,8 @@ python tools/wyvern.py check
 
 它会检查项目结构、文档里的相对链接、物料表是否与 `bom.csv` 一致、有没有误提交 `secrets.h`、仿真工程是否完整。提交流程和 PR 检查清单见 [CONTRIBUTING.md](../CONTRIBUTING.md)。
 
+接下来可以跟着 [新手教程](tutorial.md) 从零做一个感应夜灯，把需求、选料、写代码和测试、仿真、提交完整走一遍。
+
 ## 常见问题
 
 这里只列装工具和第一次烧录时的问题，其余按现象查 [故障排查](troubleshooting.md)。

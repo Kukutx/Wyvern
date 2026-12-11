@@ -1,4 +1,4 @@
-# {{title}}：单元测试 + 编译固件{{#sim}} + Velxio 仿真{{/sim}}。
+# {{name}}：单元测试 + 编译固件{{#sim}} + Velxio 仿真{{/sim}}。
 # 构建步骤统一在 .github/actions/firmware/action.yml，这里只写本项目的参数。
 name: {{name}}
 

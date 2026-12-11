@@ -1,0 +1,14 @@
+help
+status
+led on
+LED OFF
+  led   auto  
+?
+led blink
+led on now
+mode auto
+MODE ON
+ mode  off 
+watch on
+watch off
+mode dim

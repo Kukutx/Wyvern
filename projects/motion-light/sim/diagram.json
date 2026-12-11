@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "author": "Wyvern",
+  "editor": "velxio",
+  "parts": [
+    { "type": "wokwi-arduino-nano", "id": "nano", "top": 0, "left": 0, "attrs": {} },
+    { "type": "wokwi-potentiometer", "id": "ldr", "top": -130, "left": -20, "attrs": { "value": "800" } },
+    { "type": "wokwi-pushbutton", "id": "pir", "top": -120, "left": 110, "attrs": { "color": "green" } },
+    { "type": "wokwi-resistor", "id": "r2", "top": -40, "left": 220, "attrs": { "value": "10000" } },
+    { "type": "wokwi-resistor", "id": "r1", "top": 140, "left": 120, "attrs": { "value": "220" } },
+    { "type": "wokwi-led", "id": "lamp", "top": 90, "left": 230, "attrs": { "color": "yellow" } }
+  ],
+  "connections": [
+    [ "ldr:VCC", "nano:5V", "red", [] ],
+    [ "ldr:GND", "nano:GND.1", "black", [] ],
+    [ "ldr:SIG", "nano:A0", "green", [] ],
+    [ "pir:1.l", "nano:2", "orange", [] ],
+    [ "pir:2.l", "nano:5V", "red", [] ],
+    [ "r2:1", "nano:2", "orange", [] ],
+    [ "r2:2", "nano:GND.1", "black", [] ],
+    [ "nano:9", "r1:1", "yellow", [] ],
+    [ "r1:2", "lamp:A", "yellow", [] ],
+    [ "lamp:C", "nano:GND.1", "black", [] ]
+  ]
+}

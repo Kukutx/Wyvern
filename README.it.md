@@ -23,6 +23,7 @@ La documentazione dei singoli progetti è in cinese. Questo README e la [version
 | [macropad](projects/macropad/) | Raspberry Pi Pico | Tastierino macro USB: il computer lo vede come una normale tastiera; ogni tasto invia una scorciatoia, un testo o un tasto multimediale, con azioni diverse per pressione breve e prolungata, e simulazione gratuita su Velxio |
 | [fan-controller](projects/fan-controller/) | STM32F411CE Black Pill + ventola a 4 pin | Controllo ventola: regola una ventola PC a 4 pin in base a una curva di temperatura (PWM hardware a 25 kHz), ne legge i giri e passa al massimo se la ventola si blocca o il sensore si guasta; la curva si imposta via seriale e resta salvata anche senza alimentazione |
 | [lora-link](projects/lora-link/) | ESP32 + SX1276 / SX1262 | Collegamento LoRa punto-punto: porta temperatura e umidità da centinaia di metri fino a qualche chilometro, senza Wi-Fi; pacchetti firmati contro le falsificazioni, numeri di sequenza contro i replay, invii distanziati in automatico entro il duty cycle europeo dell'1% e una riga JSON per pacchetto sul gateway |
+| [motion-light](projects/motion-light/) | Arduino Nano + sensore PIR + fotoresistenza | Luce notturna con sensore di movimento: si accende gradualmente quando è buio e passa qualcuno, si spegne dopo un ritardo e non scambia la propria luce per quella del giorno; il [tutorial](docs/tutorial.md) la costruisce da zero, con simulazione gratuita su Velxio |
 <!-- projects:end -->
 
 ## Per iniziare
@@ -88,9 +89,10 @@ Le regole complete sono in [CONTRIBUTING.md](CONTRIBUTING.md) (in cinese).
 | Documento | Contenuto |
 | --- | --- |
 | [Guida all'installazione](docs/getting-started.md) | Strumenti e driver, primo caricamento, debug via seriale, problemi comuni |
+| [Tutorial](docs/tutorial.md) | Costruisce da zero la luce notturna con sensore di movimento: requisiti, componenti, generazione del progetto, prima la logica pura e i test, hardware, simulazione, pull request |
 | [Schede](docs/boards.md) | Livelli logici, pin utilizzabili, pin critici all'avvio, metodi di caricamento, supporto alla simulazione |
 | [Collegamenti e distinta componenti](docs/wiring-and-bom.md) | Come documentare collegamenti e componenti; alimentazione, livelli logici, massa comune |
-| [Convenzioni per il firmware](docs/firmware-guide.md) | Struttura, loop non bloccante, configurazione e segreti, log, comandi seriali, test |
+| [Convenzioni per il firmware](docs/firmware-guide.md) | Struttura, loop non bloccante, interrupt, configurazione e segreti, log, comandi seriali, test |
 | [Simulazione con Velxio](docs/velxio.md) | Simulare nel browser, scrivere test di simulazione, eseguirli in CI |
 | [Risoluzione dei problemi](docs/troubleshooting.md) | Per sintomo: errori di caricamento, riavvii continui, seriale illeggibile, sensori non rilevati, motori, Wi-Fi, errori di compilazione |
 

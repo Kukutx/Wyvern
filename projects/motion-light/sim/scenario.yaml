@@ -1,0 +1,77 @@
+# 天黑有人亮灯、人走后延时熄灭、白天不亮、手动常亮。
+# 电位器 ldr 代替光敏电阻（数值越大越亮），按键 pir 代替人体传感器（按住 = 有人，接 5V、下拉到 GND），
+# 黄色 LED lamp 代替灯（D9）。仿真版参数：明暗确认 0.5 秒、延时 3 秒、不渐变、不预热，见 config.h。
+name: motion-light 感应夜灯
+version: 1
+steps:
+  - wait-serial: "READY"
+  - delay: 500ms
+  - expect-pin:                # 白天，没人
+      part-id: nano
+      pin: "9"
+      expected: 0
+  - set-control:               # 白天有人经过：不亮
+      part-id: pir
+      control: pressed
+      value: 1
+  - delay: 500ms
+  - expect-pin:
+      part-id: nano
+      pin: "9"
+      expected: 0
+  - set-control:
+      part-id: pir
+      control: pressed
+      value: 0
+  - delay: 3500ms              # 等过了延时：刚有人经过时天黑，灯会补亮到延时结束
+  - set-control:               # 天黑了
+      part-id: ldr
+      control: value
+      value: 100
+  - wait-serial: "[light] 天黑了"
+  - expect-pin:                # 天黑但没人：不亮
+      part-id: nano
+      pin: "9"
+      expected: 0
+  - set-control:               # 有人来了
+      part-id: pir
+      control: pressed
+      value: 1
+  - wait-serial: "[lamp] 开"   # 开灯日志在引脚动作之后打印
+  - expect-pin:
+      part-id: nano
+      pin: "9"
+      expected: 1
+  - set-control:               # 人走了
+      part-id: pir
+      control: pressed
+      value: 0
+  - delay: 2s
+  - expect-pin:                # 还在 3 秒延时内
+      part-id: nano
+      pin: "9"
+      expected: 1
+  - wait-serial: "[lamp] 关"
+  - expect-pin:
+      part-id: nano
+      pin: "9"
+      expected: 0
+  - set-control:               # 天亮了：灯灭 0.5 秒后才重新判断明暗
+      part-id: ldr
+      control: value
+      value: 900
+  - wait-serial: "[light] 天亮了"
+  - write-serial: "mode on\n"  # 串口切到常亮：白天也亮
+  - wait-serial: "[lamp] 开"
+  - expect-pin:
+      part-id: nano
+      pin: "9"
+      expected: 1
+  - write-serial: "mode auto\n"
+  - wait-serial: "[lamp] 关"
+  - expect-pin:
+      part-id: nano
+      pin: "9"
+      expected: 0
+  - write-serial: "status\n"
+  - wait-serial: "\"mode\":\"auto\""

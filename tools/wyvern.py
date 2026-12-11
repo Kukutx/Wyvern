@@ -191,6 +191,7 @@ def build_context(name: str, title: str, board_key: str, preset: dict, libs: lis
     return {
         "name": name,
         "title": title,
+        "has_title": title != name,
         "sketch": sketch,
         "board_key": board_key,
         "env_name": board_key,
@@ -204,6 +205,7 @@ def build_context(name: str, title: str, board_key: str, preset: dict, libs: lis
         "build_flags": _ini_list(build_flags),
         "has_build_flags": bool(build_flags),
         "logic_voltage": preset["logic_voltage"],
+        "logic_5v": preset["logic_voltage"].startswith("5V"),
         "led_pin": preset["led_pin"],
         "led_active_low": preset["led_active_low"],
         "led_note": preset["led_note"],

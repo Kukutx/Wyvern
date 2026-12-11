@@ -21,6 +21,7 @@ Wyvern 是一个硬件与嵌入式开发的项目仓库。Arduino、ESP32、STM3
 | [macropad](projects/macropad/) | Raspberry Pi Pico | USB 宏键盘：插上就是键盘，一个键输入组合键、一段文字或媒体键，短按长按各一个功能，可在 Velxio 免费仿真 |
 | [fan-controller](projects/fan-controller/) | STM32F411CE Black Pill + 4 针风扇 | 风扇温控：按温度曲线调节 4 针 PC 风扇的转速（25 kHz 硬件 PWM），测速、堵转和传感器故障时全速保护，曲线在串口里改、断电不丢 |
 | [lora-link](projects/lora-link/) | ESP32 + SX1276 / SX1262 | LoRa 点对点传感器链路：不用 Wi-Fi，把几百米到几公里外的温湿度传回来；报文签名防伪造、序号防重放、按欧盟 1% 占空比自动控制发送间隔，网关每包输出一行 JSON |
+| [motion-light](projects/motion-light/) | Arduino Nano + 人体传感器 + 光敏电阻 | 感应夜灯：天黑并且有人经过时渐亮，人走后延时熄灭，不会被自己的灯光骗成“天亮”；[新手教程](docs/tutorial.md)用它从零走完整个流程，可在 Velxio 免费仿真 |
 <!-- projects:end -->
 
 ## 五分钟上手
@@ -86,9 +87,10 @@ Wyvern/
 | 文档 | 内容 |
 | --- | --- |
 | [上手指南](docs/getting-started.md) | 装工具和驱动、第一次烧录、串口调试、常见问题 |
+| [新手教程](docs/tutorial.md) | 用感应夜灯从零走一遍：想清楚需求、选料、生成项目、先写纯逻辑和单测、接硬件、仿真、提交 |
 | [开发板速查](docs/boards.md) | 各开发板的电平、可用引脚、上电敏感引脚、烧录方式、仿真支持 |
 | [接线与物料清单规范](docs/wiring-and-bom.md) | 接线表和 BOM 的写法，供电、电平、共地等常见电气问题 |
-| [固件约定](docs/firmware-guide.md) | 目录结构、非阻塞主循环、配置与密钥、日志、串口命令、单元测试 |
+| [固件约定](docs/firmware-guide.md) | 目录结构、非阻塞主循环、中断、配置与密钥、日志、串口命令、单元测试 |
 | [Velxio 仿真](docs/velxio.md) | 在浏览器里仿真、编写仿真测试、在 CI 里自动仿真 |
 | [故障排查](docs/troubleshooting.md) | 按现象查：上传失败、反复重启、串口乱码、传感器读不到、电机异常、连不上 Wi-Fi、编译失败 |
 | [贡献指南](CONTRIBUTING.md) | 新项目流程、提交信息、PR 检查清单 |

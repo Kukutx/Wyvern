@@ -77,6 +77,7 @@
 | 板载 LED | D13 | 和 SPI 的 SCK 共用 |
 
 - 单脚输出按 20mA 以内设计，所有引脚合计不超过 200mA。
+- 3.3V 模块的输出（比如 HC-SR501 人体传感器）一般能被认作高电平：ATmega328P 在 5V 供电时高电平门限是 0.6 × VCC = 3.0V，余量只有约 0.3V，线长或干扰大时加电平转换。反方向（开发板输出接 3.3V 模块的输入）必须分压或电平转换。
 - 只有 2 KB RAM：字符串常量用 `F("...")` 放进 flash，避免使用 `String` 拼接。
 - 用了 `Servo` 库后 D9、D10 的 PWM 失效；`tone()` 会影响 D3、D11 的 PWM。
 - Nano 兼容板多为旧引导程序，上传报 `not in sync` 时，`platformio.ini` 里把 `board` 改成 `nanoatmega328`。

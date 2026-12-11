@@ -30,7 +30,7 @@ _OWNER, _NAME = REPO.split("/", 1)
 SITE_URL = f"https://{_OWNER.lower()}.github.io/{_NAME}/"
 
 # 通用文档在导航里的顺序，和根 README 的文档表一致；其余的按文件名排在后面
-GUIDE_ORDER = ["getting-started", "boards", "wiring-and-bom", "firmware-guide", "velxio", "troubleshooting"]
+GUIDE_ORDER = ["getting-started", "tutorial", "boards", "wiring-and-bom", "firmware-guide", "velxio", "troubleshooting"]
 SKIP_DIRS = {".pio", "node_modules", "build", ".git", "test", "fuzz", "__pycache__", ".venv"}
 ASSET_SUFFIXES = {".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp"}
 

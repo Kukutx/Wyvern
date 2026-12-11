@@ -1,5 +1,5 @@
 #pragma once
-// {{title}}：所有可调参数集中在这里。改引脚、周期、开关时只改这个文件。
+// {{name}}：所有可调参数集中在这里。改引脚、周期、开关时只改这个文件。
 // 开发板：{{board_label}}（{{mcu}}，逻辑电平 {{logic_voltage}}）
 
 #define PROJECT_NAME "{{name}}"
