@@ -73,21 +73,22 @@ const wyvern::Command kCommands[] = {
     {"on", "on               线圈上电", cmdOn},
     {"where", "where            打印位置", cmdWhere},
 };
-wyvern::CommandLine cli(kCommands, sizeof(kCommands) / sizeof(kCommands[0]));
+wyvern::CommandLine commands(kCommands,
+                             sizeof(kCommands) / sizeof(kCommands[0]));  // 别叫 cli：AVR、ESP8266 上 cli() 是关中断的宏
 
 void setup() {
   Serial.begin(115200);
   motor.begin();
   motor.setMaxSpeed(800);
   motor.setAcceleration(1500);
-  cli.printHelp(Serial);
+  commands.printHelp(Serial);
 }
 
 void loop() {
   motor.run(micros());  // 越频繁越平稳，loop 里不要有 delay
   if (reader.poll(Serial)) {
-    wyvern::CommandLine::Result r = cli.dispatch(reader.line());
-    if (r == wyvern::CommandLine::Unknown) cli.printHelp(Serial);
+    wyvern::CommandLine::Result r = commands.dispatch(reader.line());
+    if (r == wyvern::CommandLine::Unknown) commands.printHelp(Serial);
     if (r == wyvern::CommandLine::TooManyArgs) logger.warn("cli", "参数太多");
   }
   bool running = motor.running();

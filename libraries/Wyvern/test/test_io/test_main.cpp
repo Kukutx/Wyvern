@@ -227,7 +227,8 @@ void test_thermistor() {
   TEST_ASSERT_FLOAT_WITHIN(0.05f, 100.0f, ntcCelsiusBeta(697.5f, 10000.0f, 3950.0f));
   TEST_ASSERT_TRUE(isnan(ntcCelsiusBeta(NAN, 10000.0f, 3950.0f)));
   // 常见 10k NTC 的 Steinhart–Hart 系数
-  TEST_ASSERT_FLOAT_WITHIN(0.5f, 25.0f, ntcCelsiusSteinhart(10000.0f, 1.009249522e-3f, 2.378405444e-4f, 2.019202697e-7f));
+  TEST_ASSERT_FLOAT_WITHIN(0.5f, 25.0f,
+                           ntcCelsiusSteinhart(10000.0f, 1.009249522e-3f, 2.378405444e-4f, 2.019202697e-7f));
 }
 
 // ---------- 日志 ----------

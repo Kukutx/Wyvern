@@ -16,12 +16,12 @@
 #include "wyvern_cli.h"
 #include "wyvern_text.h"
 
-#define CHECK(cond)                                                       \
-  do {                                                                    \
-    if (!(cond)) {                                                        \
+#define CHECK(cond)                                                            \
+  do {                                                                         \
+    if (!(cond)) {                                                             \
       fprintf(stderr, "%s:%d: 不变量不成立：%s\n", __FILE__, __LINE__, #cond); \
-      abort();                                                            \
-    }                                                                     \
+      abort();                                                                 \
+    }                                                                          \
   } while (0)
 
 namespace {

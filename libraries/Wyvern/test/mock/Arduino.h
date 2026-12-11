@@ -24,6 +24,15 @@
 #define ARDUINO_ARCH_ESP8266 1
 #endif
 
+#if !defined(MOCK_ESP32_CORE) && !defined(MOCK_ARCH_STM32) && !defined(MOCK_ARCH_ESP8266)
+// 通用平台按 AVR 的 Arduino.h 定义这几个宏：库和示例里用这些名字（比如变量叫 cli）在这里就会编译失败
+#define cli()
+#define sei()
+#define abs(x) ((x) > 0 ? (x) : -(x))
+#define min(a, b) ((a) < (b) ? (a) : (b))
+#define max(a, b) ((a) > (b) ? (a) : (b))
+#endif
+
 #define HIGH 0x1
 #define LOW 0x0
 #define INPUT 0x0
@@ -50,8 +59,8 @@ struct State {
   int mode[kPins];
   int level[kPins];
   uint32_t rises[kPins];  // digitalWrite 产生的上升沿个数（数步进脉冲用）
-  uint32_t duty[kPins];  // 最近一次 PWM 写入值（原始单位）
-  uint8_t bits[kPins];   // 该引脚 PWM 的分辨率
+  uint32_t duty[kPins];   // 最近一次 PWM 写入值（原始单位）
+  uint8_t bits[kPins];    // 该引脚 PWM 的分辨率
   uint32_t freq[kPins];
   bool pwmAttached[kPins];
   bool irqCapable[kPins];

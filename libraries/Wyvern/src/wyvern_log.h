@@ -43,11 +43,16 @@ enum class LogLevel : uint8_t { Error, Warn, Info, Debug, Off };
 
 inline char logLevelLetter(LogLevel l) {
   switch (l) {
-    case LogLevel::Error: return 'E';
-    case LogLevel::Warn: return 'W';
-    case LogLevel::Info: return 'I';
-    case LogLevel::Debug: return 'D';
-    default: return '?';
+    case LogLevel::Error:
+      return 'E';
+    case LogLevel::Warn:
+      return 'W';
+    case LogLevel::Info:
+      return 'I';
+    case LogLevel::Debug:
+      return 'D';
+    default:
+      return '?';
   }
 }
 
@@ -100,7 +105,7 @@ class Logger {
     if (clock_ != nullptr) {
       uint32_t ms = clock_();
       n = advance(n, snprintf(buf, N, "[%5lu.%03u] ", static_cast<unsigned long>(ms / 1000u),
-                               static_cast<unsigned>(ms % 1000u)));
+                              static_cast<unsigned>(ms % 1000u)));
     }
     n = advance(n, snprintf(buf + n, N - n, "%c %s: ", logLevelLetter(l), tag ? tag : "-"));
     advance(n, vsnprintf(buf + n, N - n, fmt, ap));

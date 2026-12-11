@@ -356,12 +356,12 @@ const wyvern::Command kCommands[] = {
   {"led", "led <0|1>  开关板载 LED", cmdLed},
   {"speed", "speed <0..100>  设置速度", cmdSpeed},
 };
-wyvern::CommandLine cli(kCommands, sizeof(kCommands) / sizeof(kCommands[0]));
+wyvern::CommandLine commands(kCommands, sizeof(kCommands) / sizeof(kCommands[0]));  // 别叫 cli：AVR 上是宏
 wyvern::LineReader<64> reader;
 
 void loop() {
-  if (reader.poll(Serial) && cli.dispatch(reader.line()) == wyvern::CommandLine::Unknown) {
-    cli.printHelp(Serial);   // dispatch 就地拆分这一行；LineReader 下次读入前不再用它
+  if (reader.poll(Serial) && commands.dispatch(reader.line()) == wyvern::CommandLine::Unknown) {
+    commands.printHelp(Serial);   // dispatch 就地拆分这一行；LineReader 下次读入前不再用它
   }
 }
 ```

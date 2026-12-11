@@ -239,7 +239,7 @@ void test_parse_ints() {
   TEST_ASSERT_EQUAL(-1, parseInts("99999999999999999999", v, 4));
   TEST_ASSERT_EQUAL(2, parseInts("3 4", v, 4, ' '));
   TEST_ASSERT_EQUAL(-1, parseInts("3  4", v, 4, ' '));  // 分隔符是空格时，连续两个就是空字段
-  TEST_ASSERT_EQUAL(-1, parseInts("1,\v2", v, 4));     // 只把空格和制表符当填充
+  TEST_ASSERT_EQUAL(-1, parseInts("1,\v2", v, 4));      // 只把空格和制表符当填充
 }
 
 // ---------- battery ----------

@@ -21,12 +21,12 @@
 #include "wyvern_quadrature.h"
 #include "wyvern_stepper.h"
 
-#define CHECK(cond)                                                       \
-  do {                                                                    \
-    if (!(cond)) {                                                        \
+#define CHECK(cond)                                                            \
+  do {                                                                         \
+    if (!(cond)) {                                                             \
       fprintf(stderr, "%s:%d: 不变量不成立：%s\n", __FILE__, __LINE__, #cond); \
-      abort();                                                            \
-    }                                                                     \
+      abort();                                                                 \
+    }                                                                          \
   } while (0)
 
 using namespace wyvern;
@@ -82,10 +82,18 @@ void fuzzStepperCommands(FuzzedDataProvider& fdp) {
   uint32_t now = fdp.ConsumeIntegral<uint32_t>();
   for (int cmd = 0; cmd < 16 && fdp.remaining_bytes() > 0; ++cmd) {
     switch (fdp.ConsumeIntegralInRange<int>(0, 5)) {
-      case 0: p.moveTo(fdp.ConsumeIntegralInRange<long>(-300, 300)); break;
-      case 1: p.move(fdp.ConsumeIntegralInRange<long>(-300, 300)); break;
-      case 2: p.stop(); break;
-      case 3: p.halt(); break;
+      case 0:
+        p.moveTo(fdp.ConsumeIntegralInRange<long>(-300, 300));
+        break;
+      case 1:
+        p.move(fdp.ConsumeIntegralInRange<long>(-300, 300));
+        break;
+      case 2:
+        p.stop();
+        break;
+      case 3:
+        p.halt();
+        break;
       case 4:
         maxSpeed = static_cast<float>(fdp.ConsumeIntegralInRange<int>(50, 3000));
         p.setMaxSpeed(maxSpeed);
@@ -287,14 +295,30 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
   if (size < 1) return 0;
   FuzzedDataProvider fdp(data + 1, size - 1);
   switch (data[0] % 8) {
-    case 0: fuzzStepperTrip(fdp); break;
-    case 1: fuzzStepperCommands(fdp); break;
-    case 2: fuzzPid(fdp); break;
-    case 3: fuzzFilters(fdp); break;
-    case 4: fuzzMixing(fdp); break;
-    case 5: fuzzDriveGoal(fdp); break;
-    case 6: fuzzQuadrature(fdp); break;
-    default: fuzzButton(fdp); break;
+    case 0:
+      fuzzStepperTrip(fdp);
+      break;
+    case 1:
+      fuzzStepperCommands(fdp);
+      break;
+    case 2:
+      fuzzPid(fdp);
+      break;
+    case 3:
+      fuzzFilters(fdp);
+      break;
+    case 4:
+      fuzzMixing(fdp);
+      break;
+    case 5:
+      fuzzDriveGoal(fdp);
+      break;
+    case 6:
+      fuzzQuadrature(fdp);
+      break;
+    default:
+      fuzzButton(fdp);
+      break;
   }
   return 0;
 }
