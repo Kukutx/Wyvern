@@ -265,3 +265,14 @@ def test_create_server_token_and_urls(monkeypatch):
     server, token, _ = create_server(rt, "0.0.0.0", 0)  # noqa: S104 同上
     server.server_close()
     assert token == FAKE_TOKEN
+
+
+def test_manifest_served_without_token_but_host_checked(gateway):
+    _, port = gateway(token=FAKE_TOKEN)
+    status, headers, body = call(port, "GET", "/manifest.webmanifest")
+    assert status == 200 and headers["Content-Type"] == "application/manifest+json"
+    assert body["name"] == "Wyvern AI" and body["display"] == "standalone"
+    assert body["icons"][0]["src"].startswith("data:image/svg+xml")
+    assert call(port, "GET", "/manifest.webmanifest", headers={"Host": "evil.example"})[0] == 403
+    csp = call(port, "GET", "/")[1]["Content-Security-Policy"]
+    assert "manifest-src 'self'" in csp

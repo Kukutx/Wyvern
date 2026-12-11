@@ -193,6 +193,7 @@ wyvern-ai chat --car sim --provider ollama
 | `POST /api/place` | `{name, speed?}` 回到记住的地点 |
 | `POST /api/stop` | 急停（不需要口令） |
 | `POST /api/reset` | 清空对话记忆 |
+| `GET /manifest.webmanifest` | “安装为应用”用的清单（不需要口令） |
 
 ## 记录和回放
 

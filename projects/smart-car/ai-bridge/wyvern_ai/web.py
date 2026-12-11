@@ -4,6 +4,7 @@
 
 接口：
     GET  /             页面
+    GET  /manifest.webmanifest  “安装为应用”用的清单（不需要口令）
     GET  /api/info     模型、小车、模拟器墙体等静态信息
     GET  /api/status   小车状态 + 本轮已执行的步骤（busy=true 时页面据此实时显示进度）
     GET  /api/camera   摄像头拍一张（有摄像头时；模拟器自带一个）
@@ -80,8 +81,28 @@ def content_security_policy(page: str) -> str:
     return (
         "default-src 'none'; "
         f"script-src {hashes('script')}; style-src {hashes('style')}; "
-        "img-src data: blob:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+        "img-src data: blob:; connect-src 'self'; manifest-src 'self'; "
+        "base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
     )
+
+
+def web_manifest(page: str) -> bytes:
+    """“安装为应用”用的清单。名称、图标、主题色都取自页面本身，唯一来源仍是 web/build.py。"""
+    title = re.search(r"<title>([^<]+)</title>", page)
+    icon = re.search(r'<link rel="icon" href="([^"]+)"', page)
+    color = re.search(r'<meta name="theme-color" content="([^"]+)"', page)
+    data: dict = {
+        "name": title.group(1) if title else "Wyvern AI",
+        "short_name": "Wyvern",
+        "start_url": "./",
+        "scope": "./",
+        "display": "standalone",
+        "background_color": color.group(1) if color else "#0d1117",
+        "theme_color": color.group(1) if color else "#0d1117",
+    }
+    if icon:
+        data["icons"] = [{"src": icon.group(1), "sizes": "any", "type": "image/svg+xml", "purpose": "any"}]
+    return json.dumps(data, ensure_ascii=False).encode("utf-8")
 
 
 def is_loopback(host: str) -> bool:
@@ -130,6 +151,7 @@ def make_handler(rt: Runtime, token: str = "", extra_hosts: frozenset[str] = fro
     page = load_page()
     page_bytes = page.encode("utf-8")
     csp = content_security_policy(page)
+    manifest_bytes = web_manifest(page)
 
     class Handler(BaseHTTPRequestHandler):
         server_version = "wyvern-ai"
@@ -231,6 +253,11 @@ def make_handler(rt: Runtime, token: str = "", extra_hosts: frozenset[str] = fro
                 if not self._guard(need_token=False):
                     return
                 self._send(200, page_bytes, "text/html; charset=utf-8", {"Content-Security-Policy": csp})
+                return
+            if path == "/manifest.webmanifest":
+                # 浏览器取清单时不带口令头；里面只有名称和图标
+                if self._guard(need_token=False):
+                    self._send(200, manifest_bytes, "application/manifest+json")
                 return
             if not self._guard():
                 return

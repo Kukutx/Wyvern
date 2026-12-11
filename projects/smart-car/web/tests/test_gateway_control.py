@@ -250,7 +250,7 @@ def test_phone_layout_is_one_scrolling_page(gateway, probe):
     layout = page.evaluate("""() => {
       const top = s => document.querySelector(s).getBoundingClientRect().top;
       return {side: getComputedStyle(document.querySelector('.side')).display,
-              order: [top('.side > .panel'), top('.chat'), top('#camCard'), top('#driveCard'), top('#mapCard'), top('#reset')]};
+              order: ['.side > .panel', '.chat', '#camCard', '#driveCard', '#mapCard', '#reset'].map(top)};
     }""")
     assert layout["side"] == "contents"
     assert layout["order"] == sorted(layout["order"])     # 状态在对话上面，其余卡片依次在下面

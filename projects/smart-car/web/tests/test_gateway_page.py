@@ -145,3 +145,22 @@ def test_no_clipped_text_on_small_phone(gateway, probe, locale):
     p.page.click("#setBtn")
     p.page.wait_for_timeout(400)
     assert p.page.evaluate(js) == []
+
+
+def test_installable_as_app(gateway, browser, tmp_path):
+    """Chrome 认为页面可以“安装为应用”（清单、图标齐全）。无痕上下文不能安装，所以用独立的用户目录。"""
+    import os
+
+    _, url = gateway(SlowProvider)
+    exe = os.environ.get("WYVERN_CHROMIUM")
+    ctx = browser.browser_type.launch_persistent_context(str(tmp_path), **({"executable_path": exe} if exe else {}))
+    try:
+        page = ctx.new_page()
+        page.goto(url)
+        page.wait_for_selector("#link[data-state=ok]")
+        cdp = ctx.new_cdp_session(page)
+        assert cdp.send("Page.getInstallabilityErrors")["installabilityErrors"] == []
+        manifest = cdp.send("Page.getAppManifest")
+        assert manifest["errors"] == [] and manifest["url"].endswith("/manifest.webmanifest")
+    finally:
+        ctx.close()
