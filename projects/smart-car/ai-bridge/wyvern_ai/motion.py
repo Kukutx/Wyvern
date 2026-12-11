@@ -95,6 +95,9 @@ class Motion:
         # 没有码盘时按指令推算的位置（x, y, heading）；用了 drive 这类无法推算的动作后标记为不可靠
         self._dr = [0.0, 0.0, 0.0]
         self._dr_reliable = True
+        # 位置校正（navigation.py 用扫描和地图比对得出）：里程计/推算坐标 → 地图坐标，
+        # 先绕原点顺时针转 _fix[2] 度，再平移 (_fix[0], _fix[1])
+        self._fix = (0.0, 0.0, 0.0)
 
     # ------------------------------------------------------------------ 能力
     @property
@@ -215,8 +218,28 @@ class Motion:
             extra["open_angles"] = [p["angle"] for p in points if p["distance_cm"] is None or p["distance_cm"] > 100]
         return MotionResult(True, "done", self._ms(t0), extra=extra)
 
+    def _to_map(self, x: float, y: float, h: float) -> tuple[float, float, float]:
+        dx, dy, dh = self._fix
+        if not (dx or dy or dh):
+            return (x, y, h)
+        c, s = math.cos(math.radians(dh)), math.sin(math.radians(dh))
+        return (round(x * c + y * s + dx, 2), round(y * c - x * s + dy, 2), round((h + dh) % 360.0, 2))
+
+    def correct_pose(self, dx: float, dy: float, dh: float, pivot: tuple[float, float]) -> None:
+        """在当前位置估计上叠加一次校正：绕 pivot 顺时针转 dh 度，再平移 (dx, dy)。"""
+        tx, ty, th = self._fix
+        px, py = pivot
+        c, s = math.cos(math.radians(dh)), math.sin(math.radians(dh))
+        rx, ry = tx - px, ty - py
+        self._fix = (rx * c + ry * s + px + dx, ry * c - rx * s + py + dy, (th + dh) % 360.0)
+
+    @property
+    def pose_fix(self) -> tuple[float, float, float]:
+        """累计的位置校正 (dx, dy, 转角°)，reset_pose 后归零。"""
+        return self._fix
+
     def pose(self) -> dict:
-        """当前位置估计：有码盘用固件里程计，否则用按指令推算的值。"""
+        """当前位置估计：有码盘用固件里程计，否则用按指令推算的值；再叠加地图比对得出的校正。"""
         st = None
         if self.closed_loop:
             try:
@@ -224,11 +247,12 @@ class Motion:
             except CarError:
                 st = None
         if st and st.odometry:
-            return {"xyh": tuple(st.odometry), "source": "odometry", "reliable": True}
-        return {"xyh": tuple(self._dr), "source": "estimate", "reliable": self._dr_reliable}
+            return {"xyh": self._to_map(*st.odometry), "source": "odometry", "reliable": True}
+        return {"xyh": self._to_map(*self._dr), "source": "estimate", "reliable": self._dr_reliable}
 
     def reset_pose(self) -> None:
         """把当前位置设为原点、当前朝向设为 0°。"""
+        self._fix = (0.0, 0.0, 0.0)
         if self.closed_loop:
             self.car.reset_pose()
         self._dr = [0.0, 0.0, 0.0]

@@ -13,6 +13,7 @@ dependencies = []
 [project.optional-dependencies]
 claude = ["anthropic>=1.0"]
 vision = ["pillow>=10"]   # 本地颜色识别读 ESP32-CAM 的 JPEG；模拟器的 PNG 不需要
+mcp = ["mcp>=2.3,<3"]     # wyvern-ai mcp：作为 MCP 服务器给 Claude Desktop 等客户端用
 local = ["openai>=1.40"]
 all = ["anthropic>=1.0", "openai>=1.40"]
 dev = ["pytest>=8"]

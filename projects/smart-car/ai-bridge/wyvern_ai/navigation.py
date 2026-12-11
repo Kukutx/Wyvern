@@ -5,6 +5,9 @@
 
 导航的做法：按当前地图规划一条绕开已知障碍的路线，每次只走一小段，走完读一次前方距离更新地图，
 再重新规划；被挡住时（固件自己会停车）把障碍记进地图、有舵机就扫描一下，然后换条路。
+
+位置校正：原地看一圈时，先把新读数和已有地图比对（mapping.OccupancyGrid.match），对得上就修正动作层的
+位置估计，再把读数记进地图。码盘打滑、按时间估算的误差因此不会一直累积。
 """
 
 from __future__ import annotations
@@ -14,10 +17,14 @@ import math
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from .camera import Image
 from .mapping import OccupancyGrid, Point, ray_end
 from .motion import Motion, MotionResult
+
+if TYPE_CHECKING:
+    from .mapping import Ray
 
 CAR_RADIUS_CM = 10.0      # 车身外接圆半径（含一点余量）
 LEG_CM = 80.0             # 每段最多走这么远就重新感知、重新规划
@@ -60,9 +67,10 @@ class NavResult:
 
 class Navigator:
     def __init__(self, motion: Motion, path: Path | None = None, resolution_cm: float = 5.0,
-                 size_cm: float = 1000.0):
+                 size_cm: float = 1000.0, relocalize: bool = True):
         self.motion = motion
         self.path = path
+        self.relocalize = relocalize        # 看一圈时用地图校正位置
         self.grid = OccupancyGrid(resolution_cm, size_cm)
         self.places: dict[str, tuple[float, float, float]] = {}
         self.last_path: list[Point] = []
@@ -130,13 +138,34 @@ class Navigator:
         self.grid.integrate_ray(x, y, h, distance_cm, self._max_range())
         return distance_cm
 
-    def scan(self, start: int = -80, end: int = 80, step: int = 10) -> MotionResult:
+    def _scan_rays(self, start: int = -80, end: int = 80, step: int = 10) -> tuple[MotionResult, list[Ray]]:
         lim = int(self.motion.info.limit("servo_max_deg"))
         r = self.motion.scan(max(-lim, start), min(lim, end), step)
-        if r.ok:
-            pts = [(p["angle"], p["distance_cm"]) for p in r.extra.get("points", [])]
-            self.grid.integrate_scan(self._pose(), pts, self._max_range())
+        if not r.ok:
+            return r, []
+        x, y, h = self._pose()
+        return r, [(x, y, h + p["angle"], p["distance_cm"]) for p in r.extra.get("points", [])]
+
+    def scan(self, start: int = -80, end: int = 80, step: int = 10) -> MotionResult:
+        r, rays = self._scan_rays(start, end, step)
+        self._fuse(rays, match=False)
         return r
+
+    def _fuse(self, rays: list[Ray], match: bool = True) -> dict | None:
+        """把读数记进地图。match 时先和已有地图比对，对得上就校正位置估计（读数随之一起校正）。"""
+        fix = None
+        if match and self.relocalize and rays:
+            px, py, _ = self._pose()
+            fix = self.grid.match(rays, (px, py), self._max_range(), max_cm=0.0)
+            if fix is not None:
+                dx, dy, dh = fix["dx"], fix["dy"], fix["dh"]
+                self.motion.correct_pose(dx, dy, dh, (px, py))
+                c, s = math.cos(math.radians(dh)), math.sin(math.radians(dh))
+                rays = [(px + (x - px) * c + (y - py) * s + dx, py + (y - py) * c - (x - px) * s + dy, h + dh, d)
+                        for x, y, h, d in rays]
+        for x, y, h, d in rays:
+            self.grid.integrate_ray(x, y, h, d, self._max_range())
+        return fix
 
     def look_around(self, speed: int | None = None, budget: Budget = _no_budget) -> NavResult:
         """原地转一圈把四周记进地图。有舵机：扫 3 次、每次转 120°；只有固定超声波：每 30° 读一次。"""
@@ -151,25 +180,46 @@ class Navigator:
         else:
             return NavResult(False, "error", "小车没有超声波，没法建图")
         readings = 0
+        pending: list[Ray] = []         # 只有固定超声波时一圈的读数攒起来一起比对
+        fixes: list[dict] = []
+
+        def stop(ok: bool, result: str, detail: str = "") -> NavResult:
+            if pending and (fix := self._fuse(pending, match=ok)):
+                fixes.append(fix)
+            self.save()
+            extra: dict = {"readings": readings}
+            if fixes:
+                extra["pose_fixes"] = fixes
+            return NavResult(ok, result, detail, elapsed_s=self.motion.clock.now() - t0, extra=extra)
+
         for _k in range(steps):
             if m.abort.is_set():
-                return NavResult(False, "aborted", "已被手动停车", elapsed_s=self.motion.clock.now() - t0)
+                return stop(False, "aborted", "已被手动停车")
             if self.can_scan:
-                r = self.scan()
+                r, rays = self._scan_rays()
                 if not r.ok:
-                    return NavResult(False, r.reason, r.detail, elapsed_s=self.motion.clock.now() - t0)
-                readings += len(r.extra.get("points", []))
+                    return stop(False, r.reason, r.detail)
+                readings += len(rays)
+                if fix := self._fuse(rays):
+                    fixes.append(fix)
             else:
-                self.sense_front()
+                x, y, h = self._pose()
+                pending.append((x, y, h, self.motion.car.status().distance_cm))
                 readings += 1
             # 最后再转一次回到原来的朝向：一整圈，用户看到的就是“原地转了一圈”
             if err := budget(m.estimate_s("turn", turn, speed)):
-                return NavResult(False, "budget", err, elapsed_s=self.motion.clock.now() - t0)
+                return stop(False, "budget", err)
             r = m.turn(turn, speed)
             if not r.ok:
-                return NavResult(False, r.reason, r.detail, elapsed_s=self.motion.clock.now() - t0)
-        self.save()
-        return NavResult(True, "done", elapsed_s=self.motion.clock.now() - t0, extra={"readings": readings})
+                return stop(False, r.reason, r.detail)
+        if self.can_scan and self.relocalize:
+            # 转回原来的朝向后再扫一次：和第一次扫的是同一片，最容易对上，最后一次转向的误差也能修掉
+            r, rays = self._scan_rays()
+            if r.ok:
+                readings += len(rays)
+                if fix := self._fuse(rays):
+                    fixes.append(fix)
+        return stop(True, "done")
 
     # ------------------------------------------------------------------ 导航
     def navigate_to(self, x: float, y: float, speed: int | None = None, budget: Budget = _no_budget,
@@ -342,6 +392,9 @@ class Navigator:
             (x0, y0), (x1, y1) = self.grid.center(kb[0], kb[1]), self.grid.center(kb[2], kb[3])
             out["explored_box_cm"] = {"x": [round(x0), round(x1)], "y": [round(y0), round(y1)]}
         out["frontiers"] = [[round(p[0]), round(p[1])] for p, _ in self.grid.frontiers()[:5]]
+        fx, fy, fh = self.motion.pose_fix
+        if fx or fy or fh:
+            out["pose_fix"] = {"dx_cm": round(fx, 1), "dy_cm": round(fy, 1), "deg": round((fh + 180) % 360 - 180, 1)}
         return out
 
     def image(self) -> Image:

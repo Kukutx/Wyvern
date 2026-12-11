@@ -145,7 +145,7 @@ def decode(img: Image) -> Frame:
     try:
         import io
 
-        from PIL import Image as PILImage
+        from PIL import Image as PILImage  # type: ignore[import-not-found, unused-ignore]  # 可选依赖 .[vision]
     except ImportError:
         raise Unsupported("识别摄像头的 JPEG 需要 Pillow：pip install 'wyvern-ai[vision]'") from None
     with PILImage.open(io.BytesIO(img.data)) as im:
