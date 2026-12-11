@@ -22,6 +22,7 @@ Project documentation is written in Chinese. This README and the [Chinese one](R
 | [ble-beacon](projects/ble-beacon/) | ESP32-C3 + BME280 | Battery-powered temperature and humidity beacon: wakes once a minute, broadcasts over Bluetooth (BTHome) only when readings change, and deep-sleeps the rest of the time; Home Assistant discovers it automatically, no Wi-Fi needed |
 | [macropad](projects/macropad/) | Raspberry Pi Pico | USB macro keypad: shows up as a regular keyboard; each key sends a shortcut, a piece of text or a media key, with separate actions for tap and hold, and a free Velxio simulation |
 | [fan-controller](projects/fan-controller/) | STM32F411CE Black Pill + 4-pin fan | Fan controller: drives a 4-pin PC fan from a temperature curve (25 kHz hardware PWM), reads its speed and falls back to full speed if the fan stalls or the sensor fails; the curve is set over serial and survives power-off |
+| [lora-link](projects/lora-link/) | ESP32 + SX1276 / SX1262 | Point-to-point LoRa sensor link: brings temperature and humidity back from hundreds of metres to a few kilometres away without Wi-Fi; signed packets against spoofing, sequence numbers against replay, automatic pacing within the EU 1% duty cycle, and one JSON line per packet on the gateway |
 <!-- projects:end -->
 
 ## Getting started

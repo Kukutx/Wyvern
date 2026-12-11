@@ -22,6 +22,7 @@ La documentazione dei singoli progetti è in cinese. Questo README e la [version
 | [ble-beacon](projects/ble-beacon/) | ESP32-C3 + BME280 | Sensore di temperatura e umidità a batteria: si sveglia ogni minuto, trasmette via Bluetooth (BTHome) solo quando i valori cambiano e per il resto del tempo resta in deep sleep; Home Assistant lo rileva da solo, senza Wi-Fi |
 | [macropad](projects/macropad/) | Raspberry Pi Pico | Tastierino macro USB: il computer lo vede come una normale tastiera; ogni tasto invia una scorciatoia, un testo o un tasto multimediale, con azioni diverse per pressione breve e prolungata, e simulazione gratuita su Velxio |
 | [fan-controller](projects/fan-controller/) | STM32F411CE Black Pill + ventola a 4 pin | Controllo ventola: regola una ventola PC a 4 pin in base a una curva di temperatura (PWM hardware a 25 kHz), ne legge i giri e passa al massimo se la ventola si blocca o il sensore si guasta; la curva si imposta via seriale e resta salvata anche senza alimentazione |
+| [lora-link](projects/lora-link/) | ESP32 + SX1276 / SX1262 | Collegamento LoRa punto-punto: porta temperatura e umidità da centinaia di metri fino a qualche chilometro, senza Wi-Fi; pacchetti firmati contro le falsificazioni, numeri di sequenza contro i replay, invii distanziati in automatico entro il duty cycle europeo dell'1% e una riga JSON per pacchetto sul gateway |
 <!-- projects:end -->
 
 ## Per iniziare

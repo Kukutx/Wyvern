@@ -1,0 +1,11 @@
+help
+status
+role node
+ROLE GATEWAY
+id 42
+forget 7
+send
+replay
+nodes
+id 0
+id 65535

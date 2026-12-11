@@ -20,6 +20,7 @@ Wyvern 是一个硬件与嵌入式开发的项目仓库。Arduino、ESP32、STM3
 | [ble-beacon](projects/ble-beacon/) | ESP32-C3 + BME280 | 电池供电的温湿度信标：每分钟醒来测一次，变化够大才用蓝牙广播（BTHome），其余时间深度睡眠；Home Assistant 自动发现，不需要 Wi-Fi |
 | [macropad](projects/macropad/) | Raspberry Pi Pico | USB 宏键盘：插上就是键盘，一个键输入组合键、一段文字或媒体键，短按长按各一个功能，可在 Velxio 免费仿真 |
 | [fan-controller](projects/fan-controller/) | STM32F411CE Black Pill + 4 针风扇 | 风扇温控：按温度曲线调节 4 针 PC 风扇的转速（25 kHz 硬件 PWM），测速、堵转和传感器故障时全速保护，曲线在串口里改、断电不丢 |
+| [lora-link](projects/lora-link/) | ESP32 + SX1276 / SX1262 | LoRa 点对点传感器链路：不用 Wi-Fi，把几百米到几公里外的温湿度传回来；报文签名防伪造、序号防重放、按欧盟 1% 占空比自动控制发送间隔，网关每包输出一行 JSON |
 <!-- projects:end -->
 
 ## 五分钟上手
