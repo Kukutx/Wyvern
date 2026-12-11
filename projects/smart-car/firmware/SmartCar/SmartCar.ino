@@ -43,9 +43,6 @@
 WebSocketsServer ws(WS_PORT);
 #endif
 
-static_assert(auth::tokenFormatOk(API_TOKEN), "API_TOKEN 须留空，或为 12~64 个字母、数字、- 或 _");
-static_assert(sizeof(AP_PASSWORD) >= 9 && sizeof(AP_PASSWORD) <= 64, "AP_PASSWORD 须为 8~63 个字符（WPA2 要求）");
-
 WebServer http(HTTP_PORT);
 Motor leftMotor(PIN_PWMA, PIN_AIN1, PIN_AIN2, 0, INVERT_LEFT);
 Motor rightMotor(PIN_PWMB, PIN_BIN1, PIN_BIN2, 1, INVERT_RIGHT);

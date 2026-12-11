@@ -7,7 +7,7 @@
 ## 使用前检查
 
 1. **改热点密码**：默认密码 `wyvern123` 写在公开仓库里。在 `secrets.h` 里设置 `AP_PASSWORD`（8~63 位）。开机时串口会提醒仍在用默认密码。装了车载摄像头或离线语音遥控器（Arduino 版）的话，在它们的 `secrets.h` 里把 `CAR_AP_PASSWORD` 改成一样，中文 ESP-IDF 版在 `idf.py menuconfig` 里改 WiFi 密码，否则连不上小车热点。
-2. **接入家庭网络时设置口令**：在 `secrets.h` 里设置 `API_TOKEN`（12~64 个字母、数字、`-` 或 `_`，格式不对编译不过）。生成方法：`python -c "import secrets; print(secrets.token_urlsafe(18))"`。AI 网关用同一个口令：环境变量 `WYVERN_CAR_TOKEN`。
+2. **接入家庭网络时设置口令**：在 `secrets.h` 里设置 `API_TOKEN`（12~64 个字母、数字、`-` 或 `_`，格式不对编译不过）。生成方法：`python -c "import secrets; print(secrets.token_urlsafe(18))"`。AI 网关用同一个口令：环境变量 `WYVERN_CAR_TOKEN`。摄像头接入家庭 WiFi 时必须设置 `CAM_TOKEN`（至少 12 位，没设编译不过），因为画面没有“只读”可言。
 3. **网关地址尽量用固定 IP**：在路由器里给小车做 DHCP 保留，`WYVERN_CAR_URL` 写 IP 而不是 `wyvern-car.local`。mDNS 名字谁都能抢答，网关会把口令发给抢答者。
 4. **无线升级口令**（可选）：在小车和摄像头的 `secrets.h` 里设置 `OTA_PASSWORD` 才会开启无线升级。知道这个口令就能刷入任意固件，所以用 16 位以上的随机串（生成方法同上），不要和 `API_TOKEN` 相同。上传时从环境变量 `WYVERN_OTA_PASSWORD` 读取，不要写进 `platformio.ini`。
 5. **硬件**：TB6612 的 STBY 脚接一个 10kΩ 下拉电阻到 GND。ESP32 复位和启动的几百毫秒里引脚是悬空的，有下拉才能保证这段时间电机不转。

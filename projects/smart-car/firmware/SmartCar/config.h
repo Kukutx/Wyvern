@@ -32,6 +32,11 @@
 #ifndef AP_PASSWORD
 #define AP_PASSWORD  "wyvern123"     // 默认密码是公开的，请在 secrets.h 里改成你自己的（8~63 位）
 #endif
+
+// 编译期检查：写错了直接编译不过，而不是烧进去才发现连不上或口令没生效（CI 里有反例测试）
+#include "net_guard.h"
+static_assert(auth::tokenFormatOk(API_TOKEN), "API_TOKEN 须留空，或为 12~64 个字母、数字、- 或 _");
+static_assert(sizeof(AP_PASSWORD) >= 9 && sizeof(AP_PASSWORD) <= 64, "AP_PASSWORD 须为 8~63 个字符（WPA2 要求）");
 #define AP_DEFAULT_PASSWORD "wyvern123"  // 开机时检测到仍是默认密码会在串口提醒
 #define AP_CHANNEL   6
 #define SIM_STA_SSID "Velxio-GUEST"  // Velxio 仿真里固定的 SSID
