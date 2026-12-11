@@ -215,3 +215,37 @@ def test_standalone_header_must_not_be_included(tmp_path):
     (lib / "README.md").write_text("`demo_math.h`、`demo_hw.h`、`demo_ota.h`；示例 `Blink`\n", encoding="utf-8")
     _, problems = gen.render(lib)
     assert problems == ["Demo.h 不该 #include demo_ota.h（模块表里它在“单独包含”一组）"]
+
+
+def test_intro_lists_continuations_and_nesting():
+    comment = [
+        "// 模块说明。",
+        "//",
+        "// - 第一项",
+        "//   第一项的续行",
+        "// - 各平台：",
+        "//   - AVR：第一句",
+        "//     接着说",
+        "//   - ESP32",
+        "// 列表后面的段落。",
+        "//",
+        "// - 列表项",
+        "//",
+        "//   code();",
+    ]
+    assert gen.intro_markdown(comment) == [
+        "模块说明。",
+        "",
+        "- 第一项第一项的续行",
+        "- 各平台：",
+        "  - AVR：第一句接着说",
+        "  - ESP32",
+        "",
+        "列表后面的段落。",
+        "",
+        "- 列表项",
+        "",
+        "```cpp",
+        "code();",
+        "```",
+    ]

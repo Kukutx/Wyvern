@@ -9,6 +9,7 @@
 - `wyvern_relay.h`：`SwitchGuard` 继电器、水泵、加热器这类开关量负载的保护（最短开启、最短关闭、最长连续开启后强制休息、`forceOff` 急停、`holdOff` 上电延时），`Relay` 继电器输出（高 / 低电平触发，初始化时先写“关”的电平再切输出）。示例 `HysteresisSwitch` 改用它们。
 - `wyvern_crc.h`：按用途命名的 CRC-8（SMBus、1-Wire / DS18B20、Sensirion SHT3x / SHT4x）、CRC-16（Modbus RTU、CCITT-FALSE、XMODEM）和 CRC-32，可分段计算。`crc32` 从 wyvern_settings.h 挪到这里，用法不变。
 - `wyvern_tone.h`：`TonePlayer` 不阻塞地按时长推进音符（停顿、重复、循环、打断），`Buzzer` 无源或有源蜂鸣器；ESP32 核心 2.x 上给 `tone()` 另分一个 LEDC 通道，不和 `PwmOut` 冲突。示例 `KeypadCode` 加了按键音和开锁、报错、锁定的提示音。
+- `wyvern_modbus.h`：Modbus RTU 主站。`ModbusRtu` 组帧、逐字节收回复、校验 CRC 和回显、超时（纯逻辑）；`ModbusMaster` 接任何 `Stream`（硬件或软件串口），自动控制 RS485 模块的 DE 脚、守 3.5 个字符的帧间隔，发送后不阻塞。支持功能码 01～06、16 和广播写。新示例 `ModbusSensor` 读 RS485 温湿度变送器。
 - `interpolate()`（wyvern_numeric.h）：按折线查表，把非线性读数换算成物理量。
 - `Watchdog::causedLastReset()` 支持 RP2040（arduino-pico 核心），用 pico-sdk 的 `watchdog_enable_caused_reboot()`，软件重启不算。
 
@@ -17,12 +18,14 @@
 
 测试与 CI
 - 模拟层新增 arduino-pico 核心（`MOCK_ARCH_RP2040`，环境 `native_rp2040`）：`PwmOut`、`Settings`、`Watchdog` 在这个核心上的分支第一次有单测。
-- 模糊测试新增 `SwitchGuard`（和按 64 位时间写的参考模型逐步对照，起点任意以覆盖 `millis()` 回绕）和 `interpolate`（结果落在相邻两点之间）。
+- 模拟层的 AVR 平台补上 `bit()`、`round()`、`constrain()` 等 AVR 核心定义成宏的名字，库里和示例里用了这些名字的函数在电脑上就会编译失败（Modbus 的取位函数因此叫 `bitAt()`）；新增 `Stream`、`Serial1`、`Serial2` 和 `SoftwareSerial.h`。
+- 模糊测试新增 Modbus 回复判定（请求参数、回复字节任意，结果和取值与另写的参考实现逐字节对照）、`SwitchGuard`（和按 64 位时间写的参考模型逐步对照，起点任意以覆盖 `millis()` 回绕）和 `interpolate`（结果落在相邻两点之间）。
 - 示例真板编译的平台都固定到确切版本，并加上 ESP32 核心 2.0.17（`esp32dev_core2`）。PlatformIO 官方的 espressif32 平台升到 9.0.0 后 `esp32dev` 实际编的是核心 4.x，库里给 2.x 写的分支（LEDC 通道分配、IDF 4 看门狗）已经没有编译覆盖；`esp32dev_core3` 从浮动的 pioarduino 改成官方 8.0.0（核心 3.3）。
 - 示例的真板编译加上 Pico 的 arduino-pico 核心（`pico_earle`，平台固定到和项目模板相同的提交）。之前 CI 只编译 Pico 的 mbed 核心，项目模板默认的 arduino-pico 核心上的代码从没编译过。
 
 工具
 - `tools/gen_lib_api.py`：模块表里分组名含“单独包含”的头文件不要求、也不允许被 `Wyvern.h` 包含，接口文档里注明要单独 `#include`；嵌套命名空间（如 `wyvern::ota`）里的声明前面注明所在命名空间。
+- `tools/gen_lib_api.py`：头文件说明里 `// - ` 开头的列表原来不认，11 个模块的 API.md 里列表被拼成一段、续行被当成代码块；现在认这种写法，续行接在列表项后面，缩进更深的列表项渲染成子项。
 
 ## 0.2.0（2026-12-11）
 

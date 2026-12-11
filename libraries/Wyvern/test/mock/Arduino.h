@@ -11,8 +11,8 @@
 //                         中断模式是 PinStatus 枚举，rp2040 对象（看门狗）
 //   （都不定义）          AVR（Uno）：analogWrite 固定 8 位，cli/abs/min/max 等是宏
 // 各平台的看门狗头文件（avr/wdt.h、esp_task_wdt.h、Esp.h、IWatchdog.h、drivers/Watchdog.h、RP2040Support.h、
-// hardware/watchdog.h）另有模拟，
-// 共用 mock_watchdog.h 里的状态。
+// hardware/watchdog.h）另有模拟，共用 mock_watchdog.h 里的状态。
+// Serial、Serial1、Serial2、SoftwareSerial.h 只为编译示例，不收不发；测试串口协议时自己继承 Stream。
 
 #include <math.h>
 #include <stddef.h>
@@ -50,6 +50,14 @@
 #define abs(x) ((x) > 0 ? (x) : -(x))
 #define min(a, b) ((a) < (b) ? (a) : (b))
 #define max(a, b) ((a) > (b) ? (a) : (b))
+#define constrain(amt, low, high) ((amt) < (low) ? (low) : ((amt) > (high) ? (high) : (amt)))
+#define round(x) ((x) >= 0 ? (long)((x) + 0.5) : (long)((x) - 0.5))
+#define radians(deg) ((deg) * 0.017453292519943295)
+#define degrees(rad) ((rad) * 57.29577951308232)
+#define sq(x) ((x) * (x))
+#define lowByte(w) ((uint8_t)((w) & 0xff))
+#define highByte(w) ((uint8_t)((w) >> 8))
+#define bit(b) (1UL << (b))
 #endif
 
 #define HIGH 0x1
@@ -369,6 +377,43 @@ struct FakeSerial : Print {
 };
 }  // namespace mock
 static mock::FakeSerial Serial __attribute__((unused));
+
+// Arduino 的 Stream：硬件串口、软件串口、网络客户端的共同基类（ModbusMaster 按它收发）
+class Stream : public Print {
+ public:
+  virtual ~Stream() {}
+  virtual int available() = 0;
+  virtual int read() = 0;
+  virtual size_t write(uint8_t b) = 0;
+  virtual size_t write(const uint8_t* p, size_t n) {
+    size_t k = 0;
+    while (n--) k += write(*p++);
+    return k;
+  }
+  virtual void flush() {}
+};
+
+// 示例用到的其他硬件串口：只为编译，不收不发。构造和 begin() 的参数按各核心的写法
+#define SERIAL_8N1 0x800001c
+class HardwareSerial : public Stream {
+ public:
+  HardwareSerial() {}
+#if defined(MOCK_ARCH_STM32)
+  HardwareSerial(uint32_t, uint32_t) {}  // STM32duino：按 RX、TX 引脚选 USART
+#endif
+  void begin(unsigned long) {}
+#if defined(MOCK_ESP32_CORE)
+  void begin(unsigned long, uint32_t, int8_t, int8_t) {}  // ESP32：格式、RX、TX 引脚
+#endif
+  int available() override { return 0; }
+  int read() override { return -1; }
+  using Stream::write;
+  size_t write(uint8_t) override { return 1; }
+};
+static HardwareSerial Serial1 __attribute__((unused));
+#if defined(MOCK_ESP32_CORE)
+static HardwareSerial Serial2 __attribute__((unused));
+#endif
 inline int analogRead(uint8_t pin) { return mock::state().level[pin]; }
 #if defined(MOCK_ESP32_CORE)
 // ESP32 核心带校准的读法；模拟层直接把 level 当毫伏

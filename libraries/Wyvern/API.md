@@ -39,6 +39,7 @@
 - [wyvern_settings.h](#wyvern_settingsh)：设置记录编解码（版本号、CRC32） → Settings 掉电保存（EEPROM / NVS）
 - [wyvern_relay.h](#wyvern_relayh)：SwitchGuard 最短开关时间、最长连续开启 → Relay 继电器输出（高 / 低电平触发）
 - [wyvern_tone.h](#wyvern_toneh)：TonePlayer 不阻塞地按时长推进音符 → Buzzer 无源 / 有源蜂鸣器
+- [wyvern_modbus.h](#wyvern_modbush)：ModbusRtu 组帧、收回复、校验、超时 → ModbusMaster RS485 主站（DE 脚、帧间隔）
 
 **硬件（需要 Arduino 框架）**
 
@@ -170,7 +171,13 @@
 
 ## wyvern_pid.h
 
-PID 控制器：测速闭环、温控、舵机跟随等通用。- 微分作用在测量值上（不是误差），改设定值时输出不会突跳；- 积分项限幅在输出范围内，饱和时不会越积越多（抗积分饱和）；- dt 由调用方传入（秒），控制周期不固定也能用。不依赖 Arduino，可在电脑上单测。
+PID 控制器：测速闭环、温控、舵机跟随等通用。
+
+- 微分作用在测量值上（不是误差），改设定值时输出不会突跳；
+- 积分项限幅在输出范围内，饱和时不会越积越多（抗积分饱和）；
+- dt 由调用方传入（秒），控制周期不固定也能用。
+
+不依赖 Arduino，可在电脑上单测。
 
 ### `class Pid`
 
@@ -485,7 +492,9 @@ void cmdConfig(int argc, char** argv) { config.command(argc, argv, Serial); }  /
 config.toJson(json);                  // 在当前 JSON 对象里写 "period":250,"gain":1.50,...
 ```
 
-- 整数成员可以是任意宽度、有无符号（uint8_t、int16_t、long……），范围用 long 表示。- 解析用 parseLongArg / parseFloatArg：带空白、多余字符、十六进制、越界一律拒绝，不做猜测式修正。- 表里存的是成员地址，表和结构体要一样长寿（通常都是全局变量）。
+- 整数成员可以是任意宽度、有无符号（uint8_t、int16_t、long……），范围用 long 表示。
+- 解析用 parseLongArg / parseFloatArg：带空白、多余字符、十六进制、越界一律拒绝，不做猜测式修正。
+- 表里存的是成员地址，表和结构体要一样长寿（通常都是全局变量）。
 
 ### `enum class ConfigType : uint8_t`
 
@@ -635,13 +644,10 @@ void loop() {
 }
 ```
 
-- 只能有一个地方调用 push（一个中断或一个任务），一个地方调用 pop / peek / clear。
-
-```cpp
-两个中断都要往里放时，各用一个队列。
-```
-
-- 容量 N 是 2 到 128 之间的 2 的幂，N 个位置都能用。下标是 8 位，AVR 上读写也是原子的。- 生产者和消费者在不同核心上（ESP32 的任务、RP2040 双核）也可以用：写入数据和移动下标之间有内存屏障。- T 要能直接赋值复制（整数、指针、只含这些的结构体）。
+- 只能有一个地方调用 push（一个中断或一个任务），一个地方调用 pop / peek / clear。两个中断都要往里放时，各用一个队列。
+- 容量 N 是 2 到 128 之间的 2 的幂，N 个位置都能用。下标是 8 位，AVR 上读写也是原子的。
+- 生产者和消费者在不同核心上（ESP32 的任务、RP2040 双核）也可以用：写入数据和移动下标之间有内存屏障。
+- T 要能直接赋值复制（整数、指针、只含这些的结构体）。
 
 ### `template <class T, uint8_t N> class IsrQueue`
 
@@ -680,13 +686,9 @@ void loop() {
 }
 ```
 
-- 每轮开头调用一次 update(now)：它决定这一轮的 entered()。go() 在这一轮里改状态，
-
-```cpp
-新状态的 entered() 在下一轮 update() 之后才为 true，同一轮里多次查询结果一致。
-```
-
-- 第一次 update() 时，初始状态也算“刚进入”，进入时间从这一刻算起。- 时间用无符号减法比较，millis() 回绕不影响 elapsed()。
+- 每轮开头调用一次 update(now)：它决定这一轮的 entered()。go() 在这一轮里改状态，新状态的 entered() 在下一轮 update() 之后才为 true，同一轮里多次查询结果一致。
+- 第一次 update() 时，初始状态也算“刚进入”，进入时间从这一刻算起。
+- 时间用无符号减法比较，millis() 回绕不影响 elapsed()。
 
 ### `template <class S> class StateMachine`
 
@@ -722,12 +724,9 @@ void loop() {
 }
 ```
 
-- 订阅者按订阅顺序调用，在调用 publish() / dispatch() 的地方执行，不在中断里。- post() 背后是 IsrQueue：只能有一个地方调用（一个中断或一个任务）。主循环和订阅者里用 publish()。- 订阅者里可以 publish()（嵌套分发）、unsubscribe()（包括退订自己）。分发过程中新订阅的，
-
-```cpp
-是否收到正在分发的这个事件不确定。
-```
-
+- 订阅者按订阅顺序调用，在调用 publish() / dispatch() 的地方执行，不在中断里。
+- post() 背后是 IsrQueue：只能有一个地方调用（一个中断或一个任务）。主循环和订阅者里用 publish()。
+- 订阅者里可以 publish()（嵌套分发）、unsubscribe()（包括退订自己）。分发过程中新订阅的，是否收到正在分发的这个事件不确定。
 - context 原样传给订阅者，用来把对象指针交给普通函数：bus.subscribe(onEvent, &display)。
 
 ### `template <class E, uint8_t MaxSubscribers = 4, uint8_t QueueSize = 8> class EventBus`
@@ -752,13 +751,10 @@ float ratio = raw / float(wyvern::kAnalogMax);         // 0..1
 uint32_t mv = wyvern::readMilliVolts(A0, 16);           // 取 16 次平均，单位毫伏
 ```
 
-- ESP32 的 readMilliVolts() 用核心带出厂校准的 analogReadMilliVolts()，比按满量程换算准，
-
-```cpp
-但量程取决于衰减设置（默认约 0~3.1V）。
-```
-
-- 调过 analogReadResolution() 或参考电压的，把实际的位数、参考电压传给 readMilliVolts()。- 3.3V 供电的 AVR 板（Pro Mini 3.3V 等）参考电压是 3300，要自己传。- ESP8266 的 A0 在芯片上量程是 0~1V；NodeMCU、Wemos D1 mini 板上有分压，按 3.3V 算。
+- ESP32 的 readMilliVolts() 用核心带出厂校准的 analogReadMilliVolts()，比按满量程换算准，但量程取决于衰减设置（默认约 0~3.1V）。
+- 调过 analogReadResolution() 或参考电压的，把实际的位数、参考电压传给 readMilliVolts()。
+- 3.3V 供电的 AVR 板（Pro Mini 3.3V 等）参考电压是 3300，要自己传。
+- ESP8266 的 A0 在芯片上量程是 0~1V；NodeMCU、Wemos D1 mini 板上有分压，按 3.3V 算。
 
 - `const uint8_t kAnalogBits = 13`（需要 Arduino）：analogRead() 在核心默认设置下的位数和最大值
 - `const uint8_t kAnalogBits = 12`（需要 Arduino）
@@ -825,7 +821,10 @@ void loop() {
 }
 ```
 
-- 扫描时只有当前一行输出低电平，其余行是高阻输入，列用内部上拉；同一列同时按两个键也不会让两个输出脚短路。- 消抖按整帧做：整个矩阵连续 debounceMs 没有变化才确认，适合手按的键盘；内存只要每行 4 个字节。- 没有二极管的矩阵同时按下“成矩形”的三个键时，第四个角会被误读为按下（鬼键），这是电路决定的；需要组合键就给每个键串二极管。- KeyMatrixLogic 只做消抖和事件，不碰引脚，可在电脑上测试，也能接 74HC165、I2C 扩展芯片读来的矩阵。
+- 扫描时只有当前一行输出低电平，其余行是高阻输入，列用内部上拉；同一列同时按两个键也不会让两个输出脚短路。
+- 消抖按整帧做：整个矩阵连续 debounceMs 没有变化才确认，适合手按的键盘；内存只要每行 4 个字节。
+- 没有二极管的矩阵同时按下“成矩形”的三个键时，第四个角会被误读为按下（鬼键），这是电路决定的；需要组合键就给每个键串二极管。
+- KeyMatrixLogic 只做消抖和事件，不碰引脚，可在电脑上测试，也能接 74HC165、I2C 扩展芯片读来的矩阵。
 
 ### `struct KeyEvent`
 
@@ -1060,13 +1059,9 @@ void loop() {
 }
 ```
 
-- 音符表要在播放期间一直有效（写成 static const 数组），播放器只保存指针。- 新的 play() / beep() 立刻打断正在放的；repeat 为 0 时一直循环，直到 stop()。- 无源蜂鸣器用核心的 tone() / noTone()。大部分核心同一时间只能在一个引脚上发 tone()；
-
-```cpp
-AVR 的 tone() 占用定时器 2，Uno 的 3、11 号脚就不能再用 analogWrite()。
-ESP32 核心 2.x 的 tone() 默认占 LEDC 通道 0，begin() 会从 PwmOut 的分配表里另找一个通道给它，互不冲突。
-```
-
+- 音符表要在播放期间一直有效（写成 static const 数组），播放器只保存指针。
+- 新的 play() / beep() 立刻打断正在放的；repeat 为 0 时一直循环，直到 stop()。
+- 无源蜂鸣器用核心的 tone() / noTone()。大部分核心同一时间只能在一个引脚上发 tone()；AVR 的 tone() 占用定时器 2，Uno 的 3、11 号脚就不能再用 analogWrite()。ESP32 核心 2.x 的 tone() 默认占 LEDC 通道 0，begin() 会从 PwmOut 的分配表里另找一个通道给它，互不冲突。
 - 有源蜂鸣器（通电就响，自带振荡）只看频率是不是 0：非 0 时引脚输出“响”的电平。
 
 TonePlayer 是纯逻辑（不依赖 Arduino，电脑上测试）：按时间推进音符，update() 返回“该输出的频率变了没有”。
@@ -1096,6 +1091,88 @@ TonePlayer 是纯逻辑（不依赖 Arduino，电脑上测试）：按时间推�
 - `void update(uint32_t now)`：每轮调用
 - `bool playing() const`
 - `TonePlayer& player()`
+
+## wyvern_modbus.h
+
+Modbus RTU 主站：经 RS485 读写温湿度变送器、电能表、土壤传感器、继电器板这类从站设备。不阻塞：发起请求后主循环照常运行，poll() 每轮调用，回复收齐并校验完、或者超时，返回一次 true。
+
+```cpp
+wyvern::ModbusMaster<> bus(Serial1, 9600, 4);  // 串口、波特率（只用来算帧间隔）、RS485 模块的 DE/RE 脚
+wyvern::Every every(2000);
+void setup() { Serial1.begin(9600); bus.begin(); }
+void loop() {
+  if (every.due(millis()) && !bus.busy()) bus.readInput(1, 0x0001, 2);  // 从站 1，输入寄存器 1 起读 2 个
+  if (bus.poll()) {
+    if (bus.ok()) show(bus.reg(0), bus.reg(1));
+    else Serial.println(wyvern::ModbusRtu::statusName(bus.status()));
+  }
+}
+```
+
+- 功能码：01 / 02 读线圈 / 离散输入，03 / 04 读保持 / 输入寄存器，05 写单个线圈，06 写单个寄存器，16（0x10）写多个寄存器。
+- 同一时间只有一个请求，忙的时候发起新请求返回 false。从站地址 0 是广播：只能写，发完就算成功，从站不回复。
+- 模板参数 MaxRegs 是一次最多读写的寄存器个数（默认 16），缓冲区 9 + 2 × MaxRegs 字节；读线圈 / 离散输入一次最多 16 × MaxRegs 个。
+- 串口由草图自己 begin()（波特率、校验位、ESP32 的引脚各不相同）。构造时给的波特率只用来算 3.5 个字符的帧间隔和发送时长。
+- 接了 DE 脚时，发送前拉高，flush() 等最后一个字节发完再拉低，这一段是阻塞的（9600 波特发 8 字节约 9 ms）；自动切换收发的 RS485 模块不接 DE 脚（传 -1），发送完全不阻塞。
+- 寄存器按大端存（高字节先发）。32 位值占两个寄存器，高低字的先后各家设备不同，u32()、i32()、f32() 的 lowWordFirst 按设备手册选（比如 PZEM-004T 低字在前）。
+- 回复开头的 0x00、0xFF 会跳过：有些 RS485 模块切换收发时会多出一个这样的字节，它们都不是合法的从站地址。
+
+ModbusRtu 是纯逻辑（不依赖 Arduino，电脑上测试）：组帧、逐字节收回复、校验、超时。
+
+### `class ModbusRtu`
+
+- `static const uint8_t kIllegalFunction = 1`：常见异常码不支持这个功能码
+- `static const uint8_t kIllegalAddress = 2`：寄存器地址不存在
+- `static const uint8_t kIllegalValue = 3`：数值或个数不合法
+- `static const uint8_t kDeviceFailure = 4`：从站内部故障
+- `static const uint8_t kBroadcast = 0`
+- `ModbusRtu(uint8_t* buf, uint8_t cap, uint16_t timeoutMs = 200)`：buf 至少 9 + 2 × 一次最多读写的寄存器个数；timeoutMs 从发送完毕算起
+- `bool readCoils(uint8_t addr, uint16_t start, uint16_t count)`：发起请求：只组帧，由调用方发送后调用 sent()。参数不合法、缓冲区放不下或正忙时返回 false，什么都不改。
+- `bool readDiscreteInputs(uint8_t addr, uint16_t start, uint16_t count)`
+- `bool readHolding(uint8_t addr, uint16_t start, uint16_t count)`
+- `bool readInput(uint8_t addr, uint16_t start, uint16_t count)`
+- `bool writeCoil(uint8_t addr, uint16_t coil, bool on)`
+- `bool writeRegister(uint8_t addr, uint16_t reg, uint16_t value)`
+- `bool writeRegisters(uint8_t addr, uint16_t start, const uint16_t* values, uint16_t count)`
+- `const uint8_t* frame() const`：要发送的帧（Pending 时有效）
+- `uint8_t frameLength() const`
+- `void sent(uint32_t now, uint16_t extraMs = 0)`：帧已发出。extraMs：调用时还没发完的部分要多久（不等 flush() 时传发送时长），算进超时
+- `void feed(uint8_t b)`：收到的一个字节。不在等回复时忽略
+- `bool update(uint32_t now)`：每轮调用：检查超时。请求结束（成功或失败）后返回一次 true
+- `void cancel()`：放弃当前请求（比如换了串口参数），回到 Idle
+- `Status status() const`
+- `bool busy() const`
+- `bool ok() const`
+- `uint8_t exceptionCode() const`
+- `uint8_t address() const`
+- `uint16_t timeoutMs() const`
+- `uint8_t function() const`
+- `uint16_t count() const`：读请求成功时读到的个数（寄存器或位）；写请求、未成功时为 0
+- `uint16_t reg(uint16_t i) const`：第 i 个寄存器（功能码 03 / 04 成功后有效，越界或没有数据时返回 0）
+- `int16_t i16(uint16_t i) const`
+- `uint32_t u32(uint16_t i, bool lowWordFirst = false) const`：第 i、i + 1 两个寄存器拼成的 32 位值；lowWordFirst 为 true 时第 i 个是低 16 位
+- `int32_t i32(uint16_t i, bool lowWordFirst = false) const`
+- `float f32(uint16_t i, bool lowWordFirst = false) const`：IEEE 754 单精度浮点（电能表常用）
+- `bool bitAt(uint16_t i) const`：第 i 个线圈 / 离散输入（功能码 01 / 02 成功后有效）。不叫 bit()：AVR 的 Arduino.h 把 bit 定义成了宏
+- `static const char* statusName(Status s)`：状态的英文短名，打日志用
+
+#### `enum Status : uint8_t`
+
+- `Idle`：还没有请求
+- `Pending`：请求已组好，等发送
+- `Waiting`：已发出，等回复
+- `Ok`：成功；读到的数据用 reg() / bitAt() 取
+- `Timeout`：超时没收齐（从站没接、地址不对、波特率或校验位不对）
+- `CrcError`：收齐了但 CRC 不对（干扰、接线、终端电阻）
+- `BadReply`：回复的地址、功能码、长度或回显和请求对不上
+- `Exception`：从站回了异常码，用 exceptionCode() 取
+
+### `template <uint8_t MaxRegs = 16> class ModbusMaster : public ModbusRtu`（需要 Arduino）
+
+- `ModbusMaster(Stream& io, uint32_t baud, int dePin = -1, uint16_t timeoutMs = 200)`：io：已经 begin() 过的串口（HardwareSerial、SoftwareSerial 等任何 Stream）；dePin 为 -1 表示不控制收发方向
+- `void begin()`
+- `bool poll()`：每轮调用：到时间就发送、收字节、查超时。请求结束（成功或失败）后返回一次 true
+- `int dePin() const`
 
 ## wyvern_pwm.h
 
@@ -1236,16 +1313,18 @@ void loop() {
 }
 ```
 
-- 超时取平台支持的、不小于 timeoutMs 的最近一档；超过平台上限时取上限。实际值用 timeoutMs() 查。- 只在 loop() 里喂狗。在定时器中断或别的任务里喂，主循环卡死了看门狗也不会动作。- 中间有长时间阻塞的操作（连 WiFi、OTA 写 flash）时，在里面也喂，或者把超时设得比它长。- 各平台的差别：
-
-- AVR：avr/wdt.h，15 ms 到 8 s 共十档（标称值，内部振荡器误差较大），可以关闭。老版 Nano 的引导程序不处理看门狗复位，会反复重启，要换成 Optiboot（Uno 自带）。引导程序会清掉复位原因，causedLastReset() 总是 false。
-- ESP32：任务看门狗（TWDT），订阅调用 begin() 的任务。核心 2.x 按秒取整，3.x 按毫秒。超时是全局设置，对已订阅的空闲任务也生效。end() 只退订当前任务。
-- ESP8266：核心一直开着软件看门狗，约 3.2 秒，不能改；begin() 只是确认它开着。
-- STM32：IWatchdog 独立看门狗，最长约 26 到 32 秒（取决于 LSI 频率），开启后不能关闭。
-- RP2040（arduino-pico 核心）：最长约 8.3 秒（RP2350 约 16.7 秒），开启后不能关闭。
-- Arduino mbed 核心（Pico、Nano 33 BLE 等）：mbed::Watchdog，上限由芯片决定，能否关闭也由芯片决定。
-- Arduino Uno R4：WDT 库，最长约 5.6 秒，开启后不能关闭，也不能再改超时；causedLastReset() 总是 false。
-- 其他平台：begin() 返回 false。
+- 超时取平台支持的、不小于 timeoutMs 的最近一档；超过平台上限时取上限。实际值用 timeoutMs() 查。
+- 只在 loop() 里喂狗。在定时器中断或别的任务里喂，主循环卡死了看门狗也不会动作。
+- 中间有长时间阻塞的操作（连 WiFi、OTA 写 flash）时，在里面也喂，或者把超时设得比它长。
+- 各平台的差别：
+  - AVR：avr/wdt.h，15 ms 到 8 s 共十档（标称值，内部振荡器误差较大），可以关闭。老版 Nano 的引导程序不处理看门狗复位，会反复重启，要换成 Optiboot（Uno 自带）。引导程序会清掉复位原因，causedLastReset() 总是 false。
+  - ESP32：任务看门狗（TWDT），订阅调用 begin() 的任务。核心 2.x 按秒取整，3.x 按毫秒。超时是全局设置，对已订阅的空闲任务也生效。end() 只退订当前任务。
+  - ESP8266：核心一直开着软件看门狗，约 3.2 秒，不能改；begin() 只是确认它开着。
+  - STM32：IWatchdog 独立看门狗，最长约 26 到 32 秒（取决于 LSI 频率），开启后不能关闭。
+  - RP2040（arduino-pico 核心）：最长约 8.3 秒（RP2350 约 16.7 秒），开启后不能关闭。
+  - Arduino mbed 核心（Pico、Nano 33 BLE 等）：mbed::Watchdog，上限由芯片决定，能否关闭也由芯片决定。
+  - Arduino Uno R4：WDT 库，最长约 5.6 秒，开启后不能关闭，也不能再改超时；causedLastReset() 总是 false。
+  - 其他平台：begin() 返回 false。
 
 ### `class Watchdog`（需要 Arduino）
 
@@ -1270,23 +1349,10 @@ void setup() {
 }
 ```
 
-- 卡死的原因：主控在一次读的中途复位（重新上电、看门狗、烧录），从机还在等时钟，一直把 SDA 拉低。
-
-```cpp
-这时 Wire 的所有操作都会失败或超时，从机本身不复位就不会好。
-```
-
-- i2cRecoverBus() 按 I2C 规范的做法：在 SCL 上最多打 9 个时钟让从机把剩下的位送完，SDA 释放后
-
-```cpp
-再发一个 STOP。要在 Wire.begin() 之前调用（或先 Wire.end()），因为它直接操作这两个引脚。
-```
-
-- 引脚按开漏方式驱动：拉低时输出低电平，释放时切回带上拉的输入，不会把总线推高。- i2cScan() 是模板，传 Wire、Wire1 或任何有 beginTransmission / endTransmission 的对象都行；
-
-```cpp
-本头文件不包含 Wire.h，不用 I2C 的草图不会因此多编译 Wire 库。
-```
+- 卡死的原因：主控在一次读的中途复位（重新上电、看门狗、烧录），从机还在等时钟，一直把 SDA 拉低。这时 Wire 的所有操作都会失败或超时，从机本身不复位就不会好。
+- i2cRecoverBus() 按 I2C 规范的做法：在 SCL 上最多打 9 个时钟让从机把剩下的位送完，SDA 释放后再发一个 STOP。要在 Wire.begin() 之前调用（或先 Wire.end()），因为它直接操作这两个引脚。
+- 引脚按开漏方式驱动：拉低时输出低电平，释放时切回带上拉的输入，不会把总线推高。
+- i2cScan() 是模板，传 Wire、Wire1 或任何有 beginTransmission / endTransmission 的对象都行；本头文件不包含 Wire.h，不用 I2C 的草图不会因此多编译 Wire 库。
 
 - `inline bool i2cRecoverBus(uint8_t sda, uint8_t scl, uint8_t halfPeriodUs = 5)`（需要 Arduino）：让卡住的 I2C 总线恢复空闲。返回 true 表示 SDA、SCL 都已是高电平。halfPeriodUs 是时钟半周期，默认 5 µs（约 100 kHz）。SCL 一直被拉低（短路、从机死锁）时返回 false
 - `template <class TwoWireT> uint8_t i2cScan(TwoWireT& wire, uint8_t* found = nullptr, uint8_t capacity = 0)`（需要 Arduino）：扫描 7 位地址 0x08~0x77（0x00~0x07、0x78~0x7F 是保留地址），应答的地址按从小到大写进 found，最多写 capacity 个；返回应答的设备总数（可能比 capacity 多）

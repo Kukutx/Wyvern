@@ -57,6 +57,7 @@ Arduino IDE 靠这一行找到本库，所以即使只用其中一部分，也�
 | `wyvern_settings.h` | 设置记录编解码（魔数、版本号、CRC32）；`Settings` 掉电保存到 NVS（ESP32）或 EEPROM，内容没变不写 | 逻辑部分否 |
 | `wyvern_relay.h` | `SwitchGuard` 开关量负载保护：最短开 / 关时间、最长连续开启（传感器失灵时的兜底）、急停；`Relay` 继电器输出，高 / 低电平触发都行，初始化时不误吸合 | 逻辑部分否 |
 | `wyvern_tone.h` | `TonePlayer` 按时长推进音符序列（停顿、重复、循环、随时打断）；`Buzzer` 无源（`tone()`）或有源蜂鸣器，按键音、报警、开机曲都不阻塞 | 逻辑部分否 |
+| `wyvern_modbus.h` | `ModbusRtu` Modbus RTU 组帧、逐字节收回复、CRC 和回显校验、超时；`ModbusMaster` 经 RS485 读写温湿度变送器、电能表、继电器板（功能码 01～06、16），不阻塞，自动控制 DE 脚和帧间隔 | 逻辑部分否 |
 | `wyvern_pwm.h` | `PwmOut`：各平台统一的 PWM，可设频率和分辨率 | 是 |
 | `wyvern_hbridge.h` | `HBridgeMotor`：TB6612 / L298N（PWM + 方向）和 DRV8833 / L9110S（双 PWM） | 是 |
 | `wyvern_hcsr04.h` | `HcSr04`：中断方式非阻塞测距，引脚不支持中断时退回 `pulseIn` | 是 |
@@ -92,6 +93,7 @@ Arduino IDE 靠这一行找到本库，所以即使只用其中一部分，也�
 - `JsonTelemetry`：每秒从串口输出一行 JSON，电脑端直接解析
 - `DoorMonitor`：门磁报警，中断把跳变放进队列，主循环消抖、用状态机计时
 - `I2cScanner`：开机恢复 I2C 总线，每 5 秒列出总线上的设备地址
+- `ModbusSensor`：经 RS485 每 2 秒读一次 Modbus 温湿度变送器（XY-MD02 一类），失败时打印原因
 
 ## 各平台说明
 

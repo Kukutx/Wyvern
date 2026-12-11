@@ -963,6 +963,142 @@ void test_logger_flash_format_strings() {
   TEST_ASSERT_EQUAL_STRING(expect, out.text);
 }
 
+// ---------- Modbus ----------
+namespace {
+// 假的 RS485 串口：记下发出的字节和发送时 DE 脚的电平，测试往里塞回复
+struct FakeRs485 : Stream {
+  uint8_t rx[32];
+  size_t rxHead = 0, rxTail = 0;
+  uint8_t tx[64];
+  size_t txLen = 0;
+  int dePin = -1;
+  int deLowWrites = 0;  // DE 为低时发出的字节数（应为 0）
+  int flushes = 0;
+  int deAtFlush = -1;
+  int available() override { return static_cast<int>(rxTail - rxHead); }
+  int read() override { return rxHead < rxTail ? rx[rxHead++] : -1; }
+  using Stream::write;
+  size_t write(uint8_t b) override {
+    if (txLen < sizeof(tx)) tx[txLen++] = b;
+    if (dePin >= 0 && mock::state().level[dePin] != HIGH) deLowWrites++;
+    return 1;
+  }
+  void flush() override {
+    flushes++;
+    if (dePin >= 0) deAtFlush = mock::state().level[dePin];
+  }
+  void inject(const uint8_t* b, size_t n) {
+    if (rxHead == rxTail) rxHead = rxTail = 0;
+    for (size_t i = 0; i < n && rxTail < sizeof(rx); i++) rx[rxTail++] = b[i];
+  }
+};
+}  // namespace
+
+void test_modbus_master_de_pin_gap_and_reply() {
+  FakeRs485 io;
+  io.dePin = 5;
+  ModbusMaster<4> bus(io, 9600, 5, 100);
+  bus.begin();
+  TEST_ASSERT_EQUAL(OUTPUT, mock::state().mode[5]);
+  TEST_ASSERT_EQUAL(LOW, level(5));
+
+  const uint8_t req[] = {0x01, 0x04, 0x00, 0x01, 0x00, 0x02, 0x20, 0x0B};
+  TEST_ASSERT_TRUE(bus.readInput(1, 1, 2));
+  TEST_ASSERT_FALSE(bus.poll());  // 刚 begin()，帧间隔（9600 波特 5 + 1 ms）没到
+  TEST_ASSERT_EQUAL(0, io.txLen);
+  mock::advanceMs(6);
+  const uint8_t stale = 0x99;
+  io.inject(&stale, 1);  // 上一轮迟到的字节
+  TEST_ASSERT_FALSE(bus.poll());
+  TEST_ASSERT_EQUAL(sizeof(req), io.txLen);
+  TEST_ASSERT_EQUAL_HEX8_ARRAY(req, io.tx, sizeof(req));
+  TEST_ASSERT_EQUAL(0, io.deLowWrites);   // 发送期间 DE 为高
+  TEST_ASSERT_EQUAL(1, io.flushes);       // 等最后一个字节发完
+  TEST_ASSERT_EQUAL(HIGH, io.deAtFlush);  // 之后才松开
+  TEST_ASSERT_EQUAL(LOW, level(5));       // 切回接收
+  TEST_ASSERT_EQUAL(0, io.available());   // 旧字节在发送前清掉了
+  TEST_ASSERT_TRUE(bus.busy());
+
+  const uint8_t reply[] = {0x01, 0x04, 0x04, 0x01, 0x31, 0x02, 0x22, 0x2A, 0xCE};
+  mock::advanceMs(30);
+  io.inject(reply, sizeof(reply));
+  TEST_ASSERT_TRUE(bus.poll());
+  TEST_ASSERT_TRUE(bus.ok());
+  TEST_ASSERT_EQUAL_UINT16(305, bus.reg(0));
+  TEST_ASSERT_EQUAL_UINT16(546, bus.reg(1));
+  TEST_ASSERT_FALSE(bus.poll());
+
+  // 下一个请求要等回复之后安静满一个帧间隔
+  io.txLen = 0;
+  TEST_ASSERT_TRUE(bus.readInput(1, 1, 2));
+  mock::advanceMs(5);
+  TEST_ASSERT_FALSE(bus.poll());
+  TEST_ASSERT_EQUAL(0, io.txLen);
+  mock::advanceMs(1);
+  TEST_ASSERT_FALSE(bus.poll());
+  TEST_ASSERT_EQUAL(sizeof(req), io.txLen);
+
+  // 没有回复：发完 100 ms 超时
+  mock::advanceMs(99);
+  TEST_ASSERT_FALSE(bus.poll());
+  mock::advanceMs(1);
+  TEST_ASSERT_TRUE(bus.poll());
+  TEST_ASSERT_EQUAL(ModbusRtu::Timeout, bus.status());
+}
+
+void test_modbus_master_without_de_pin_and_broadcast() {
+  FakeRs485 io;
+  ModbusMaster<> bus(io, 9600, -1, 100);
+  bus.begin();
+  mock::advanceMs(10);
+  TEST_ASSERT_TRUE(bus.writeRegister(ModbusRtu::kBroadcast, 2, 1));
+  TEST_ASSERT_TRUE(bus.poll());  // 广播发完就算成功
+  TEST_ASSERT_TRUE(bus.ok());
+  TEST_ASSERT_EQUAL(8, io.txLen);
+  TEST_ASSERT_EQUAL(0, io.flushes);  // 不接 DE 脚就不等发送完毕
+
+  // 广播之后留 100 ms 给从站处理，再加上 8 字节的发送时间（9600 波特约 11 ms）
+  io.txLen = 0;
+  TEST_ASSERT_TRUE(bus.readHolding(1, 0, 1));
+  mock::advanceMs(110);
+  TEST_ASSERT_FALSE(bus.poll());
+  TEST_ASSERT_EQUAL(0, io.txLen);
+  mock::advanceMs(1);
+  TEST_ASSERT_FALSE(bus.poll());
+  TEST_ASSERT_EQUAL(8, io.txLen);
+
+  // 超时也把发送时间算进去：100 + 11 ms
+  mock::advanceMs(110);
+  TEST_ASSERT_FALSE(bus.poll());
+  mock::advanceMs(1);
+  TEST_ASSERT_TRUE(bus.poll());
+  TEST_ASSERT_EQUAL(ModbusRtu::Timeout, bus.status());
+}
+
+void test_modbus_master_waits_for_quiet_bus_but_not_forever() {
+  FakeRs485 io;
+  ModbusMaster<> bus(io, 9600, -1, 50);
+  bus.begin();
+  const uint8_t noise = 0x00;
+  // 每毫秒一个杂波字节，总线一直不安静（比如没接偏置电阻的空线）
+  for (int i = 0; i < 10; i++) {
+    io.inject(&noise, 1);
+    bus.poll();
+    mock::advanceMs(1);
+  }
+  TEST_ASSERT_TRUE(bus.readHolding(1, 0, 1));
+  for (int i = 0; i < 56; i++) {
+    io.inject(&noise, 1);
+    bus.poll();
+    TEST_ASSERT_EQUAL(0, io.txLen);
+    mock::advanceMs(1);
+  }
+  io.inject(&noise, 1);
+  bus.poll();  // 等满超时 50 ms + 帧间隔 6 ms，照发
+  TEST_ASSERT_EQUAL(8, io.txLen);
+  TEST_ASSERT_EQUAL(ModbusRtu::Waiting, bus.status());
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_pwm_begin_and_write);
@@ -1010,6 +1146,9 @@ int main() {
   RUN_TEST(test_i2c_scan);
   RUN_TEST(test_keypad_scan_and_keys);
   RUN_TEST(test_logger_flash_format_strings);
+  RUN_TEST(test_modbus_master_de_pin_gap_and_reply);
+  RUN_TEST(test_modbus_master_without_de_pin_and_broadcast);
+  RUN_TEST(test_modbus_master_waits_for_quiet_bus_but_not_forever);
   RUN_TEST(test_watchdog_begin_feed_and_platform_timeouts);
   RUN_TEST(test_watchdog_end_and_reset_reason);
 #if defined(MOCK_ESP32_CORE)

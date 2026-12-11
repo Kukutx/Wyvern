@@ -7,8 +7,8 @@
     紧挨在声明上方的注释、或同一行末尾的注释作为说明；
   - namespace detail、private / protected 成员、= delete 的函数、函数体内部不进文档；
   - #if defined(ARDUINO) 里的声明标注“需要 Arduino”。
-头文件开头注释的写法：普通注释是段落；缩进 3 格以上的是示例代码；缩进后以“- ”开头的是列表项，
-更深缩进的下一行是它的续行。
+头文件开头注释的写法：普通注释是段落；缩进 3 格以上的是示例代码；“// - ”开头的是列表项，缩进更深的
+列表项是子项，紧跟其后、缩进更深的普通行是续行（示例代码和列表之间空一行）。
 模块分组和一句话简介取自主头文件（library.properties 的 includes=，如 Wyvern.h）开头的模块表；
 --check 同时检查：每个有公开声明的 src/*.h 都在模块表里、都被主头文件 #include（只有 namespace detail
 的内部头文件除外）；README.md 提到了每个公开头文件和每个示例（写成 `名字`）；API.md 与生成结果一致。
@@ -133,10 +133,15 @@ def join_text(lines: list[str]) -> str:
 
 
 def intro_markdown(comment: list[str]) -> list[str]:
-    """头文件开头注释 → Markdown：普通行接成段落，缩进行是示例代码，“- ”开头的缩进行是列表。"""
+    """头文件开头注释 → Markdown：普通行接成段落，缩进行是示例代码，“- ”开头的行是列表。
+
+    列表项：“//”后至少一个空格再接“- ”。缩进比上一项深的列表项是它的子项；紧跟在列表项后面、
+    缩进比它深的普通行是它的续行。示例代码和列表之间要空一行，否则会被当成续行。
+    """
     out: list[str] = []
     para: list[str] = []
     code: list[str] = []
+    items: list[int] = []  # 当前打开的各层列表项的缩进，外层在前
 
     def flush_para():
         if para:
@@ -150,23 +155,32 @@ def intro_markdown(comment: list[str]) -> list[str]:
             out.extend(["```cpp", *code, "```", ""])
             code.clear()
 
+    def after_list() -> bool:
+        return bool(out) and out[-1].lstrip().startswith("- ")
+
     for line in comment:
         body = line[2:] if line.startswith("//") else line
         if not body.strip():
             flush_para()
+            items.clear()
             if code:
                 code.append("")
             continue
         indent = len(body) - len(body.lstrip(" "))
         text = body.strip()
-        if indent >= 2 and text.startswith("- "):
+        if indent >= 1 and text.startswith("- "):
             flush_para()
             flush_code()
-            out.append(text)
+            while items and items[-1] >= indent:
+                items.pop()
+            out.append("  " * len(items) + text)
+            items.append(indent)
             continue
-        if indent >= 4 and not code and out and out[-1].startswith("- "):
-            out[-1] = join_text([out[-1], text])  # 列表项的续行
+        if items and indent > items[-1]:
+            item = out[-1].lstrip()
+            out[-1] = out[-1][: len(out[-1]) - len(item)] + join_text([item, text])  # 列表项的续行，保留子项缩进
             continue
+        items.clear()
         if indent >= 3:
             flush_para()
             if not code and out and out[-1]:
@@ -174,7 +188,7 @@ def intro_markdown(comment: list[str]) -> list[str]:
             code.append(body[3:] if body.startswith("   ") else text)
             continue
         flush_code()
-        if out and out[-1].startswith("- "):
+        if after_list():
             out.append("")
         para.append(text)
     flush_para()

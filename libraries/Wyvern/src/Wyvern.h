@@ -35,6 +35,7 @@
 //     wyvern_settings.h    设置记录编解码（版本号、CRC32）            → Settings 掉电保存（EEPROM / NVS）
 //     wyvern_relay.h       SwitchGuard 最短开关时间、最长连续开启     → Relay 继电器输出（高 / 低电平触发）
 //     wyvern_tone.h        TonePlayer 不阻塞地按时长推进音符          → Buzzer 无源 / 有源蜂鸣器
+//     wyvern_modbus.h      ModbusRtu 组帧、收回复、校验、超时         → ModbusMaster RS485 主站（DE 脚、帧间隔）
 //   硬件（需要 Arduino 框架）
 //     wyvern_pwm.h           PwmOut 跨平台 PWM（可设频率、分辨率）
 //     wyvern_hbridge.h       HBridgeMotor：TB6612、L298N、DRV8833 等直流电机驱动
@@ -65,6 +66,7 @@
 #include "wyvern_keypad.h"
 #include "wyvern_line_follow.h"
 #include "wyvern_log.h"
+#include "wyvern_modbus.h"
 #include "wyvern_numeric.h"
 #include "wyvern_odometry.h"
 #include "wyvern_pid.h"
