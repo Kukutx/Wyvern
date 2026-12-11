@@ -37,6 +37,22 @@ function rgbOf(color) {
   probeCtx.fillRect(0, 0, 1, 1);
   return Array.from(probeCtx.getImageData(0, 0, 1, 1).data.slice(0, 3));
 }
+// 场景物体自带颜色（浅米色的墙之类），在浅色主题的底色上可能看不清：
+// 对比度不到 3:1 时一点点往前景色拉近，够了就停，尽量保留原来的色相
+const luminance = rgb => rgb.map(v => (v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)
+  .reduce((s, v, i) => s + v * [0.2126, 0.7152, 0.0722][i], 0);
+const contrast = (a, b) => { const x = luminance(a), y = luminance(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+const legibleCache = new Map();
+function legible(color) {
+  const bg = col('--surface-2'), key = color + bg;
+  if (!legibleCache.has(key)) {
+    const c = rgbOf(color), back = rgbOf(bg), fg = rgbOf(col('--fg'));
+    let mix = c;
+    for (let k = 0.1; k <= 1 && contrast(mix, back) < 3; k += 0.1) mix = c.map((v, i) => Math.round(v + (fg[i] - v) * k));
+    legibleCache.set(key, mix === c ? color : `rgb(${mix.join(',')})`);
+  }
+  return legibleCache.get(key);
+}
 
 function worldBox() {
   const s = mapData && mapData.world && mapData.world.surfaces;
@@ -180,7 +196,8 @@ function dot(ctx, g, x, y, r, fill, label) {
   }
 }
 
-function tag(ctx, g, x, y, text, color) {
+// lift：标签再往上抬多少地图厘米（圆柱按半径抬，免得字压在圆圈上）
+function tag(ctx, g, x, y, text, color, lift = 0) {
   ctx.font = `600 ${11 * g.dpr}px ${col('--font')}`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'bottom';
@@ -189,7 +206,7 @@ function tag(ctx, g, x, y, text, color) {
   // 靠边的标签整体挪回画布内，长译名也不会被截掉
   const half = ctx.measureText(text).width / 2 + 3 * g.dpr;
   const tx = Math.min(Math.max(g.X(x), half), ctx.canvas.width - half);
-  const ty = Math.max(g.Y(y) - 7 * g.dpr, 14 * g.dpr);
+  const ty = Math.max(g.Y(y) - lift * g.scale - 7 * g.dpr, 14 * g.dpr);
   ctx.strokeText(text, tx, ty);
   ctx.fillStyle = color;
   ctx.fillText(text, tx, ty);
@@ -235,13 +252,13 @@ function drawMap() {
     }
     ctx.lineWidth = 3 * dpr;
     world.surfaces.forEach(([x1, y1, x2, y2, color]) => {
-      ctx.strokeStyle = color || col('--fg');
+      ctx.strokeStyle = color ? legible(color) : col('--fg');
       ctx.beginPath();
       ctx.moveTo(X(x1), Y(y1));
       ctx.lineTo(X(x2), Y(y2));
       ctx.stroke();
     });
-    world.objects.forEach(o => tag(ctx, g, o.x, o.y, STRINGS['obj_' + o.name] ? t('obj_' + o.name) : o.name, col('--dim')));
+    world.objects.forEach(o => tag(ctx, g, o.x, o.y, STRINGS['obj_' + o.name] ? t('obj_' + o.name) : o.name, col('--dim'), o.r || 0));
   }
   // 走过的轨迹
   if (trail.length > 1) {

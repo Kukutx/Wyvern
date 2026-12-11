@@ -38,7 +38,7 @@
 }
 
 /* 对话 */
-.chat { display: flex; flex-direction: column; min-height: 0; height: calc(100dvh - 110px); min-height: 360px; overflow: hidden; }
+.chat { display: flex; flex-direction: column; min-height: 0; height: calc(100dvh - 110px); min-height: 360px; overflow: hidden; container-type: inline-size; }
 @media (max-width: 860px) { .chat { height: auto; min-height: 62dvh; flex: none; } }
 .log { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 12px; scroll-behavior: smooth; overscroll-behavior: contain; }
 .empty { margin: auto; max-width: 420px; text-align: center; color: var(--dim); }
@@ -63,6 +63,8 @@
 
 .chips { display: flex; gap: 8px; padding: 0 16px 10px; overflow-x: auto; scrollbar-width: none; }
 .chips::-webkit-scrollbar { display: none; }
+/* 鼠标没法方便地横向滚动，有鼠标时换行排开 */
+@media (hover: hover) and (pointer: fine) { .chips { flex-wrap: wrap; } }
 .chip { flex: none; min-height: 34px; padding: 0 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--fg); font-size: 13px; }
 .chip:hover { border-color: var(--accent); }
 .composer { display: flex; align-items: flex-end; gap: 8px; padding: 10px 12px; border-top: 1px solid var(--line); background: var(--surface); }
@@ -76,11 +78,21 @@
 #send { min-height: 44px; }
 #send.busy svg { animation: spin 1s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
-@media (max-width: 520px) { #send span { display: none; } #send { padding: 0 14px; } }
+/* 对话栏窄时（手机，或大屏三栏时）发送按钮只留图标，按钮的无障碍名称不变 */
+@container (max-width: 440px) { #send span { display: none; } #send { padding: 0 14px; } }
 
 /* 侧栏：宽屏时和对话框一样高，内容多了自己滚动（窄屏拆开排进页面，见上面的媒体查询） */
 @media (min-width: 861px) {
   .side { display: flex; flex-direction: column; gap: 12px; min-width: 0; max-height: calc(100dvh - 110px); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+}
+/* 大屏且有地图：侧栏分两列，左列状态、摄像头、手动驾驶，右列整列给地图；页面也放宽 */
+@media (min-width: 1180px) {
+  #app:has(#mapCard:not([hidden])) { max-width: 1600px; }
+  .main:has(#mapCard:not([hidden])) { grid-template-columns: minmax(400px, 1fr) minmax(0, 960px); }
+  .side:has(> #mapCard:not([hidden])) { display: grid; grid-template-columns: 300px minmax(0, 1fr); align-content: start; align-items: start; gap: 12px; }
+  .side:has(> #mapCard:not([hidden])) > * { grid-column: 1; }
+  .side > #mapCard:not([hidden], .expanded) { grid-column: 2; grid-row: 1 / span 5; position: sticky; top: 0; }
+  #mapCard:not(.expanded) #map { width: min(100%, max(280px, calc(100dvh - 340px))); margin-inline: auto; }
 }
 .panel { padding: 12px 14px; }
 .panel-head { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
@@ -126,8 +138,7 @@
 #mapCard.expanded > * { max-width: 760px; margin-left: auto; margin-right: auto; }
 #mapCard.expanded #map { touch-action: pinch-zoom; width: min(100%, calc(100dvh - var(--top-h, 64px) - 200px)); min-width: 240px; max-width: 760px; }
 :root.map-big { overflow: hidden; }
-.places { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
-.places { align-items: center; }
+.places { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
 .places .label { margin-right: 2px; }
 .places .chip { min-height: 30px; font-size: 12px; }
 .route { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 8px; }

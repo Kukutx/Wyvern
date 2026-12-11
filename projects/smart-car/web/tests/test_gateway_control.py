@@ -256,6 +256,23 @@ def test_phone_layout_is_one_scrolling_page(gateway, probe):
     assert layout["order"] == sorted(layout["order"])     # 状态在对话上面，其余卡片依次在下面
 
 
+@pytest.mark.parametrize(("width", "wide"), [(1440, True), (1024, False)])
+def test_desktop_layout_gives_map_its_own_column_on_wide_screens(gateway, probe, width, wide):
+    _, p = open_page(gateway, probe, viewport={"width": width, "height": 900})
+    page = p.page
+    page.wait_for_selector("#mapCard:not([hidden])")
+    box = {s: page.locator(s).bounding_box() for s in (".chat", "#driveCard", "#mapCard", "#map", ".side > .panel:first-child")}
+    if wide:
+        # 三栏：对话 | 状态、摄像头、手动驾驶 | 地图，地图比窄侧栏里大得多
+        assert box[".chat"]["x"] < box["#driveCard"]["x"] < box["#mapCard"]["x"]
+        assert abs(box["#mapCard"]["y"] - box[".side > .panel:first-child"]["y"]) < 2           # 地图和状态卡顶端对齐
+        assert box["#map"]["width"] >= 420
+        assert box[".chat"]["width"] >= 400
+    else:
+        assert box["#mapCard"]["x"] == box["#driveCard"]["x"]    # 两栏：侧栏里上下排
+        assert box["#mapCard"]["y"] > box["#driveCard"]["y"]
+
+
 def test_enlarged_map_keeps_estop_and_draws_with_plain_drag(gateway, probe):
     _, p = open_page(gateway, probe, viewport={"width": 390, "height": 844}, is_mobile=True)
     page = p.page
