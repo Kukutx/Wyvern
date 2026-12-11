@@ -13,11 +13,15 @@
 - `interpolate()`（wyvern_numeric.h）：按折线查表，把非线性读数换算成物理量。
 - `Watchdog::causedLastReset()` 支持 RP2040（arduino-pico 核心），用 pico-sdk 的 `watchdog_enable_caused_reboot()`，软件重启不算。
 
+改进
+- `formatFixed()`、`JsonWriter::value()`、`JsonWriter::field()` 加了只接受 `float` 的重载，结果和传 `double` 相同；原来传 `float` 时调用处有隐式的 float → double 提升，开了 `-Wdouble-promotion`（单精度 FPU 的芯片上常用来抓意外的双精度运算）就报警告。整数带小数位数的写法不受影响。
+
 修正
 - `liIonPercent()` 改用 `interpolate()` 查表；电压是 NaN（比如 ADC 读数异常）时返回 0，原来会返回 100。
 
 测试与 CI
 - 模拟层新增 arduino-pico 核心（`MOCK_ARCH_RP2040`，环境 `native_rp2040`）：`PwmOut`、`Settings`、`Watchdog` 在这个核心上的分支第一次有单测。
+- `tools/check_examples.py`：全部示例在 7 种模拟平台上用 gcc 和 clang 编译（`-Wconversion -Werror`），CI 的 libraries 工作流每次都跑，几秒钟出结果。顺带修好 3 个示例在 clang 下的警告。
 - 模拟层的 AVR 平台补上 `bit()`、`round()`、`constrain()` 等 AVR 核心定义成宏的名字，库里和示例里用了这些名字的函数在电脑上就会编译失败（Modbus 的取位函数因此叫 `bitAt()`）；新增 `Stream`、`Serial1`、`Serial2` 和 `SoftwareSerial.h`。
 - 模糊测试新增 Modbus 回复判定（请求参数、回复字节任意，结果和取值与另写的参考实现逐字节对照）、`SwitchGuard`（和按 64 位时间写的参考模型逐步对照，起点任意以覆盖 `millis()` 回绕）和 `interpolate`（结果落在相邻两点之间）。
 - 示例真板编译的平台都固定到确切版本，并加上 ESP32 核心 2.0.17（`esp32dev_core2`）。PlatformIO 官方的 espressif32 平台升到 9.0.0 后 `esp32dev` 实际编的是核心 4.x，库里给 2.x 写的分支（LEDC 通道分配、IDF 4 看门狗）已经没有编译覆盖；`esp32dev_core3` 从浮动的 pioarduino 改成官方 8.0.0（核心 3.3）。

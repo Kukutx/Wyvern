@@ -589,6 +589,7 @@ if (j.ok()) server.send(200, "application/json", j.c_str());
 缓冲区不够、括号没配对、对象里缺键名时 ok() 返回 false，不会把半截 JSON 当成完整结果发出去；overflowed() 区分是不是缓冲区太小。字符串按字节原样写出（UTF-8 中文直接写），只转义引号、反斜杠和控制字符，不检查 UTF-8 是否合法。char 和 uint8_t 按数字写。
 
 - `inline size_t formatFixed(char* out, size_t cap, double v, uint8_t decimals)`：把 v 写成 decimals 位小数的十进制文本（四舍五入，最多 9 位小数），写结尾 '\0'，返回长度（不含 '\0'）。v 是 NaN 或无穷、或 cap 放不下时返回 0，out 不变。不用 printf，AVR 上也能用（那里的 printf 不支持 %f）。乘上 10^decimals 后放不进 64 位整数（double 只有 32 位的平台如 AVR 是 32 位）时改用科学计数法，如 3.40e38（尾数最多 8 位小数）。
+- `template <class F> inline detail::IfFloat<F, size_t> formatFixed(char* out, size_t cap, F v, uint8_t decimals)`：传 float 时用这个重载，结果和传 double 相同
 
 ### `class JsonWriter`
 
@@ -613,9 +614,11 @@ if (j.ok()) server.send(200, "application/json", j.c_str());
 - `JsonWriter& value(unsigned long v)`
 - `JsonWriter& value(unsigned long long v)`
 - `JsonWriter& value(double v, uint8_t decimals = 2)`：小数，decimals 位（最多 9）；NaN、无穷写 null
+- `template <class F> detail::IfFloat<F, JsonWriter&> value(F v, uint8_t decimals = 2)`：float 版本，结果和 double 版本相同
 - `JsonWriter& null()`
 - `template <typename T> JsonWriter& field(const char* k, T v)`：key(k).value(v) 的简写
 - `JsonWriter& field(const char* k, double v, uint8_t decimals)`
+- `template <class F> detail::IfFloat<F, JsonWriter&> field(const char* k, F v, uint8_t decimals)`：float 版本，结果和 double 版本相同
 - `bool ok() const`：写完一个完整的 JSON 值、中途没有出错
 - `bool overflowed() const`：缓冲区不够（结果被截断）
 - `bool failed() const`：出错了：缓冲区不够或用法不对（之后的写入都被忽略）

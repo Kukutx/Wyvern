@@ -28,6 +28,7 @@
 #define CONFIG_ESP_TASK_WDT_CHECK_IDLE_TASK_CPU0 1  // Arduino 核心的 sdkconfig：只看 CPU0 的空闲任务
 #elif defined(MOCK_ARCH_STM32)
 #define ARDUINO_ARCH_STM32 1
+#define STM32_CORE_VERSION_MAJOR (0x03U)  // CI 固定的 ststm32 20.1.0 带 STM32duino 3.1.0
 #elif defined(MOCK_ARCH_ESP8266)
 #define ARDUINO_ARCH_ESP8266 1
 #elif defined(MOCK_ARCH_MBED)
@@ -398,9 +399,6 @@ class Stream : public Print {
 class HardwareSerial : public Stream {
  public:
   HardwareSerial() {}
-#if defined(MOCK_ARCH_STM32)
-  HardwareSerial(uint32_t, uint32_t) {}  // STM32duino：按 RX、TX 引脚选 USART
-#endif
   void begin(unsigned long) {}
 #if defined(MOCK_ESP32_CORE)
   void begin(unsigned long, uint32_t, int8_t, int8_t) {}  // ESP32：格式、RX、TX 引脚
@@ -410,6 +408,13 @@ class HardwareSerial : public Stream {
   using Stream::write;
   size_t write(uint8_t) override { return 1; }
 };
+#if defined(MOCK_ARCH_STM32)
+// STM32duino 3.x：HardwareSerial 是 ArduinoCore-API 的抽象基类，具体的串口类是 Uart，按 RX、TX 引脚选 USART
+class Uart : public HardwareSerial {
+ public:
+  Uart(uint32_t, uint32_t) {}
+};
+#endif
 static HardwareSerial Serial1 __attribute__((unused));
 #if defined(MOCK_ESP32_CORE)
 static HardwareSerial Serial2 __attribute__((unused));

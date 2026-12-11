@@ -24,7 +24,12 @@ const int kDePin = 7;
 HardwareSerial& rs485 = Serial2;  // RX = 16，TX = 17（在 setup() 里指定）
 const int kDePin = 4;
 #elif defined(ARDUINO_ARCH_STM32)
-HardwareSerial rs485(PA3, PA2);  // USART2：RX = PA3，TX = PA2
+// USART2：RX = PA3，TX = PA2。STM32duino 3.x 起硬件串口类叫 Uart，2.x 叫 HardwareSerial
+#if STM32_CORE_VERSION_MAJOR >= 3
+Uart rs485(PA3, PA2);
+#else
+HardwareSerial rs485(PA3, PA2);
+#endif
 const int kDePin = PB12;
 #else
 // Uno R4、Pico 等：Serial 是 USB，Serial1 是引脚上的串口（Uno R4 的 0、1 号脚，Pico 的 GP1、GP0）

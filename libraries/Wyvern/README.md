@@ -134,9 +134,10 @@ pio test                 # 纯逻辑 + 硬件层（模拟 Arduino），7 种模�
 ```bash
 python tools/native_test.py libraries/Wyvern --all-envs               # 7 种模拟平台
 python tools/native_test.py libraries/Wyvern --all-envs --flag=-m32   # 32 位 long，和 ESP32、ARM 一致（需要 g++-multilib）
+python tools/check_examples.py --cxx clang++                           # 全部示例在 7 种模拟平台上编译，警告当错误
 ```
 
-模糊测试在 `fuzz/` 下（libFuzzer + ASan/UBSan，CI 自动发现）：`python tools/native_fuzz.py libraries/Wyvern --time 60`。解析器对照一份按文法逐字符写的参考实现；JSON 输出用严格的解析器读回；运动控制检查输出有限、在限幅内，步进规划无论中途怎么改指令最后都停在目标上；开关保护和一份按 64 位时间写的参考模型逐步对照；查表结果落在相邻两点之间。
+模糊测试在 `fuzz/` 下（libFuzzer + ASan/UBSan，CI 自动发现）：`python tools/native_fuzz.py libraries/Wyvern --time 60`。解析器对照一份按文法逐字符写的参考实现；JSON 输出用严格的解析器读回；运动控制检查输出有限、在限幅内，步进规划无论中途怎么改指令最后都停在目标上；开关保护和一份按 64 位时间写的参考模型逐步对照；查表结果落在相邻两点之间；Modbus 回复的判定和取值对照另写的参考实现；乐曲播放对照按公式算出的时刻。
 
 硬件层的测试用 `test/mock/Arduino.h` 模拟引脚、PWM 和中断，同一份 `test_hw` 分别按 AVR、ESP32 2.x、ESP32 3.x、STM32、ESP8266、Arduino mbed、arduino-pico 编译运行，覆盖各平台的条件编译分支。真板交叉编译由 CI 完成：`ci/platformio.ini` 列出的每块开发板（Uno、Uno R4、ESP32 核心 2.x / 3.x / 4.x、STM32、ESP8266、Pico 的 mbed 和 arduino-pico 核心，平台都固定到确切版本）都会编译一遍全部示例，各示例的 RAM / Flash 占用写在运行摘要里。
 
