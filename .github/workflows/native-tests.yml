@@ -5,6 +5,7 @@ name: native-tests
 # 自动发现：仓库里每个带 [env:native] 的 platformio.ini 且旁边有 test/test_* 的目录。
 on:
   push:
+    branches: [master]   # PR 分支靠 pull_request 触发，避免每次推送跑两遍
     paths:
       - "projects/**"
       - "libraries/**"
