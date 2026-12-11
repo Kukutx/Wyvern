@@ -151,7 +151,7 @@ class ReportTest(unittest.TestCase):
         report = pu.render(rows)
         assert "共检查 4 项，2 项有新版本，1 项查询失败。" in report
         assert "| platformio/espressif32 | 平台 | `9.0.0` | `9.1.0` |" in report
-        assert "WebSockets" not in report  # 同一大版本内不报
+        assert "已是最新：links2004/WebSockets ^2.6.1（最新 2.7.0）" in report  # 同一大版本内不算过时
         assert f"compare/{SHA_OLD}...{SHA_NEW}" in report
         assert "查询失败：gone/Missing" in report
         assert "templates/boards.json" in report  # 提醒平台要一起改
@@ -160,7 +160,10 @@ class ReportTest(unittest.TestCase):
         rows = pu.check(
             [pu.Dep("platform", "platformio", "espressif32", "9.0.0")], registry({"espressif32": "9.0.0"}), github
         )
-        assert pu.render(rows) == "共检查 1 项，0 项有新版本，0 项查询失败。\n"
+        assert (
+            pu.render(rows)
+            == "共检查 1 项，0 项有新版本，0 项查询失败。\n\n已是最新：platformio/espressif32 9.0.0（最新 9.0.0）\n"
+        )
 
 
 class FakeIssues:

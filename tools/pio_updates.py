@@ -237,6 +237,10 @@ def render(rows: list[Row]) -> str:
             "推上去看 CI 全绿；核心大版本升级（例如 Arduino ESP32 3.x → 4.x）先读发行说明，OTA、看门狗等行为可能变化。",
             "",
         ]
+    fresh = [r for r in rows if r.latest is not None and not r.outdated]
+    if fresh:
+        items = "、".join(f"{r.dep.label} {r.dep.spec[:10]}（最新 {(r.latest or '')[:10]}）" for r in fresh)
+        lines.append(f"已是最新：{items}")
     for row in errors:
         lines.append(f"- 查询失败：{row.dep.label}（{row.dep.spec}）—— {row.error}")
     return "\n".join(lines).rstrip() + "\n"
