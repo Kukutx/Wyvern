@@ -224,7 +224,14 @@ String infoJson() {
 }
 
 // ---------- HTTP ----------
-void handleRoot() { http.send_P(200, "text/html; charset=utf-8", INDEX_HTML); }
+// 网页不许被别的网站用 iframe 嵌入（防点击劫持：嵌入后的点击是同源请求，X-Wyvern 头挡不住），
+// 也不带 Referer（地址里可能有 ?token=）
+void handleRoot() {
+  http.sendHeader("X-Frame-Options", "DENY");
+  http.sendHeader("Content-Security-Policy", "frame-ancestors 'none'");
+  http.sendHeader("Referrer-Policy", "no-referrer");
+  http.send_P(200, "text/html; charset=utf-8", INDEX_HTML);
+}
 
 // 会让车动的请求必须带 CLIENT_HEADER（防局域网内跨站触发）。
 // Velxio 网关是否转发自定义请求头未验证，仿真模式下不强制。
