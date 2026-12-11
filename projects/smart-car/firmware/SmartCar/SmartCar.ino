@@ -7,9 +7,9 @@
 //
 // 控制链路（每 10ms 一次）：
 //   扫描中 → 停车
-//   闭环动作（/api/move、/api/turn）→ cl::step() 按码盘脉冲走准距离/角度
-//   循迹模式（/api/line）→ lineSteer() → drive::mix()
-//   手动（网页摇杆 / 串口 / /api/drive）→ drive::mix()
+//   闭环动作（/api/move、/api/turn）→ DriveGoal::step() 按码盘脉冲走准距离/角度
+//   循迹模式（/api/line）→ lineSteer() → arcadeMix()
+//   手动（网页摇杆 / 串口 / /api/drive）→ arcadeMix()
 //   → 电池过低拦截 → 避障拦截 → 斜坡限速 → TB6612 PWM
 // 安全：每条指令都有有效期，过期自动停车（网页 FAILSAFE_MS；/api/drive 自带时长，最长 API_MAX_MS；
 //       闭环动作和循迹需调用方持续读状态续期，GOAL_LEASE_MS 内没有续期即停）；
@@ -17,24 +17,20 @@
 //       控制周期卡住（网络库阻塞）时由独立任务刹车，loop 卡死时任务看门狗重启（motor_guard.h）。
 // 访问控制：热点上的客户端放行；家庭网络上的客户端需带口令 API_TOKEN，口令为空时只读（net_guard.h）。
 //       所有指令和参数严格解析，格式不对或超范围返回 400（protocol.h）。详见 docs/security.md。
+// 驱动和通用逻辑（电机、测距、码盘、舵机、混控、闭环、里程计、电池、循迹）来自仓库共享库
+// libraries/Wyvern（命名空间 wyvern::），本目录只放小车自己的配置、协议和安全策略。
 
+// 共享库放第一行：Arduino IDE 靠草图里的头文件找库（先运行 tools/link_arduino_libs.py 链接到草图库目录）
+#include <Wyvern.h>
 #include <stdarg.h>
 #include <WiFi.h>
 #include <WebServer.h>
 #include <ESPmDNS.h>
 #include "config.h"
-#include "battery.h"
-#include "closed_loop.h"
-#include "drive.h"
-#include "encoders.h"
-#include "line.h"
-#include "motor.h"
+#include "config_check.h"
 #include "motor_guard.h"
 #include "net_guard.h"
-#include "odometry.h"
-#include "pan_servo.h"
 #include "protocol.h"
-#include "sonar.h"
 #include "web_page.h"
 
 #if !CAR_SIM_MODE
@@ -46,10 +42,22 @@ static_assert(auth::tokenFormatOk(API_TOKEN), "API_TOKEN 须留空，或为 12~6
 static_assert(sizeof(AP_PASSWORD) >= 9 && sizeof(AP_PASSWORD) <= 64, "AP_PASSWORD 须为 8~63 个字符（WPA2 要求）");
 
 WebServer http(HTTP_PORT);
-Motor leftMotor(PIN_PWMA, PIN_AIN1, PIN_AIN2, 0, INVERT_LEFT);
-Motor rightMotor(PIN_PWMB, PIN_BIN1, PIN_BIN2, 1, INVERT_RIGHT);
-Sonar sonar;
-PanServo servo;
+wyvern::HBridgeMotor leftMotor = wyvern::HBridgeMotor::pwmDir(PIN_PWMA, PIN_AIN1, PIN_AIN2, INVERT_LEFT);
+wyvern::HBridgeMotor rightMotor = wyvern::HBridgeMotor::pwmDir(PIN_PWMB, PIN_BIN1, PIN_BIN2, INVERT_RIGHT);
+#if ENABLE_ULTRASONIC
+wyvern::HcSr04 sonar(PIN_TRIG, PIN_ECHO, SONAR_MAX_CM, SONAR_PERIOD_MS);  // ESP32 上用中断测回波，不阻塞控制周期
+#endif
+#if ENABLE_ENCODERS
+wyvern::PulseCounter encLeft(PIN_ENC_LEFT, ENC_DEBOUNCE_US);
+wyvern::PulseCounter encRight(PIN_ENC_RIGHT, ENC_DEBOUNCE_US);
+#endif
+#if ENABLE_SERVO
+wyvern::ServoOut servo;
+// 云台脉宽范围由中心脉宽和最大角度推出，ServoOut 会把超出的脉宽截断（config_check.h 保证在 500~2500us 内）
+const float kServoSpanUs = SERVO_MAX_DEG * (SERVO_US_PER_DEG < 0 ? -SERVO_US_PER_DEG : SERVO_US_PER_DEG);
+const uint16_t kServoMinUs = (uint16_t)(SERVO_CENTER_US - kServoSpanUs);
+const uint16_t kServoMaxUs = (uint16_t)(SERVO_CENTER_US + kServoSpanUs);
+#endif
 mguard::ControlWatchdog ctrlGuard;
 auth::AuthThrottle authThrottle(AUTH_MAX_FAILS, AUTH_LOCK_MS);
 
@@ -66,14 +74,15 @@ Command cmd;
 uint32_t lastCmdMs = 0;
 uint32_t cmdHoldMs = FAILSAFE_MS;  // 指令有效期：网页 FAILSAFE_MS，串口 SERIAL_HOLD_MS，API 自带
 bool hasClient = false;
-Wheels target{0, 0}, output{0, 0};
+const wyvern::DriveLimits kJoyLimits{JOY_DEADZONE, MAX_DUTY, MIN_DUTY};
+wyvern::Wheels target{0, 0}, output{0, 0};
 bool blocked = false;
 bool estop = false;          // 急停：本周期直接清零输出，不走斜坡
 float frontCm = -1;          // 正前方距离；舵机没朝前或在扫描时为 -1
 
 // 闭环动作与循迹：需要调用方续期（leaseMs）
-cl::Goal goal;
-cl::Params clParams;
+wyvern::DriveGoal goal;
+wyvern::DriveGoalParams goalParams;
 uint32_t leaseMs = 0;
 Mode mode = Mode::Manual;
 struct LineRun {
@@ -86,14 +95,15 @@ struct LineRun {
 } lineRun;
 
 // 里程计
-Pose pose;
+wyvern::Pose pose;
 long ticksL = 0, ticksR = 0;
 int8_t dirL = 1, dirR = 1;   // 码盘不分方向，用最近一次下发的方向
-const float kMmPerTick = odo::mmPerTick(WHEEL_DIAMETER_MM, ENC_TICKS_PER_REV);
+const float kMmPerTick = wyvern::mmPerTick(WHEEL_DIAMETER_MM, ENC_TICKS_PER_REV);
 
 // 电池
 float batV = 0;
-BatteryLevel batLevel = BatteryLevel::Unknown;
+wyvern::Ema batFilter(0.2f);  // 电机启停会让电压瞬间跌落，平滑后再分级
+wyvern::BatteryLevel batLevel = wyvern::BatteryLevel::Unknown;
 
 // 扫描
 struct Scan {
@@ -105,10 +115,30 @@ struct Scan {
   float cm[32];
 } scan;
 uint32_t servoSettleUntil = 0;
+int servoAngle = 0;  // 云台角度：0 = 正前方，正数向右；没接舵机时一直是 0
+
+// ---------- 硬件小工具 ----------
+// 累计码盘脉冲（只增不减，不分方向）；没接码盘时恒为 0
+void readTicks(long& left, long& right) {
+#if ENABLE_ENCODERS
+  left = encLeft.count();
+  right = encRight.count();
+#else
+  left = right = 0;
+#endif
+}
+
+// 云台转到 deg 度（限制在 ±SERVO_MAX_DEG），按 SERVO_CENTER_US 和 SERVO_US_PER_DEG 换算脉宽
+void servoWrite(int deg) {
+  servoAngle = wyvern::clamp(deg, -SERVO_MAX_DEG, SERVO_MAX_DEG);
+#if ENABLE_SERVO
+  servo.writeMicros((uint16_t)(SERVO_CENTER_US + servoAngle * SERVO_US_PER_DEG));
+#endif
+}
 
 // ---------- 指令 ----------
-void endGoalAndLine(cl::State why) {
-  cl::cancel(goal, why);
+void endGoalAndLine(wyvern::DriveGoal::State why) {
+  goal.cancel(why);
   if (mode == Mode::Line) {
     mode = Mode::Manual;
     lineRun.result = "cancel";
@@ -116,8 +146,8 @@ void endGoalAndLine(cl::State why) {
 }
 
 void centerServo() {
-  if (servo.angle() != 0) {
-    servo.write(0);
+  if (servoAngle != 0) {
+    servoWrite(0);
     servoSettleUntil = millis() + SERVO_SETTLE_MS * 2;
   }
 }
@@ -126,12 +156,12 @@ void centerServo() {
 // 让车动的手动指令会取消正在进行的闭环动作和循迹。
 void setCommand(int x, int y, int speed, bool avoid, uint32_t holdMs) {
   if (x != 0 || y != 0) {
-    endGoalAndLine(cl::State::Cancelled);
+    endGoalAndLine(wyvern::DriveGoal::Cancelled);
     centerServo();
   }
-  cmd.x = drive::clampi(x, -100, 100);
-  cmd.y = drive::clampi(y, -100, 100);
-  cmd.speed = drive::clampi(speed, 0, 100);
+  cmd.x = wyvern::clamp(x, -100, 100);
+  cmd.y = wyvern::clamp(y, -100, 100);
+  cmd.speed = wyvern::clamp(speed, 0, 100);
   cmd.avoid = avoid;
   lastCmdMs = millis();
   cmdHoldMs = holdMs;
@@ -147,7 +177,7 @@ bool parseCommand(const char* s, uint32_t holdMs) {
 }
 
 void stopNow() {
-  endGoalAndLine(cl::State::Cancelled);
+  endGoalAndLine(wyvern::DriveGoal::Cancelled);
   setCommand(0, 0, cmd.speed, cmd.avoid, 0);
   estop = true;
 }
@@ -158,7 +188,7 @@ uint32_t remainingMs() {
 }
 
 int cruiseDuty(int speedPct) {
-  int d = MAX_DUTY * drive::clampi(speedPct, 0, 100) / 100;
+  int d = MAX_DUTY * wyvern::clamp(speedPct, 0, 100) / 100;
   return d < MIN_DUTY + 20 ? MIN_DUTY + 20 : d;
 }
 
@@ -186,18 +216,18 @@ String statusJson() {
         output.left, output.right, frontCm, blocked ? 1 : 0, (unsigned)remainingMs(),
         WiFi.status() == WL_CONNECTED ? WiFi.localIP().toString().c_str() : "",
         mode == Mode::Line ? "line" : "manual");
-  if (goal.kind != cl::Kind::None) {
+  if (goal.kind() != wyvern::DriveGoal::None) {
     long tl, tr;
-    enc::read(tl, tr);
+    readTicks(tl, tr);
     j.add(",\"goal\":{\"k\":\"%s\",\"st\":\"%s\",\"p\":%d}",
-          goal.kind == cl::Kind::Straight ? "move" : "turn", cl::stateName(goal.state),
-          cl::progressPermille(goal, tl, tr));
+          goal.kind() == wyvern::DriveGoal::Straight ? "move" : "turn", wyvern::DriveGoal::stateName(goal.state()),
+          goal.progressPermille(tl, tr));
   }
 #if ENABLE_ENCODERS
   j.add(",\"odo\":[%.1f,%.1f,%.1f]", pose.x, pose.y, pose.heading);
 #endif
 #if ENABLE_BATTERY
-  j.add(",\"bat\":%.2f,\"batl\":\"%s\"", batV, batteryLevelName(batLevel));
+  j.add(",\"bat\":%.2f,\"batl\":\"%s\"", batV, wyvern::batteryLevelName(batLevel));
 #endif
 #if ENABLE_LINE
   if (lineRun.result[0]) j.add(",\"line\":{\"st\":\"%s\",\"s\":%u}", lineRun.result, lineRun.sensors);
@@ -214,9 +244,10 @@ String infoJson() {
   j.add("\"features\":{\"ultrasonic\":%d,\"encoders\":%d,\"battery\":%d,\"servo\":%d,\"line\":%d,\"ws\":%d},",
         ENABLE_ULTRASONIC, ENABLE_ENCODERS, ENABLE_BATTERY, ENABLE_SERVO && ENABLE_ULTRASONIC, ENABLE_LINE,
         !CAR_SIM_MODE);
-  j.add("\"limits\":{\"api_max_ms\":%d,\"failsafe_ms\":%d,\"obstacle_cm\":%d,\"sonar_max_cm\":400,"
+  j.add("\"limits\":{\"api_max_ms\":%d,\"failsafe_ms\":%d,\"obstacle_cm\":%d,\"sonar_max_cm\":%d,"
         "\"goal_lease_ms\":%d,\"goal_max_cm\":%d,\"goal_max_deg\":%d,\"line_max_ms\":%d,\"servo_max_deg\":%d},",
-        API_MAX_MS, FAILSAFE_MS, OBSTACLE_CM, GOAL_LEASE_MS, GOAL_MAX_CM, GOAL_MAX_DEG, LINE_MAX_MS, SERVO_MAX_DEG);
+        API_MAX_MS, FAILSAFE_MS, OBSTACLE_CM, SONAR_MAX_CM, GOAL_LEASE_MS, GOAL_MAX_CM, GOAL_MAX_DEG, LINE_MAX_MS,
+        SERVO_MAX_DEG);
   j.add("\"geometry\":{\"wheel_mm\":%.1f,\"track_mm\":%.1f,\"ticks_per_rev\":%d}}",
         WHEEL_DIAMETER_MM, TRACK_WIDTH_MM, ENC_TICKS_PER_REV);
   return String(j.buf);
@@ -348,13 +379,13 @@ void handleApiStop() {
 }
 
 // 闭环动作：需要码盘。启动后调用方每隔 < GOAL_LEASE_MS 读一次 /api/status，直到 goal.st 不再是 run
-void startGoal(cl::Kind kind, int dir, long ticks, int speedPct, uint32_t timeoutMs) {
-  endGoalAndLine(cl::State::Cancelled);
+void startGoal(wyvern::DriveGoal::Kind kind, int dir, long ticks, int speedPct, uint32_t timeoutMs) {
+  endGoalAndLine(wyvern::DriveGoal::Cancelled);
   centerServo();
   setCommand(0, 0, cmd.speed, true, 0);
   long tl, tr;
-  enc::read(tl, tr);
-  cl::start(goal, kind, dir, ticks, cruiseDuty(speedPct), tl, tr, millis(), timeoutMs);
+  readTicks(tl, tr);
+  goal.start(kind, dir, ticks, cruiseDuty(speedPct), tl, tr, millis(), timeoutMs);
 }
 
 void handleApiMove() {
@@ -363,9 +394,9 @@ void handleApiMove() {
   float cm;
   int speed;
   if (!argFloat("cm", -(float)GOAL_MAX_CM, (float)GOAL_MAX_CM, 0, cm) || !argInt("speed", 0, 100, 60, speed)) return;
-  long ticks = odo::ticksForDistance(cm, kMmPerTick);
+  long ticks = wyvern::ticksForDistance(cm, kMmPerTick);
   uint32_t timeout = (uint32_t)min(60000.0f, 2000 + fabsf(cm) * 200);  // 按 ≥5cm/s 估算上限
-  startGoal(cl::Kind::Straight, cm >= 0 ? 1 : -1, ticks, speed, timeout);
+  startGoal(wyvern::DriveGoal::Straight, cm >= 0 ? 1 : -1, ticks, speed, timeout);
   sendStatus();
 #else
   sendError(501, "encoders disabled");
@@ -379,9 +410,9 @@ void handleApiTurn() {
   int speed;
   if (!argFloat("deg", -(float)GOAL_MAX_DEG, (float)GOAL_MAX_DEG, 0, deg) || !argInt("speed", 0, 100, 50, speed))
     return;
-  long ticks = odo::ticksForSpin(deg, TRACK_WIDTH_MM, kMmPerTick);
+  long ticks = wyvern::ticksForSpin(deg, TRACK_WIDTH_MM, kMmPerTick);
   uint32_t timeout = (uint32_t)min(60000.0f, 2000 + fabsf(deg) * 40);
-  startGoal(cl::Kind::Spin, deg >= 0 ? 1 : -1, ticks, speed, timeout);
+  startGoal(wyvern::DriveGoal::Spin, deg >= 0 ? 1 : -1, ticks, speed, timeout);
   sendStatus();
 #else
   sendError(501, "encoders disabled");
@@ -390,7 +421,7 @@ void handleApiTurn() {
 
 void handleApiPoseReset() {
   if (!guard()) return;
-  pose = Pose{};
+  pose = wyvern::Pose();
   sendStatus();
 }
 
@@ -400,11 +431,11 @@ void handleApiLine() {
 #if ENABLE_LINE
   int speed, ms;
   if (!argInt("speed", 0, 100, 50, speed) || !argInt("ms", 0, LINE_MAX_MS, 20000, ms)) return;
-  endGoalAndLine(cl::State::Cancelled);
+  endGoalAndLine(wyvern::DriveGoal::Cancelled);
   centerServo();
   setCommand(0, 0, cmd.speed, true, 0);
   mode = Mode::Line;
-  lineRun.speed = drive::clampi(speed, 20, 100);
+  lineRun.speed = wyvern::clamp(speed, 20, 100);
   lineRun.untilMs = millis() + (uint32_t)ms;
   lineRun.lostSince = 0;
   lineRun.lastSide = 0;
@@ -423,7 +454,7 @@ void handleApiScan() {
   if (!argInt("from", -SERVO_MAX_DEG, SERVO_MAX_DEG, -60, from) || !argInt("to", -SERVO_MAX_DEG, SERVO_MAX_DEG, 60, to) ||
       !argInt("step", -90, 90, 20, step))
     return;
-  step = drive::clampi(abs(step), 5, 90);
+  step = wyvern::clamp(abs(step), 5, 90);
   if (to < from) {
     int t = from;
     from = to;
@@ -435,7 +466,7 @@ void handleApiScan() {
   scan.n = (uint8_t)min(32, (to - from) / step + 1);
   scan.idx = 0;
   scan.busy = true;
-  servo.write(from);
+  servoWrite(from);
   scan.nextMs = millis() + SERVO_SETTLE_MS * 3;  // 第一次转动幅度大，多等一会
   sendStatus();
 #else
@@ -455,22 +486,15 @@ void handleApiScanResult() {
 // ---------- 串口指令（仿真和调试用）----------
 // 在串口监视器输入同样的 "x,y,speed,avoid"，例如 0,100,70,1 前进、0,0,70,1 停车；info 查看配置。
 // 网页每 100ms 发一次心跳，所以网页指令 FAILSAFE_MS 后失效；串口是手敲的，保持 SERIAL_HOLD_MS。
+// 超长的行整行丢弃，不会把截断的半截当成指令执行。
+wyvern::LineReader<48> serialLine;
+
 void pollSerial() {
-  static char line[48];
-  static size_t len = 0;
-  while (Serial.available()) {
-    char c = Serial.read();
-    if (c == '\n' || c == '\r') {
-      if (len) {
-        line[len] = '\0';
-        if (strcmp(line, "info") == 0) Serial.println(infoJson());
-        else if (parseCommand(line, SERIAL_HOLD_MS)) Serial.println("[serial] ok");
-        else Serial.println("格式：x,y,speed,avoid  例如 0,100,70,1；输入 info 查看配置");
-        len = 0;
-      }
-    } else if (len < sizeof(line) - 1) {
-      line[len++] = c;
-    }
+  while (serialLine.poll(Serial)) {
+    const char* line = serialLine.line();
+    if (strcmp(line, "info") == 0) Serial.println(infoJson());
+    else if (parseCommand(line, SERIAL_HOLD_MS)) Serial.println("[serial] ok");
+    else Serial.println("格式：x,y,speed,avoid  例如 0,100,70,1；输入 info 查看配置");
   }
 }
 
@@ -548,7 +572,7 @@ void warnInsecureDefaults() {
 }
 
 // 控制周期看门狗在独立任务里调用：只做引脚操作。STBY 拉低后 TB6612 输出高阻，电机立即失去驱动；
-// 同时把 PWM 清零，接 L298N 等没有 STBY 的驱动板时也能停下
+// 同时把两路设为短路刹车（HBridgeMotor::set(0) 只写引脚和 PWM），接 L298N 等没有 STBY 的驱动板时也能停下
 void brakeFromGuard() {
   digitalWrite(PIN_STBY, LOW);
   leftMotor.set(0);
@@ -562,19 +586,26 @@ void setup() {
 
   pinMode(PIN_STATUS_LED, OUTPUT);
   // 先把两路电机设为刹车，再使能驱动芯片，避免上电瞬间方向脚悬空导致电机抽动
-  leftMotor.begin();
-  rightMotor.begin();
+  leftMotor.begin(PWM_FREQ_HZ);
+  rightMotor.begin(PWM_FREQ_HZ);
   pinMode(PIN_STBY, OUTPUT);
   digitalWrite(PIN_STBY, HIGH);
-  sonar.begin();
-  servo.begin();
-  enc::begin();
+#if ENABLE_ULTRASONIC
+  if (!sonar.begin()) Serial.println("[sonar] Echo 脚不支持中断，改用阻塞测距");
+#endif
+#if ENABLE_ENCODERS
+  if (!encLeft.begin() || !encRight.begin()) Serial.println("[enc] 码盘引脚不支持中断，检查 PIN_ENC_*");
+#endif
+#if ENABLE_SERVO
+  if (servo.begin(PIN_SERVO, kServoMinUs, kServoMaxUs)) servoWrite(0);
+  else Serial.println("[servo] 舵机 PWM 初始化失败");
+#endif
 #if ENABLE_LINE
   pinMode(PIN_LINE_LEFT, INPUT);
   pinMode(PIN_LINE_CENTER, INPUT);
   pinMode(PIN_LINE_RIGHT, INPUT);
 #endif
-  clParams.minDuty = MIN_DUTY + 10;
+  goalParams.minDuty = MIN_DUTY + 10;
 
   startWifi();
   warnInsecureDefaults();
@@ -657,13 +688,13 @@ void setup() {
 void updateOdometry() {
 #if ENABLE_ENCODERS
   long tl, tr;
-  enc::read(tl, tr);
+  readTicks(tl, tr);
   long dl = tl - ticksL, dr = tr - ticksR;
   ticksL = tl;
   ticksR = tr;
   if (output.left != 0) dirL = output.left > 0 ? 1 : -1;  // 停车后轮子惯性滑行，沿用最后方向
   if (output.right != 0) dirR = output.right > 0 ? 1 : -1;
-  if (dl || dr) odo::integrate(pose, dl * kMmPerTick * dirL, dr * kMmPerTick * dirR, TRACK_WIDTH_MM);
+  if (dl || dr) wyvern::integrate(pose, dl * kMmPerTick * dirL, dr * kMmPerTick * dirR, TRACK_WIDTH_MM);
 #endif
 }
 
@@ -672,11 +703,10 @@ void updateBattery(uint32_t now) {
   static uint32_t last = 0;
   if (now - last < 250) return;
   last = now;
-  float v = batteryVolts(analogReadMilliVolts(PIN_BATTERY), BAT_R_HIGH, BAT_R_LOW);
-  batV = smooth(batV, v, 0.2f);
-  BatteryLevel prev = batLevel;
-  batLevel = classifyBattery(batV, batLevel, BAT_LOW_V, BAT_CRITICAL_V, BAT_HYSTERESIS_V);
-  if (batLevel != prev) Serial.printf("[bat] %.2fV %s\n", batV, batteryLevelName(batLevel));
+  batV = batFilter.update(wyvern::batteryVolts(analogReadMilliVolts(PIN_BATTERY), BAT_R_HIGH, BAT_R_LOW));
+  wyvern::BatteryLevel prev = batLevel;
+  batLevel = wyvern::classifyBattery(batV, batLevel, BAT_LOW_V, BAT_CRITICAL_V, BAT_HYSTERESIS_V);
+  if (batLevel != prev) Serial.printf("[bat] %.2fV %s\n", batV, wyvern::batteryLevelName(batLevel));
 #else
   (void)now;
 #endif
@@ -685,11 +715,11 @@ void updateBattery(uint32_t now) {
 void updateScan(uint32_t now) {
 #if ENABLE_SERVO && ENABLE_ULTRASONIC
   if (!scan.busy || (int32_t)(now - scan.nextMs) < 0) return;
-  scan.angle[scan.idx] = servo.angle();
+  scan.angle[scan.idx] = (int16_t)servoAngle;
   scan.cm[scan.idx] = sonar.measureNow();
   scan.idx++;
   if (scan.idx < scan.n) {
-    servo.write(scan.from + scan.idx * scan.step);
+    servoWrite(scan.from + scan.idx * scan.step);
     scan.nextMs = now + SERVO_SETTLE_MS;
   } else {
     scan.busy = false;
@@ -700,34 +730,35 @@ void updateScan(uint32_t now) {
 #endif
 }
 
-Wheels lineTarget(uint32_t now) {
+wyvern::Wheels lineTarget(uint32_t now) {
 #if ENABLE_LINE
   if ((int32_t)(now - lineRun.untilMs) >= 0) {
     mode = Mode::Manual;
     lineRun.result = "done";
-    return Wheels{0, 0};
+    return wyvern::Wheels{0, 0};
   }
   bool l = digitalRead(PIN_LINE_LEFT) == LINE_ON_LEVEL;
   bool c = digitalRead(PIN_LINE_CENTER) == LINE_ON_LEVEL;
   bool r = digitalRead(PIN_LINE_RIGHT) == LINE_ON_LEVEL;
   lineRun.sensors = (uint8_t)((l << 2) | (c << 1) | r);
-  LineDecision d = lineSteer(l, c, r, lineRun.lastSide);
+  wyvern::LineDecision d = wyvern::lineSteer(l, c, r, lineRun.lastSide);
   lineRun.lastSide = d.lastSide;
   if (d.lost) {
     if (!lineRun.lostSince) lineRun.lostSince = now;
     if (now - lineRun.lostSince > LINE_LOST_MS || (d.x == 0 && d.y == 0)) {
       mode = Mode::Manual;
       lineRun.result = "lost";
-      return Wheels{0, 0};
+      return wyvern::Wheels{0, 0};
     }
   } else {
     lineRun.lostSince = 0;
   }
-  return drive::mix(d.x, d.y, lineRun.speed, 0, MAX_DUTY, MIN_DUTY);
+  const wyvern::DriveLimits lim{0, MAX_DUTY, MIN_DUTY};  // 循迹的转向量是算出来的，不需要死区
+  return wyvern::arcadeMix(d.x, d.y, lineRun.speed, lim);
 #else
   (void)now;
   mode = Mode::Manual;
-  return Wheels{0, 0};
+  return wyvern::Wheels{0, 0};
 #endif
 }
 
@@ -741,13 +772,14 @@ void loop() {
   uint32_t now = millis();
   updateBattery(now);
   updateScan(now);
+  frontCm = -1;
+#if ENABLE_ULTRASONIC
   if (!scan.busy) {
-    float cm = sonar.update(now);
-    bool facingFront = servo.angle() == 0 && (int32_t)(now - servoSettleUntil) >= 0;
-    frontCm = facingFront ? cm : -1;
-  } else {
-    frontCm = -1;
+    sonar.update(now);
+    bool facingFront = servoAngle == 0 && (int32_t)(now - servoSettleUntil) >= 0;
+    if (facingFront) frontCm = sonar.cm();
   }
+#endif
 
   // 10ms 控制周期
   static uint32_t lastCtrl = 0;
@@ -756,7 +788,7 @@ void loop() {
     if (ctrlGuard.tripped()) {
       // 看门狗刚因控制周期卡住而刹车：取消当前所有动作，从停止状态重新开始，再重新使能驱动
       stopNow();
-      output = Wheels{0, 0};
+      output = wyvern::Wheels{0, 0};
       leftMotor.set(0);
       rightMotor.set(0);
       digitalWrite(PIN_STBY, HIGH);
@@ -771,39 +803,39 @@ void loop() {
     bool obstacle = frontCm > 0 && frontCm < OBSTACLE_CM;
 
     if (scan.busy) {
-      target = Wheels{0, 0};
+      target = wyvern::Wheels{0, 0};
     } else if (goal.running()) {
       avoid = true;
-      if (!leased) cl::cancel(goal, cl::State::Cancelled);
-      else if (goal.forward() && obstacle) cl::cancel(goal, cl::State::Blocked);
+      if (!leased) goal.cancel(wyvern::DriveGoal::Cancelled);
+      else if (goal.forward() && obstacle) goal.cancel(wyvern::DriveGoal::Blocked);
       long tl, tr;
-      enc::read(tl, tr);
-      target = cl::step(goal, tl, tr, now, clParams);
+      readTicks(tl, tr);
+      target = goal.step(tl, tr, now, goalParams);
     } else if (mode == Mode::Line) {
       avoid = true;
       if (!leased) {
         mode = Mode::Manual;
         lineRun.result = "cancel";
-        target = Wheels{0, 0};
+        target = wyvern::Wheels{0, 0};
       } else {
         target = lineTarget(now);
       }
     } else if (alive) {
-      target = drive::mix(cmd.x, cmd.y, cmd.speed, JOY_DEADZONE, MAX_DUTY, MIN_DUTY);
+      target = wyvern::arcadeMix(cmd.x, cmd.y, cmd.speed, kJoyLimits);
     } else {
-      target = Wheels{0, 0};
+      target = wyvern::Wheels{0, 0};
     }
 
-    if (batLevel == BatteryLevel::Critical) target = Wheels{0, 0};  // 电量过低：保护电池，拒绝行驶
+    if (batLevel == wyvern::BatteryLevel::Critical) target = wyvern::Wheels{0, 0};  // 电量过低：保护电池，拒绝行驶
 
-    blocked = avoid && obstacle && (target.left + target.right > 0);
-    target = drive::blockForward(target, blocked);
+    blocked = avoid && obstacle && wyvern::isNetForward(target);
+    target = wyvern::blockForward(target, blocked);
 
     // 被拦截或急停时直接刹停，不走斜坡
     bool hard = estop || blocked;
     estop = false;
-    output.left = hard && target.left == 0 ? 0 : drive::rampToward(output.left, target.left, RAMP_STEP);
-    output.right = hard && target.right == 0 ? 0 : drive::rampToward(output.right, target.right, RAMP_STEP);
+    output.left = hard && target.left == 0 ? 0 : wyvern::rampToward(output.left, target.left, RAMP_STEP);
+    output.right = hard && target.right == 0 ? 0 : wyvern::rampToward(output.right, target.right, RAMP_STEP);
     leftMotor.set(output.left);
     rightMotor.set(output.right);
     ctrlGuard.beat(output.left != 0 || output.right != 0);
@@ -816,7 +848,7 @@ void loop() {
 #if SERIAL_STATUS_MS
   // 轮速或拦截状态变化时打印到串口，方便仿真时观察
   static uint32_t lastLog = 0;
-  static Wheels logged{0, 0};
+  static wyvern::Wheels logged{0, 0};
   static bool loggedBlocked = false;
   if (now - lastLog >= SERIAL_STATUS_MS &&
       (output.left != logged.left || output.right != logged.right || blocked != loggedBlocked)) {

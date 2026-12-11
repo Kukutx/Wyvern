@@ -14,7 +14,10 @@
 ## 1. 建项目
 
 1. 打开 velxio.dev，新建项目，开发板选 **ESP32 DevKit V1**，语言选 Arduino C++。
-2. 在多文件工作区里建 6 个文件，名字和内容与 `firmware/SmartCar/` 下一一对应：`SmartCar.ino`、`config.h`、`drive.h`、`motor.h`、`sonar.h`、`web_page.h`。主程序 `.ino` 的文件名可以用 Velxio 默认的，内容粘贴 `SmartCar.ino` 即可。
+2. 在多文件工作区里建文件，名字和内容保持不变（工作区不分目录，全部放在一起）：
+   - `firmware/SmartCar/` 下除 `secrets.example.h` 以外的全部文件（`SmartCar.ino`、`config.h`、`config_check.h`、`protocol.h`、`net_guard.h`、`motor_guard.h`、`web_page.h`）；
+   - 共享库 `libraries/Wyvern/src/` 下的全部文件（`Wyvern.h` 和 `wyvern_*.h`）。
+   主程序 `.ino` 的文件名可以用 Velxio 默认的，内容粘贴 `SmartCar.ino` 即可。
 3. 把 `config.h` 里的 `#define CAR_SIM_MODE 0` 改成 `1`。
 
 ## 2. 搭电路
@@ -31,7 +34,7 @@ Velxio 元件库里有没有 TB6612 或 L298N 模块未逐一确认，这里用 
 | GPIO33（BIN2） | LED「右后」 | 亮 = 右轮后退 |
 | GPIO18 / GPIO19 | HC-SR04 的 Trig / Echo，VCC 接 5V | 可以拖动距离 |
 
-停车时 AIN1、AIN2 同时为高（TB6612 的刹车状态），所以「左前」「左后」两个灯同时亮、「左速」灭，属正常现象。
+停车时 AIN1、AIN2 同时为高、PWM 拉满（短路刹车：TB6612 此时与 PWM 无关，L298N 则需要使能脚为高才是刹车），所以「左前」「左后」「左速」三个灯同时亮，属正常现象。
 
 如果元件库里的直流电机能直接接，也可以在 LED 之外加上，但电机驱动芯片的行为以真板为准。
 

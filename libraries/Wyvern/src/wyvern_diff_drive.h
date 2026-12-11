@@ -3,7 +3,7 @@
 // 不依赖 Arduino，可在电脑上单测。占空比统一用 -255..255（正数前进），
 // 与 HBridgeMotor::set() 的输入一致。
 
-#include "numeric.h"
+#include "wyvern_numeric.h"
 
 namespace wyvern {
 

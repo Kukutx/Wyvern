@@ -21,25 +21,27 @@ lib_deps =
 
 Arduino IDE 靠这一行找到本库，所以即使只用其中一部分，也先包含 `Wyvern.h`。
 
+**网页仿真器**（Velxio、Wokwi 等）：工作区不分目录，把 `src/` 下的全部文件和草图放在一起即可。头文件都平铺在 `src/`、带 `wyvern_` 前缀，正是为了这种场合能原样复制，也不会和草图自己的 `config.h` 之类重名。
+
 ## 内容
 
 | 头文件 | 内容 | 依赖 Arduino |
 | --- | --- | --- |
-| `wyvern/numeric.h` | `clamp`、`applyDeadzone`、`rampToward`、`mapRange`（结果限幅、不会除以 0） | 否 |
-| `wyvern/timing.h` | `Every` 周期任务、`Lease` 指令有效期、`Debouncer` 消抖、`Blinker` 闪灯图案 | 否 |
-| `wyvern/filter.h` | `Ema` 滑动平均、`MedianFilter` 中值滤波、`Hysteresis` 迟滞比较 | 否 |
-| `wyvern/pid.h` | `Pid`：微分作用在测量值上，积分限幅防饱和 | 否 |
-| `wyvern/text.h` | `LineReader` 按行读串口（定长缓冲）、`parseInts` 解析逗号分隔整数 | 否 |
-| `wyvern/diff_drive.h` | `arcadeMix` / `tankMix` 摇杆混控、`blockForward` 障碍拦截、轮速斜坡 | 否 |
-| `wyvern/drive_goal.h` | `DriveGoal`：码盘闭环走准距离、角度，带超时和堵转检测 | 否 |
-| `wyvern/odometry.h` | `Pose` 里程计、脉冲与距离 / 角度换算、角度归一 | 否 |
-| `wyvern/line_follow.h` | 三路红外循迹决策 | 否 |
-| `wyvern/battery.h` | 分压换算、带回差的电量分级、锂电剩余电量估算 | 否 |
-| `wyvern/pwm.h` | `PwmOut`：各平台统一的 PWM，可设频率和分辨率 | 是 |
-| `wyvern/hbridge.h` | `HBridgeMotor`：TB6612 / L298N（PWM + 方向）和 DRV8833 / L9110S（双 PWM） | 是 |
-| `wyvern/hcsr04.h` | `HcSr04`：中断方式非阻塞测距，引脚不支持中断时退回 `pulseIn` | 是 |
-| `wyvern/pulse_counter.h` | `PulseCounter`：码盘、霍尔、流量计计数，可消抖 | 是 |
-| `wyvern/servo.h` | `ServoOut`：50Hz 舵机输出（ESP32、STM32、ESP8266、RP2040） | 是 |
+| `wyvern_numeric.h` | `clamp`、`applyDeadzone`、`rampToward`、`mapRange`（结果限幅、不会除以 0） | 否 |
+| `wyvern_timing.h` | `Every` 周期任务、`Lease` 指令有效期、`Debouncer` 消抖、`Blinker` 闪灯图案 | 否 |
+| `wyvern_filter.h` | `Ema` 滑动平均、`MedianFilter` 中值滤波、`Hysteresis` 迟滞比较 | 否 |
+| `wyvern_pid.h` | `Pid`：微分作用在测量值上，积分限幅防饱和 | 否 |
+| `wyvern_text.h` | `LineReader` 按行读串口（定长缓冲）、`parseInts` 解析逗号分隔整数 | 否 |
+| `wyvern_diff_drive.h` | `arcadeMix` / `tankMix` 摇杆混控、`blockForward` 障碍拦截、轮速斜坡 | 否 |
+| `wyvern_drive_goal.h` | `DriveGoal`：码盘闭环走准距离、角度，带超时和堵转检测 | 否 |
+| `wyvern_odometry.h` | `Pose` 里程计、脉冲与距离 / 角度换算、角度归一 | 否 |
+| `wyvern_line_follow.h` | 三路红外循迹决策 | 否 |
+| `wyvern_battery.h` | 分压换算、带回差的电量分级、锂电剩余电量估算 | 否 |
+| `wyvern_pwm.h` | `PwmOut`：各平台统一的 PWM，可设频率和分辨率 | 是 |
+| `wyvern_hbridge.h` | `HBridgeMotor`：TB6612 / L298N（PWM + 方向）和 DRV8833 / L9110S（双 PWM） | 是 |
+| `wyvern_hcsr04.h` | `HcSr04`：中断方式非阻塞测距，引脚不支持中断时退回 `pulseIn` | 是 |
+| `wyvern_pulse_counter.h` | `PulseCounter`：码盘、霍尔、流量计计数，可消抖 | 是 |
+| `wyvern_servo.h` | `ServoOut`：50Hz 舵机输出（ESP32、STM32、ESP8266、RP2040） | 是 |
 
 时间一律由调用方传入（通常是 `millis()`），用无符号减法比较，`millis()` 回绕（约 49.7 天）不影响判断。
 

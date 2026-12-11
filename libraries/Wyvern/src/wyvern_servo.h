@@ -9,7 +9,7 @@
 
 #include <Arduino.h>
 
-#include "pwm.h"
+#include "wyvern_pwm.h"
 
 namespace wyvern {
 

@@ -1,12 +1,12 @@
 // 纯逻辑：numeric / timing / filter / pid / text / battery
 #include <unity.h>
 
-#include <wyvern/battery.h>
-#include <wyvern/filter.h>
-#include <wyvern/numeric.h>
-#include <wyvern/pid.h>
-#include <wyvern/text.h>
-#include <wyvern/timing.h>
+#include <wyvern_battery.h>
+#include <wyvern_filter.h>
+#include <wyvern_numeric.h>
+#include <wyvern_pid.h>
+#include <wyvern_text.h>
+#include <wyvern_timing.h>
 
 using namespace wyvern;
 

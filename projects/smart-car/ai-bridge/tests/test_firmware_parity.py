@@ -1,7 +1,8 @@
 """固件是唯一真源：模拟器用到的固件逻辑和常量必须与固件源码一致。
 
-- 用 g++ 编译固件的 drive.h / line.h，对一大批输入逐项比对 firmware_logic.py 的结果；
-- 解析 config.h，比对模拟器常量和 CarInfo.DEFAULT_LIMITS。
+- 用 g++ 编译固件所用的共享库 libraries/Wyvern（wyvern_diff_drive.h、wyvern_line_follow.h），
+  对一大批输入逐项比对 firmware_logic.py 的结果；
+- 解析固件的 config.h，比对模拟器常量和 CarInfo.DEFAULT_LIMITS。
 改了固件忘了改网关（或反过来）时，这里会失败。没有 g++ 时只跳过编译比对那部分。
 """
 
@@ -21,20 +22,12 @@ from wyvern_ai.car import CLIENT_HEADER, CarInfo
 
 PROJECT = Path(__file__).resolve().parents[2]          # projects/smart-car
 REPO = PROJECT.parents[1]
-
-
-def find_header(name: str) -> Path:
-    """固件头文件可能在草图目录，也可能被抽到仓库的共享库里。"""
-    candidates = [PROJECT / "firmware" / "SmartCar" / name]
-    candidates += sorted((REPO / "libraries").glob(f"*/src/{name}")) + sorted((REPO / "libraries").glob(f"*/{name}"))
-    for c in candidates:
-        if c.exists():
-            return c
-    pytest.fail(f"找不到固件头文件 {name}（查过 {[str(c) for c in candidates]}）")
+SKETCH = PROJECT / "firmware" / "SmartCar"
+LIB_SRC = REPO / "libraries" / "Wyvern" / "src"         # 固件通过 platformio.ini 的 lib_deps 引用
 
 
 def config_defines() -> dict[str, str]:
-    text = find_header("config.h").read_text(encoding="utf-8")
+    text = (SKETCH / "config.h").read_text(encoding="utf-8")
     out = {}
     for m in re.finditer(r"^\s*#define\s+(\w+)\s+([^\s/]+)", text, re.M):
         out.setdefault(m.group(1), m.group(2))
@@ -62,36 +55,37 @@ def test_default_limits_match_config_h():
     d = config_defines()
     names = {"api_max_ms": "API_MAX_MS", "failsafe_ms": "FAILSAFE_MS", "obstacle_cm": "OBSTACLE_CM",
              "goal_lease_ms": "GOAL_LEASE_MS", "goal_max_cm": "GOAL_MAX_CM", "goal_max_deg": "GOAL_MAX_DEG",
-             "line_max_ms": "LINE_MAX_MS", "servo_max_deg": "SERVO_MAX_DEG"}
+             "line_max_ms": "LINE_MAX_MS", "servo_max_deg": "SERVO_MAX_DEG", "sonar_max_cm": "SONAR_MAX_CM"}
     for key, define in names.items():
         assert num(d[define]) == CarInfo.DEFAULT_LIMITS[key], f"{define} 与 CarInfo.DEFAULT_LIMITS[{key!r}] 不一致"
-    # infoJson() 把 sonar_max_cm 写死为 400
-    ino = (PROJECT / "firmware" / "SmartCar" / "SmartCar.ino").read_text(encoding="utf-8")
-    assert f"sonar_max_cm\\\":{CarInfo.DEFAULT_LIMITS['sonar_max_cm']}" in ino
+    # infoJson() 要报 config.h 里的值，不能写死数字
+    ino = (SKETCH / "SmartCar.ino").read_text(encoding="utf-8")
+    for define in names.values():
+        assert define in ino, f"infoJson() 没有使用 {define}"
 
 
 HARNESS = r"""
 #include <cstdio>
 #include <cstring>
-#include "drive.h"
-#include "line.h"
+#include <wyvern_diff_drive.h>
+#include <wyvern_line_follow.h>
 int main() {
   char op[8];
   while (std::scanf("%7s", op) == 1) {
     if (!std::strcmp(op, "mix")) {
       int x, y, s, dz, mx, mn;
-      std::scanf("%d %d %d %d %d %d", &x, &y, &s, &dz, &mx, &mn);
-      Wheels w = drive::mix(x, y, s, dz, mx, mn);
+      if (std::scanf("%d %d %d %d %d %d", &x, &y, &s, &dz, &mx, &mn) != 6) return 1;
+      wyvern::Wheels w = wyvern::arcadeMix(x, y, s, wyvern::DriveLimits{dz, mx, mn});
       std::printf("%d %d\n", w.left, w.right);
     } else if (!std::strcmp(op, "blk")) {
       int l, r, b;
-      std::scanf("%d %d %d", &l, &r, &b);
-      Wheels w = drive::blockForward(Wheels{l, r}, b != 0);
+      if (std::scanf("%d %d %d", &l, &r, &b) != 3) return 1;
+      wyvern::Wheels w = wyvern::blockForward(wyvern::Wheels{l, r}, b != 0);
       std::printf("%d %d\n", w.left, w.right);
     } else if (!std::strcmp(op, "line")) {
       int l, c, r, last;
-      std::scanf("%d %d %d %d", &l, &c, &r, &last);
-      LineDecision d = lineSteer(l, c, r, (int8_t)last);
+      if (std::scanf("%d %d %d %d", &l, &c, &r, &last) != 4) return 1;
+      wyvern::LineDecision d = wyvern::lineSteer(l, c, r, (int8_t)last);
       std::printf("%d %d %d %d\n", d.x, d.y, (int)d.lastSide, d.lost ? 1 : 0);
     }
   }
@@ -109,9 +103,11 @@ def harness(tmp_path_factory):
     src = d / "harness.cpp"
     src.write_text(HARNESS, encoding="utf-8")
     exe = d / "harness"
-    includes = {find_header("drive.h").parent, find_header("line.h").parent}
-    cmd = [gxx, "-std=c++17", "-O1", *[f"-I{p}" for p in includes], str(src), "-o", str(exe)]
-    subprocess.run(cmd, check=True, capture_output=True)
+    # 与固件相同按 C++11 编译
+    cmd = [gxx, "-std=c++11", "-O1", "-Wall", "-Wextra", "-Werror", f"-I{LIB_SRC}", str(src), "-o", str(exe)]
+    built = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    if built.returncode:
+        pytest.fail(f"编译固件逻辑失败：\n{built.stderr}")
 
     def run(lines: list[str]) -> list[str]:
         out = subprocess.run([str(exe)], input="\n".join(lines) + "\n", capture_output=True, text=True, check=True)

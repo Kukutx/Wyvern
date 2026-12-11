@@ -75,7 +75,7 @@ def _from_arduino_cli() -> Path | None:
     if not exe:
         return None
     try:
-        r = subprocess.run(  # noqa: S603 - PATH 上的 arduino-cli，参数固定
+        r = subprocess.run(
             [exe, "config", "get", "directories.user"], capture_output=True, text=True, timeout=10, check=False
         )
     except (OSError, subprocess.SubprocessError):

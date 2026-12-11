@@ -1,10 +1,10 @@
 // 底盘相关纯逻辑：diff_drive / drive_goal / odometry / line_follow
 #include <unity.h>
 
-#include <wyvern/diff_drive.h>
-#include <wyvern/drive_goal.h>
-#include <wyvern/line_follow.h>
-#include <wyvern/odometry.h>
+#include <wyvern_diff_drive.h>
+#include <wyvern_drive_goal.h>
+#include <wyvern_line_follow.h>
+#include <wyvern_odometry.h>
 
 using namespace wyvern;
 

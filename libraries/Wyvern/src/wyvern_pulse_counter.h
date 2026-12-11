@@ -8,7 +8,7 @@
 
 #include <Arduino.h>
 
-#include "detail/isr.h"
+#include "wyvern_isr.h"
 
 namespace wyvern {
 

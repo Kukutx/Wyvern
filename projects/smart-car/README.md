@@ -81,7 +81,7 @@ L298N 更常见，但自身压降约 2V，电机会慢一些。接法：ENA→GP
 3. 点底部状态栏的 → 上传；或命令行 `pio run -e esp32dev -t upload`。
 4. `pio device monitor` 打开串口，看到 `热点 Wyvern-Car 已开启` 即成功。
 
-用 Arduino IDE 也可以：直接打开 `firmware/SmartCar/SmartCar.ino`，开发板选 “ESP32 Dev Module”，在库管理器里安装 Markus Sattler 的 **WebSockets** 库，然后上传。
+用 Arduino IDE 也可以：先在仓库根目录运行一次 `python tools/link_arduino_libs.py`，把仓库的共享库 `libraries/Wyvern` 链接到 Arduino 的库目录；再打开 `firmware/SmartCar/SmartCar.ino`，开发板选 “ESP32 Dev Module”，在库管理器里安装 Markus Sattler 的 **WebSockets** 库，然后上传。PlatformIO 会自动引用共享库，不需要这一步。
 
 上传时如果一直卡在 `Connecting...`，按住板子上的 BOOT 键直到开始写入。
 
@@ -144,16 +144,20 @@ smart-car/
 │   └── velxio-sim.md        # Velxio 仿真步骤
 ├── ai-bridge/               # 电脑端 AI 网关（Python）
 └── firmware/
-    ├── platformio.ini       # esp32dev（真板）、esp32dev-sim（仿真）、native（单元测试）
+    ├── platformio.ini       # esp32dev（真板）、esp32dev-sim（仿真）、esp32dev-full（全部模块）、native（单元测试）
     ├── SmartCar/            # 固件源码，也是 Arduino IDE 草图目录
     │   ├── SmartCar.ino     # 主程序：WiFi、HTTP、WebSocket、/api/*、控制循环
     │   ├── config.h         # 所有可调参数
+    │   ├── config_check.h   # 编译期检查 config.h（引脚冲突、只能输入的引脚、阈值颠倒）
     │   ├── secrets.example.h  # 家里 WiFi、API 口令模板（复制为 secrets.h）
-    │   ├── drive.h          # 摇杆混控、避障拦截、斜坡（纯逻辑，可单测）
-    │   ├── motor.h          # TB6612 驱动
-    │   ├── sonar.h          # HC-SR04 测距
+    │   ├── protocol.h       # 指令和参数的严格解析
+    │   ├── net_guard.h      # 访问控制：热点放行、家庭网络要口令、输错锁定
+    │   ├── motor_guard.h    # 控制周期看门狗
     │   └── web_page.h       # 手机遥控页面
-    └── test/test_drive/     # drive.h 的单元测试：pio test -e native
+    └── test/                # 本机单元测试：pio test -e native
+
+电机、测距、码盘、舵机这些驱动，以及摇杆混控、闭环走距离、里程计、电池分级、循迹决策，
+都来自仓库的共享库 [libraries/Wyvern](../../libraries/Wyvern/)，测试也在那里。
 ```
 
 ## 路线图

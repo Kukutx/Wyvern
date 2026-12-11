@@ -21,10 +21,11 @@ ignore = [
   "PT018",    # 测试里允许 assert a and b
   "SIM105",   # 停车兜底这类 try/except/pass 保持显式，比 contextlib.suppress 直白
   "PERF203",  # 循环里的 try/except：3.11 起几乎零开销，交互式命令行这样写更清楚
+  "S603",     # 列表参数调 subprocess 不经 shell；这条对每次调用都报，调编译器、跑测试程序时没有信息量
 ]
 
 [lint.per-file-ignores]
-"**/tests/**" = ["S101", "S108"]  # 测试里用 assert、临时路径
+"**/tests/**" = ["S101", "S106", "S108", "S310"]  # 测试里用 assert、假口令、临时路径、访问本机测试服务器
 
 [lint.isort]
 known-first-party = ["wyvern_ai"]

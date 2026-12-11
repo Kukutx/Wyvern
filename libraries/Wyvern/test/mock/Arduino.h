@@ -220,6 +220,7 @@ struct FakeSerial {
     return 0;
   }
   size_t println() { return 0; }
+  size_t printf(const char*, ...) { return 0; }
 };
 }  // namespace mock
 static mock::FakeSerial Serial __attribute__((unused));

@@ -11,8 +11,8 @@
 
 #include <stdint.h>
 
-#include "diff_drive.h"
-#include "numeric.h"
+#include "wyvern_diff_drive.h"
+#include "wyvern_numeric.h"
 
 namespace wyvern {
 
