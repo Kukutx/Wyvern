@@ -1,0 +1,120 @@
+name: smart-car
+
+on:
+  push:
+    paths:
+      - "projects/smart-car/**"
+      - ".github/workflows/smart-car.yml"
+  pull_request:
+    paths:
+      - "projects/smart-car/**"
+      - ".github/workflows/smart-car.yml"
+  workflow_dispatch:
+
+jobs:
+  firmware:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: projects/smart-car/firmware
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.platformio
+          key: pio-${{ runner.os }}-${{ hashFiles('projects/smart-car/firmware/platformio.ini') }}
+      - run: pip install platformio
+      - name: 单元测试（混控、闭环、里程计、循迹、电池）
+        run: pio test -e native
+      - name: 编译真板固件
+        run: pio run -e esp32dev
+      - name: 编译真板固件（带 secrets.h，覆盖家庭 WiFi 分支）
+        run: |
+          cp SmartCar/secrets.example.h SmartCar/secrets.h
+          pio run -e esp32dev
+          rm SmartCar/secrets.h
+      - name: 编译全部可选模块（码盘、电池、舵机、循迹）
+        run: pio run -e esp32dev-full
+      - name: 编译仿真固件
+        run: pio run -e esp32dev-sim
+
+  camera:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: projects/smart-car/camera
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.platformio
+          key: pio-cam-${{ runner.os }}-${{ hashFiles('projects/smart-car/camera/platformio.ini') }}
+      - run: pip install platformio
+      - name: 无线升级代码与小车固件是同一份（改一处要同步另一处）
+        run: cmp WyvernCam/ota.h ../firmware/SmartCar/ota.h
+      - name: 编译摄像头固件（ESP32-CAM）
+        run: pio run -e esp32cam
+      - name: 编译摄像头固件（带 secrets.h）
+        run: |
+          cp WyvernCam/secrets.example.h WyvernCam/secrets.h
+          pio run -e esp32cam
+          rm WyvernCam/secrets.h
+
+  voice:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: projects/smart-car/voice
+    steps:
+      - uses: actions/checkout@v4
+      - uses: arduino/setup-arduino-cli@v2
+      - uses: actions/cache@v4
+        with:
+          path: ~/.arduino15
+          key: arduino-esp32-${{ runner.os }}-v1
+      - name: 安装 esp32 开发板包（Arduino core 3.x，自带 ESP_SR）
+        run: |
+          arduino-cli config init --overwrite
+          arduino-cli config add board_manager.additional_urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          arduino-cli core update-index
+          arduino-cli core install esp32:esp32
+      - name: 编译语音遥控器固件（ESP32-S3 + ESP-SR）
+        run: arduino-cli compile --fqbn "esp32:esp32:esp32s3:FlashSize=16M,PartitionScheme=esp_sr_16,PSRAM=opi" WyvernVoice
+
+  voice-zh:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: 编译中文语音遥控器固件（ESP-IDF + esp-sr）
+        uses: espressif/esp-idf-ci-action@v1
+        with:
+          esp_idf_version: v5.4.1
+          target: esp32s3
+          path: projects/smart-car/voice/zh-idf
+
+  ai-bridge:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: projects/smart-car/ai-bridge
+    strategy:
+      matrix:
+        python-version: ["3.10", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - run: pip install -e ".[all,dev]"
+      - name: 单元测试
+        run: pytest -q
+      - name: 命令行可用（模拟器）
+        run: |
+          wyvern-ai status --car sim
+          wyvern-ai look --car sim --out /tmp/look.png

@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "wyvern-ai"
+version = "0.1.0"
+description = "Wyvern 智能小车的 AI 网关：用自然语言控制小车，模型可选云端 Claude 或本地 Ollama"
+requires-python = ">=3.10"
+license = "MIT"
+dependencies = []
+
+[project.optional-dependencies]
+claude = ["anthropic>=1.0"]
+vision = ["pillow>=10"]   # 本地颜色识别读 ESP32-CAM 的 JPEG；模拟器的 PNG 不需要
+mcp = ["mcp>=2.3,<3"]     # wyvern-ai mcp：作为 MCP 服务器给 Claude Desktop 等客户端用
+local = ["openai>=1.40"]
+all = ["anthropic>=1.0", "openai>=1.40"]
+dev = ["pytest>=8"]
+
+[project.scripts]
+wyvern-ai = "wyvern_ai.__main__:main"
+
+[tool.setuptools.packages.find]
+include = ["wyvern_ai*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
