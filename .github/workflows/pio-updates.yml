@@ -1,0 +1,41 @@
+# PlatformIO 新版本提醒：Dependabot 不支持 platformio.ini，这里每周查一次开发板平台和库的新版本
+# （tools/pio_updates.py），有更新时开一个 issue 列出要改的文件，之后每周更新同一个 issue，追平后自动关闭。
+# PR 改了脚本或这个文件时只跑查询、不碰 issue，用来验证脚本能正确读到注册表。
+name: pio-updates
+
+on:
+  schedule:
+    - cron: "23 5 * * 1"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "tools/pio_updates.py"
+      - ".github/workflows/pio-updates.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: PlatformIO 新版本
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write   # 开、更新、关闭提醒 issue
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: 查询新版本
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SYNC_ISSUE: ${{ github.event_name != 'pull_request' }}
+        run: |
+          args=(--summary "$GITHUB_STEP_SUMMARY")
+          if [ "$SYNC_ISSUE" = true ]; then args+=(--issue); fi
+          python3 tools/pio_updates.py "${args[@]}"
