@@ -132,6 +132,119 @@ namespace detail {
 // init() 可以返回 bool（一步完成）或 SensorRead（分几步）
 inline SensorRead asSensorRead(bool ok) { return ok ? SensorRead::Done : SensorRead::Failed; }
 inline SensorRead asSensorRead(SensorRead r) { return r; }
+
+// I2cSensor 里和设备类型无关的状态和计时。放在非模板类里，程序用了几种传感器也只编译出一份
+struct SensorCore {
+  enum class Phase : uint8_t { Init, Idle, Converting };
+  enum : uint8_t { kFailLimit = 3 };
+
+  SensorCore(uint8_t addr, uint32_t periodMs) : address(addr), period(periodMs) {}
+
+  bool due(uint32_t now) const { return now - since >= wait; }
+  bool ok() const { return hasReading && consecutive < kFailLimit; }
+
+  void setWait(uint32_t from, uint32_t ms) {
+    since = from;
+    wait = ms;
+  }
+  void setPeriod(uint32_t ms) { period = ms < minPeriod ? minPeriod : ms; }
+  void startNow() {
+    if (phase == Phase::Idle && !settling) wait = 1;
+  }
+  void requestInit() {
+    if (phase == Phase::Converting) {
+      initPending = true;
+    } else if (phase == Phase::Idle) {
+      phase = Phase::Init;
+      wait = 1;
+    }
+  }
+
+  // init() 的结果：Done 进入空闲（等 settle 后测量），Busy 等 settle 后做下一步，Failed 一个周期后重试
+  bool initDone(SensorRead r, uint16_t settle, uint32_t now) {
+    initPending = false;
+    if (r != SensorRead::Busy) initStep = 0;
+    if (r == SensorRead::Failed) {
+      phase = Phase::Init;
+      countFailure();
+      setWait(now, period);
+      return false;
+    }
+    phase = r == SensorRead::Done ? Phase::Idle : Phase::Init;
+    settling = r == SensorRead::Done;
+    setWait(now, settle);
+    return true;
+  }
+
+  // start() 的结果；成功时由调用方按 conversionMs() 设等待时间
+  bool started(bool sent, uint32_t now) {
+    settling = false;
+    if (!sent) {
+      fail(now);
+      return false;
+    }
+    phase = Phase::Converting;
+    startedAt = now;
+    busyTries = 0;
+    return true;
+  }
+
+  // read() 的结果，读到新数据时返回 true
+  bool readDone(SensorRead r, uint32_t now) {
+    if (r == SensorRead::Busy && busyTries < busyLimit) {
+      busyTries++;
+      setWait(now, busyRetryMs);
+      return false;
+    }
+    if (r != SensorRead::Done) {
+      fail(now);
+      return false;
+    }
+    phase = Phase::Idle;
+    consecutive = 0;
+    hasReading = true;
+    if (initPending) {
+      initPending = false;
+      phase = Phase::Init;
+      setWait(now, 1);
+      return true;
+    }
+    // 下一次从这次发命令起满一个周期；按自己节拍出数据的设备从拿到数据起算
+    setWait(periodFromRead ? now : startedAt, period);
+    return true;
+  }
+
+  void countFailure() {
+    if (errors != 0xFFFFFFFFUL) errors++;
+    if (consecutive != 0xFF) consecutive++;
+  }
+
+  void fail(uint32_t now) {
+    countFailure();
+    phase = consecutive >= kFailLimit || initPending ? Phase::Init : Phase::Idle;
+    initPending = false;
+    setWait(now, period);
+  }
+
+  uint8_t address;
+  Phase phase = Phase::Init;
+  uint8_t consecutive = 0;
+  uint8_t busyTries = 0;
+  bool hasReading = false;
+  bool initPending = false;     // 测量结束后重新初始化
+  bool periodFromRead = false;  // 周期从拿到数据时算起
+  bool settling = false;        // 初始化完成后的稳定时间
+  uint8_t initStep = 0;
+  uint8_t busyLimit = 10;
+  uint16_t busyRetryMs = 5;
+  uint16_t minPeriod = 0;
+  uint32_t period;
+  uint32_t since = 0;
+  uint32_t wait = 0;
+  uint32_t startedAt = 0;
+  uint32_t errors = 0;
+};
+
 }  // namespace detail
 
 // 按周期测量的 I2C 传感器驱动的公共流程，用法和自己写驱动的方法见本文件开头
@@ -142,160 +255,77 @@ class I2cSensor {
   // 失败时 update() 会继续按周期重试
   template <class TwoWireT>
   bool begin(TwoWireT& wire, uint32_t now = 0) {
-    initStep_ = 0;
+    core_.initStep = 0;
     return tryInit(wire, now);
   }
 
   // 每轮 loop 调用，读到新数据的那一轮返回 true
   template <class TwoWireT>
   bool update(TwoWireT& wire, uint32_t now) {
-    if (now - since_ < wait_) return false;
-    switch (phase_) {
+    if (!core_.due(now)) return false;
+    switch (core_.phase) {
       case Phase::Init:
         tryInit(wire, now);
         return false;
       case Phase::Idle:
-        settling_ = false;
-        if (!self().start(wire)) {
-          fail(now);
-          return false;
-        }
-        phase_ = Phase::Converting;
-        startedAt_ = now;
-        busyTries_ = 0;
-        setWait(now, self().conversionMs());
+        if (core_.started(self().start(wire), now)) core_.setWait(now, self().conversionMs());
         return false;
       case Phase::Converting:
         break;
     }
-    const SensorRead r = self().read(wire);
-    if (r == SensorRead::Busy && busyTries_ < busyLimit_) {
-      busyTries_++;
-      setWait(now, busyRetryMs_);
-      return false;
-    }
-    if (r != SensorRead::Done) {
-      fail(now);
-      return false;
-    }
-    phase_ = Phase::Idle;
-    consecutive_ = 0;
-    hasReading_ = true;
-    if (initPending_) {
-      initPending_ = false;
-      phase_ = Phase::Init;
-      setWait(now, 1);
-      return true;
-    }
-    // 下一次从这次发命令起满一个周期；按自己节拍出数据的设备从拿到数据起算
-    setWait(periodFromRead_ ? now : startedAt_, period_);
-    return true;
+    return core_.readDone(self().read(wire), now);
   }
 
   // 有过读数，且最近没有连续失败 3 次
-  bool ok() const { return hasReading_ && consecutive_ < kFailLimit; }
+  bool ok() const { return core_.ok(); }
   // 累计失败次数（初始化、发命令、读结果）
-  uint32_t errors() const { return errors_; }
-  uint8_t consecutiveErrors() const { return consecutive_; }
-  uint8_t address() const { return address_; }
-  uint32_t period() const { return period_; }
+  uint32_t errors() const { return core_.errors; }
+  uint8_t consecutiveErrors() const { return core_.consecutive; }
+  uint8_t address() const { return core_.address; }
+  uint32_t period() const { return core_.period; }
   // 下一次 update() 立即开始测量，不等周期。正在初始化、初始化后的稳定时间里、正在测量时不影响；
   // 和上一次总线操作至少隔 1 ms
-  void startNow() {
-    if (phase_ == Phase::Idle && !settling_) wait_ = 1;
-  }
+  void startNow() { core_.startNow(); }
 
   // 改测量周期，下一次测量起生效。不会短于驱动规定的下限（比如 SCD4x 不能比传感器的节拍短）
-  void setPeriod(uint32_t ms) { period_ = ms < minPeriod_ ? minPeriod_ : ms; }
+  void setPeriod(uint32_t ms) { core_.setPeriod(ms); }
 
  protected:
-  I2cSensor(uint8_t address, uint32_t periodMs) : address_(address), period_(periodMs) {}
+  I2cSensor(uint8_t address, uint32_t periodMs) : core_(address, periodMs) {}
 
   // 配置变了（比如 BH1750 改测量时间），重新初始化。正在测量时等这次测量结束（读到或失败）再初始化；
   // 本来就在等着初始化（比如失败后等重试）时不提前；否则下一次 update() 就初始化，和上一次总线操作
   // 至少隔 1 ms（SCD4x 这类设备执行一条命令要 1 ms，期间发下一条会被拒绝）
-  void requestInit() {
-    if (phase_ == Phase::Converting) {
-      initPending_ = true;
-    } else if (phase_ == Phase::Idle) {
-      phase_ = Phase::Init;
-      wait_ = 1;
-    }
-  }
+  void requestInit() { core_.requestInit(); }
 
   // read() 返回 Busy 后隔多久再读、最多再读几次（默认 5 ms、10 次）
   void setBusyRetry(uint16_t retryMs, uint8_t limit) {
-    busyRetryMs_ = retryMs;
-    busyLimit_ = limit;
+    core_.busyRetryMs = retryMs;
+    core_.busyLimit = limit;
   }
   // 周期从拿到数据的时刻算起（默认从发命令的时刻）
-  void setPeriodFromRead(bool on) { periodFromRead_ = on; }
+  void setPeriodFromRead(bool on) { core_.periodFromRead = on; }
   void setMinPeriod(uint16_t ms) {
-    minPeriod_ = ms;
-    setPeriod(period_);
+    core_.minPeriod = ms;
+    core_.setPeriod(core_.period);
   }
   // 分步初始化做到第几步：begin()、初始化失败或完成后为 0
-  uint8_t initStep() const { return initStep_; }
-  void setInitStep(uint8_t step) { initStep_ = step; }
+  uint8_t initStep() const { return core_.initStep; }
+  void setInitStep(uint8_t step) { core_.initStep = step; }
 
  private:
-  enum class Phase : uint8_t { Init, Idle, Converting };
-  enum : uint8_t { kFailLimit = 3 };
+  using Phase = detail::SensorCore::Phase;
 
   Derived& self() { return *static_cast<Derived*>(this); }
 
-  void setWait(uint32_t since, uint32_t wait) {
-    since_ = since;
-    wait_ = wait;
-  }
-
   template <class TwoWireT>
   bool tryInit(TwoWireT& wire, uint32_t now) {
-    initPending_ = false;
     uint16_t settle = 0;
-    const SensorRead r = detail::asSensorRead(self().init(wire, settle));
-    if (r != SensorRead::Busy) initStep_ = 0;
-    if (r == SensorRead::Failed) {
-      phase_ = Phase::Init;
-      countFailure();
-      setWait(now, period_);
-      return false;
-    }
-    phase_ = r == SensorRead::Done ? Phase::Idle : Phase::Init;  // Busy：settle 后做初始化的下一步
-    settling_ = r == SensorRead::Done;
-    setWait(now, settle);
-    return true;
+    const SensorRead r = detail::asSensorRead(self().init(wire, settle));  // 先算完：init() 会写 settle
+    return core_.initDone(r, settle, now);
   }
 
-  void countFailure() {
-    if (errors_ != 0xFFFFFFFFUL) errors_++;
-    if (consecutive_ != 0xFF) consecutive_++;
-  }
-
-  void fail(uint32_t now) {
-    countFailure();
-    phase_ = consecutive_ >= kFailLimit || initPending_ ? Phase::Init : Phase::Idle;
-    initPending_ = false;
-    setWait(now, period_);
-  }
-
-  uint8_t address_;
-  Phase phase_ = Phase::Init;
-  uint8_t consecutive_ = 0;
-  uint8_t busyTries_ = 0;
-  bool hasReading_ = false;
-  bool initPending_ = false;  // 测量结束后重新初始化
-  bool periodFromRead_ = false;
-  bool settling_ = false;  // 初始化完成后的稳定时间
-  uint8_t initStep_ = 0;
-  uint8_t busyLimit_ = 10;
-  uint16_t busyRetryMs_ = 5;
-  uint16_t minPeriod_ = 0;
-  uint32_t period_;
-  uint32_t since_ = 0;
-  uint32_t wait_ = 0;
-  uint32_t startedAt_ = 0;
-  uint32_t errors_ = 0;
+  detail::SensorCore core_;
 };
 
 }  // namespace wyvern
