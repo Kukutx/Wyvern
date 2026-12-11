@@ -68,7 +68,7 @@ def fetch_unity() -> Path:
 
 
 def _download_tarball(dest: Path) -> None:
-    with urllib.request.urlopen(UNITY_URL, timeout=60) as resp:  # noqa: S310 - 固定的 https 地址
+    with urllib.request.urlopen(UNITY_URL, timeout=60) as resp:  # 固定的 https 地址
         data = resp.read()
     dest.mkdir(parents=True)
     with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as tar:
@@ -82,7 +82,7 @@ def _download_tarball(dest: Path) -> None:
                 raise SystemExit(f"Unity 压缩包里有可疑路径：{m.name}")
             m.name = str(rel)
             members.append(m)
-        tar.extractall(dest, members=members)  # noqa: S202 - 上面已逐个校验路径
+        tar.extractall(dest, members=members)  # 上面已逐个校验路径
 
 
 def native_flags(firmware: Path) -> tuple[list[str], list[str]]:
@@ -139,12 +139,12 @@ def build_and_run(test_dir: Path, unity: Path, includes: list[str], other: list[
     cmd = [args.cxx, *flags, *inc, *map(str, sources), *objs, "-o", str(exe)]
     if args.verbose:
         print(" ".join(shlex.quote(c) for c in cmd))
-    r = subprocess.run(cmd)
+    r = subprocess.run(cmd, check=False)
     if r.returncode != 0:
         print(f"✗ {test_dir.name}：编译失败")
         return False
     env = dict(os.environ, ASAN_OPTIONS="detect_leaks=1:abort_on_error=1", UBSAN_OPTIONS="print_stacktrace=1")
-    r = subprocess.run([str(exe)], env=env)
+    r = subprocess.run([str(exe)], check=False, env=env)
     ok = r.returncode == 0
     print(f"{'✓' if ok else '✗'} {test_dir.name}")
     return ok
