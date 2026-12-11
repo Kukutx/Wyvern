@@ -1,6 +1,6 @@
 // 控制与运动相关纯逻辑的模糊测试（libFuzzer）：参数和输入序列都由模糊器给出，
 // 检查输出始终有限、在限幅内，步进规划走到目标正好停下，解码、按键事件和开关保护与参考模型一致，
-// 折线查表的结果落在相邻两点之间。
+// 折线查表的结果落在相邻两点之间，音符播放器任意时刻的输出和按公式算出的一致。
 //
 // 运行：python tools/native_fuzz.py libraries/Wyvern -k motion --time 60
 
@@ -23,6 +23,7 @@
 #include "wyvern_quadrature.h"
 #include "wyvern_relay.h"
 #include "wyvern_stepper.h"
+#include "wyvern_tone.h"
 
 #define CHECK(cond)                                                            \
   do {                                                                         \
@@ -444,10 +445,50 @@ void fuzzInterpolate(FuzzInput& fdp) {
   CHECK(isnan(interpolate(pts, n, NAN)));
 }
 
+// 音符播放器：任意时刻输出的频率等于按“从开始经过多久、落在哪个音”直接算出的结果（与调用间隔无关）
+void fuzzTonePlayer(FuzzInput& fdp) {
+  Note notes[6];
+  const uint8_t n = fdp.ConsumeIntegralInRange<uint8_t>(1, 6);
+  uint32_t cycle = 0;
+  for (uint8_t i = 0; i < n; ++i) {
+    notes[i].hz = fdp.ConsumeBool() ? 0 : fdp.ConsumeIntegralInRange<uint16_t>(1, 5000);
+    notes[i].ms = fdp.ConsumeIntegralInRange<uint16_t>(0, 300);
+    cycle += notes[i].ms;
+  }
+  const uint8_t repeat = fdp.ConsumeIntegralInRange<uint8_t>(0, 4);
+  const uint32_t start = fdp.ConsumeIntegral<uint32_t>();
+  auto expected = [&](uint64_t e) -> uint16_t {
+    if (cycle == 0) return 0;
+    if (repeat != 0 && e >= static_cast<uint64_t>(cycle) * repeat) return 0;
+    uint64_t pos = e % cycle;
+    for (uint8_t i = 0; i < n; ++i) {
+      if (pos < notes[i].ms) return notes[i].hz;
+      pos -= notes[i].ms;
+    }
+    return 0;
+  };
+  TonePlayer p;
+  p.play(notes, n, start, repeat);
+  uint64_t e = 0;
+  uint16_t last = 0;
+  bool first = true;
+  for (int i = 0; i < 100 && fdp.remaining_bytes() > 0; ++i) {
+    e +=
+        fdp.ConsumeBool() ? fdp.ConsumeIntegralInRange<uint32_t>(0, 50) : fdp.ConsumeIntegralInRange<uint32_t>(0, 5000);
+    const uint16_t want = expected(e);
+    const bool changed = p.update(start + static_cast<uint32_t>(e));
+    CHECK(p.hz() == want);
+    CHECK(changed == (first || want != last));
+    CHECK(p.playing() == (cycle != 0 && (repeat == 0 || e < static_cast<uint64_t>(cycle) * repeat)));
+    last = want;
+    first = false;
+  }
+}
+
 extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
   if (size < 1) return 0;
   FuzzInput fdp(data + 1, size - 1);
-  switch (data[0] % 10) {
+  switch (data[0] % 11) {
     case 0:
       fuzzStepperTrip(fdp);
       break;
@@ -475,8 +516,11 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
     case 8:
       fuzzSwitchGuard(fdp);
       break;
-    default:
+    case 9:
       fuzzInterpolate(fdp);
+      break;
+    default:
+      fuzzTonePlayer(fdp);
       break;
   }
   return 0;

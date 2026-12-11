@@ -343,6 +343,53 @@ void test_relay_active_low_and_high() {
   TEST_ASSERT_EQUAL(13, high.pin());
 }
 
+// ---------- Buzzer ----------
+void test_buzzer_passive_beep_and_tune() {
+#if defined(MOCK_ESP32_CORE) && MOCK_ESP32_CORE == 2
+  PwmOut motor;
+  motor.begin(5, 20000, 8);  // 先占了 LEDC 通道 0
+#endif
+  Buzzer b(9);
+  b.begin();
+  TEST_ASSERT_EQUAL(OUTPUT, mock::state().mode[9]);
+#if defined(MOCK_ESP32_CORE) && MOCK_ESP32_CORE == 2
+  TEST_ASSERT_EQUAL(2, mock::state().toneChannel);  // tone() 改用另一个通道，不和电机抢
+#endif
+  TEST_ASSERT_EQUAL(0, mock::state().noToneIdle);
+  b.beep(2000, 30, 0);
+  TEST_ASSERT_EQUAL_UINT32(2000, mock::state().toneHz[9]);
+  TEST_ASSERT_TRUE(b.playing());
+  b.update(29);
+  TEST_ASSERT_EQUAL_UINT32(2000, mock::state().toneHz[9]);
+  b.update(30);
+  TEST_ASSERT_EQUAL_UINT32(0, mock::state().toneHz[9]);
+  TEST_ASSERT_FALSE(b.playing());
+  b.update(40);
+  TEST_ASSERT_EQUAL(1, mock::state().noToneCalls);  // 静音后不再重复调用
+  TEST_ASSERT_EQUAL(0, mock::state().noToneIdle);
+
+  static const Note kTune[] = {{0, 20}, {1500, 20}};
+  b.play(kTune, 2, 100);  // 开头是停顿：不发 tone，也不对空闲引脚调用 noTone
+  TEST_ASSERT_EQUAL_UINT32(0, mock::state().toneHz[9]);
+  TEST_ASSERT_EQUAL(0, mock::state().noToneIdle);
+  b.update(120);
+  TEST_ASSERT_EQUAL_UINT32(1500, mock::state().toneHz[9]);
+  b.stop();
+  TEST_ASSERT_EQUAL_UINT32(0, mock::state().toneHz[9]);
+  TEST_ASSERT_EQUAL(0, mock::state().noToneIdle);
+}
+
+void test_buzzer_active_low() {
+  Buzzer b(10, false, true);  // 有源蜂鸣器，低电平响
+  b.begin();
+  TEST_ASSERT_EQUAL(HIGH, mock::state().level[10]);
+  b.beep(4000, 50, 0);
+  TEST_ASSERT_EQUAL(LOW, mock::state().level[10]);
+  TEST_ASSERT_EQUAL(0, mock::state().toneCalls);  // 有源蜂鸣器不用 tone()
+  b.update(50);
+  TEST_ASSERT_EQUAL(HIGH, mock::state().level[10]);
+}
+
 // ---------- Button ----------
 void test_button_active_low_with_pullup() {
   Button b(4, true, true, 10);
@@ -936,6 +983,8 @@ int main() {
   RUN_TEST(test_pulse_counter_rising_only_and_slots);
   RUN_TEST(test_servo);
   RUN_TEST(test_relay_active_low_and_high);
+  RUN_TEST(test_buzzer_passive_beep_and_tune);
+  RUN_TEST(test_buzzer_active_low);
   RUN_TEST(test_button_active_low_with_pullup);
   RUN_TEST(test_button_active_high_without_pullup);
   RUN_TEST(test_rotary_encoder_interrupts);

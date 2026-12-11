@@ -13,6 +13,7 @@
 #include <wyvern_state.h>
 #include <wyvern_text.h>
 #include <wyvern_timing.h>
+#include <wyvern_tone.h>
 
 using namespace wyvern;
 
@@ -648,6 +649,81 @@ void test_switch_guard_force_off_reset_and_wrap() {
   TEST_ASSERT_TRUE(tune.update(true, 501));  // 休息时间为 0：马上可以再开
 }
 
+// ---------- TonePlayer ----------
+void test_tone_player_sequence_and_timing() {
+  static const Note kTune[] = {{1000, 100}, {0, 50}, {2000, 100}};
+  TonePlayer p;
+  TEST_ASSERT_FALSE(p.update(0));  // 没放过：什么也不变
+  p.play(kTune, 3, 0);
+  TEST_ASSERT_TRUE(p.update(0));
+  TEST_ASSERT_EQUAL_UINT16(1000, p.hz());
+  TEST_ASSERT_FALSE(p.update(99));
+  TEST_ASSERT_TRUE(p.update(130));  // 第二个音（停顿）从理论时刻 100 开始算
+  TEST_ASSERT_EQUAL_UINT16(0, p.hz());
+  TEST_ASSERT_TRUE(p.update(150));
+  TEST_ASSERT_EQUAL_UINT16(2000, p.hz());
+  TEST_ASSERT_TRUE(p.playing());
+  TEST_ASSERT_TRUE(p.update(250));
+  TEST_ASSERT_EQUAL_UINT16(0, p.hz());
+  TEST_ASSERT_FALSE(p.playing());
+  TEST_ASSERT_FALSE(p.update(10000));
+
+  p.play(kTune, 3, 1000);  // 很久没调用 update：直接跳到结尾，只报告一次变化
+  TEST_ASSERT_TRUE(p.update(5000));
+  TEST_ASSERT_EQUAL_UINT16(0, p.hz());
+  TEST_ASSERT_FALSE(p.playing());
+
+  const uint32_t t = 0xFFFFFFC0u;  // millis() 回绕
+  p.play(kTune, 3, t);
+  p.update(t);
+  TEST_ASSERT_TRUE(p.update(t + 100u));
+  TEST_ASSERT_EQUAL_UINT16(0, p.hz());
+}
+
+void test_tone_player_repeat_loop_stop_and_restart() {
+  static const Note kBeep[] = {{3000, 10}, {0, 10}};
+  TonePlayer p;
+  p.play(kBeep, 2, 0, 3);  // 三遍
+  uint8_t on = 0;
+  for (uint32_t now = 0; now < 100; now++) {
+    if (p.update(now) && p.hz() != 0) on++;
+  }
+  TEST_ASSERT_EQUAL(3, on);
+  TEST_ASSERT_FALSE(p.playing());
+
+  p.play(kBeep, 2, 0, 0);  // 一直循环
+  p.update(0);
+  p.update(3600005u);  // 一小时后还在放，相位不变（每 20 ms 一个周期，前 10 ms 响）
+  TEST_ASSERT_EQUAL_UINT16(3000, p.hz());
+  TEST_ASSERT_TRUE(p.update(3600015u));
+  TEST_ASSERT_EQUAL_UINT16(0, p.hz());
+  TEST_ASSERT_TRUE(p.playing());
+  p.update(3600021u);
+  TEST_ASSERT_EQUAL_UINT16(3000, p.hz());
+  p.stop();
+  TEST_ASSERT_TRUE(p.update(3600022u));
+  TEST_ASSERT_EQUAL_UINT16(0, p.hz());
+  TEST_ASSERT_FALSE(p.update(3600023u));
+
+  p.play(kBeep, 1, 0);
+  p.update(0);
+  p.play(kBeep, 1, 5);  // 同一个音重新开始：也要报告，时长从头算
+  TEST_ASSERT_TRUE(p.update(5));
+  TEST_ASSERT_FALSE(p.update(14));
+  TEST_ASSERT_TRUE(p.update(15));
+
+  static const Note kZero[] = {{500, 0}, {600, 0}, {700, 20}};
+  p.play(kZero, 3, 0);  // 时长为 0 的音跳过
+  p.update(0);
+  TEST_ASSERT_EQUAL_UINT16(700, p.hz());
+  p.play(kZero, 2, 0, 0);  // 全是 0 时长：不放，也不会死循环
+  TEST_ASSERT_FALSE(p.playing());
+  p.play(nullptr, 3, 0);
+  TEST_ASSERT_FALSE(p.playing());
+  p.update(0);
+  TEST_ASSERT_EQUAL_UINT16(0, p.hz());
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_clamp_sign_abs);
@@ -659,6 +735,8 @@ int main() {
   RUN_TEST(test_lease);
   RUN_TEST(test_debouncer);
   RUN_TEST(test_blinker);
+  RUN_TEST(test_tone_player_sequence_and_timing);
+  RUN_TEST(test_tone_player_repeat_loop_stop_and_restart);
   RUN_TEST(test_ema);
   RUN_TEST(test_median);
   RUN_TEST(test_hysteresis);

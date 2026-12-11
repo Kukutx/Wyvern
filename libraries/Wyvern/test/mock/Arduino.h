@@ -99,6 +99,12 @@ struct State {
   // 全局 PWM 设置（STM32 / ESP8266 / 通用）
   uint8_t globalBits;
   uint32_t globalFreq;
+  // tone() / noTone()
+  uint32_t toneHz[kPins];  // 正在发的频率，0 为没在发
+  int toneCalls;
+  int noToneCalls;
+  int noToneIdle;   // 对没在发声的引脚调用 noTone 的次数（ESP32 会打印错误）
+  int toneChannel;  // ESP32 核心 2.x 的 setToneChannel()
   // 测试可以接管引脚：模拟外部器件（比如拉住 SDA 的 I2C 从机）
   int (*readHook)(uint8_t pin);                 // 非空时 digitalRead 返回它的结果
   void (*modeHook)(uint8_t pin, uint8_t mode);  // 非空时 pinMode 之后调用
@@ -279,6 +285,21 @@ inline void analogWrite(uint8_t pin, int value) {
   mock::state().freq[pin] = mock::state().globalFreq;
 }
 #endif
+#endif
+
+// ---------- tone ----------
+inline void tone(uint8_t pin, unsigned int hz, unsigned long duration = 0) {
+  (void)duration;
+  mock::state().toneHz[pin] = hz;
+  mock::state().toneCalls++;
+}
+inline void noTone(uint8_t pin) {
+  if (mock::state().toneHz[pin] == 0) mock::state().noToneIdle++;
+  mock::state().toneHz[pin] = 0;
+  mock::state().noToneCalls++;
+}
+#if defined(MOCK_ESP32_CORE) && MOCK_ESP32_CORE == 2
+inline void setToneChannel(uint8_t channel = 0) { mock::state().toneChannel = channel; }
 #endif
 
 // ---------- 编译示例用的最小 Serial / ADC ----------

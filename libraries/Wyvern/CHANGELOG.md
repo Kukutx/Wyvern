@@ -7,6 +7,8 @@
 新增
 - `wyvern_ota.h`：ESP32 无线升级，原来是智能小车固件和摄像头固件各一份相同的 `ota.h`，现在两者都用库里这一份，单测和模糊测试也一起搬进库。口令连错 5 次关端口（1 分钟起翻倍，最长 1 小时），设备空闲 3 秒才开端口，新固件稳定 30 秒才确认、之前重启自动回滚。它覆盖了核心的弱符号 `verifyRollbackLater()`，所以不放进 `Wyvern.h`，整个程序只能有一个源文件包含。
 - `wyvern_relay.h`：`SwitchGuard` 继电器、水泵、加热器这类开关量负载的保护（最短开启、最短关闭、最长连续开启后强制休息、`forceOff` 急停、`holdOff` 上电延时），`Relay` 继电器输出（高 / 低电平触发，初始化时先写“关”的电平再切输出）。示例 `HysteresisSwitch` 改用它们。
+- `wyvern_crc.h`：按用途命名的 CRC-8（SMBus、1-Wire / DS18B20、Sensirion SHT3x / SHT4x）、CRC-16（Modbus RTU、CCITT-FALSE、XMODEM）和 CRC-32，可分段计算。`crc32` 从 wyvern_settings.h 挪到这里，用法不变。
+- `wyvern_tone.h`：`TonePlayer` 不阻塞地按时长推进音符（停顿、重复、循环、打断），`Buzzer` 无源或有源蜂鸣器；ESP32 核心 2.x 上给 `tone()` 另分一个 LEDC 通道，不和 `PwmOut` 冲突。示例 `KeypadCode` 加了按键音和开锁、报错、锁定的提示音。
 - `interpolate()`（wyvern_numeric.h）：按折线查表，把非线性读数换算成物理量。
 - `Watchdog::causedLastReset()` 支持 RP2040（arduino-pico 核心），用 pico-sdk 的 `watchdog_enable_caused_reboot()`，软件重启不算。
 
@@ -16,6 +18,7 @@
 测试与 CI
 - 模拟层新增 arduino-pico 核心（`MOCK_ARCH_RP2040`，环境 `native_rp2040`）：`PwmOut`、`Settings`、`Watchdog` 在这个核心上的分支第一次有单测。
 - 模糊测试新增 `SwitchGuard`（和按 64 位时间写的参考模型逐步对照，起点任意以覆盖 `millis()` 回绕）和 `interpolate`（结果落在相邻两点之间）。
+- 示例真板编译的平台都固定到确切版本，并加上 ESP32 核心 2.0.17（`esp32dev_core2`）。PlatformIO 官方的 espressif32 平台升到 9.0.0 后 `esp32dev` 实际编的是核心 4.x，库里给 2.x 写的分支（LEDC 通道分配、IDF 4 看门狗）已经没有编译覆盖；`esp32dev_core3` 从浮动的 pioarduino 改成官方 8.0.0（核心 3.3）。
 - 示例的真板编译加上 Pico 的 arduino-pico 核心（`pico_earle`，平台固定到和项目模板相同的提交）。之前 CI 只编译 Pico 的 mbed 核心，项目模板默认的 arduino-pico 核心上的代码从没编译过。
 
 工具

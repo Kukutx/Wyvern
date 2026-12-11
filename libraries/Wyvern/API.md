@@ -21,6 +21,7 @@
 - [wyvern_thermistor.h](#wyvern_thermistorh)：NTC 热敏电阻：ADC 读数换算阻值、B 值 / Steinhart-Hart 换算温度
 - [wyvern_log.h](#wyvern_logh)：Logger 分级日志（带时间戳、可截断）、RateLimiter 限频
 - [wyvern_cli.h](#wyvern_clih)：CommandLine 串口命令表、参数严格解析
+- [wyvern_crc.h](#wyvern_crch)：CRC-8（SMBus、1-Wire、Sensirion）、CRC-16（Modbus、CCITT、XMODEM）、CRC-32
 - [wyvern_config.h](#wyvern_configh)：ConfigTable 可调参数表：按名字查改、范围检查、串口 get/set、导出 JSON
 - [wyvern_scheduler.h](#wyvern_schedulerh)：Scheduler 多个周期任务（可增删、暂停、改周期）
 - [wyvern_json.h](#wyvern_jsonh)：JsonWriter / JsonBuffer 定长缓冲区拼 JSON、formatFixed 不靠 printf 格式化小数
@@ -37,6 +38,7 @@
 - [wyvern_stepper.h](#wyvern_stepperh)：StepPlanner 梯形加减速步进规划 → Stepper（step/dir、四线）
 - [wyvern_settings.h](#wyvern_settingsh)：设置记录编解码（版本号、CRC32） → Settings 掉电保存（EEPROM / NVS）
 - [wyvern_relay.h](#wyvern_relayh)：SwitchGuard 最短开关时间、最长连续开启 → Relay 继电器输出（高 / 低电平触发）
+- [wyvern_tone.h](#wyvern_toneh)：TonePlayer 不阻塞地按时长推进音符 → Buzzer 无源 / 有源蜂鸣器
 
 **硬件（需要 Arduino 框架）**
 
@@ -442,6 +444,26 @@ void loop() {
 
 - `inline bool parseLongArg(const char* s, long lo, long hi, long* out)`：严格解析十进制整数：可带正负号，整串都必须是数字（不接受空白），且在 [lo, hi] 内
 - `inline bool parseFloatArg(const char* s, float lo, float hi, float* out)`：严格解析小数（如 "1.5"、"-0.25"、"3"、"1e3"），在 [lo, hi] 内。不接受空白、十六进制、inf、nan，超出 float 表示范围（如 "1e999"）也算失败
+
+## wyvern_crc.h
+
+常用 CRC 校验：传感器、总线协议、存储记录各用各的参数，这里按用途给出名字，免得每个项目抄一份再抄错参数。逐位计算，不用查表（省 Flash 和 RAM，AVR 上每字节几十微秒，传感器和串口协议的数据量足够快）。最后一个参数传上一段的结果可以分段计算；不传时是各算法的初始值。纯逻辑，可在电脑上测试。
+
+```cpp
+uint8_t raw[3];  // SHT3x / SHT4x 读回的温度：两字节数据 + 一字节 CRC
+bool ok = wyvern::crc8Sensirion(raw, 2) == raw[2];
+uint16_t c = wyvern::crc16Modbus(frame, len);  // Modbus RTU：低字节先发
+```
+
+校验值（输入 "123456789"）：crc8Smbus 0xF4，crc8Maxim 0xA1，crc8Sensirion 0xF7，crc16Modbus 0x4B37，crc16Ccitt 0x29B1，crc16Xmodem 0x31C3，crc32 0xCBF43926。
+
+- `inline uint8_t crc8Smbus(const void* data, size_t len, uint8_t crc = 0x00)`：CRC-8/SMBUS（多项式 0x07，初值 0）：SMBus 的 PEC、不少 I2C 传感器
+- `inline uint8_t crc8Maxim(const void* data, size_t len, uint8_t crc = 0x00)`：CRC-8/MAXIM（1-Wire，多项式 0x31 反射，初值 0）：DS18B20 的 ROM 编码和暂存器、其他 1-Wire 器件
+- `inline uint8_t crc8Sensirion(const void* data, size_t len, uint8_t crc = 0xFF)`：Sensirion 的 CRC-8（多项式 0x31，初值 0xFF）：SHT3x、SHT4x、SCD4x、SGP 等，每两字节数据跟一字节 CRC
+- `inline uint16_t crc16Modbus(const void* data, size_t len, uint16_t crc = 0xFFFF)`：CRC-16/MODBUS（多项式 0x8005 反射，初值 0xFFFF）：Modbus RTU 帧尾，低字节先发
+- `inline uint16_t crc16Ccitt(const void* data, size_t len, uint16_t crc = 0xFFFF)`：CRC-16/CCITT-FALSE（多项式 0x1021，初值 0xFFFF，也叫 CRC-16/IBM-3740）：很多自定义串口和无线协议
+- `inline uint16_t crc16Xmodem(const void* data, size_t len, uint16_t crc = 0x0000)`：CRC-16/XMODEM（多项式 0x1021，初值 0）：XMODEM、YMODEM 文件传输
+- `inline uint32_t crc32(const void* data, size_t len, uint32_t crc = 0)`：CRC-32（IEEE 802.3，和 zlib、以太网、PNG 相同）：Settings 的存储记录用它
 
 ## wyvern_config.h
 
@@ -945,9 +967,7 @@ void onTrimChanged() { cfg.servoTrim = 5; settings.save(cfg); }  // 内容没变
 
 结构体只放定长的成员（整数、浮点、char 数组），不要放指针或 String。记录按本机内存布局原样保存，只在同一块板子上读回。
 
-记录格式：魔数 "WYVS"（4 字节）、版本号（2 字节，小端）、长度（2 字节，小端）、数据、CRC32（4 字节，小端，覆盖前面全部字节）。纯逻辑部分（crc32、encodeSettings、decodeSettings）不依赖 Arduino，可在电脑上测试。
-
-- `inline uint32_t crc32(const void* data, size_t len, uint32_t crc = 0)`：CRC-32（IEEE 802.3，和 zlib、以太网相同）。逐位计算，不占查表的 1KB；crc 传上一段的结果可以分段算
+记录格式：魔数 "WYVS"（4 字节）、版本号（2 字节，小端）、长度（2 字节，小端）、数据、CRC32（4 字节，小端，覆盖前面全部字节，crc32 在 wyvern_crc.h）。纯逻辑部分（encodeSettings、decodeSettings）不依赖 Arduino，可在电脑上测试。
 
 ### `enum class SettingsStatus : uint8_t`
 
@@ -1023,6 +1043,59 @@ Relay 只管引脚电平：activeLow 为 true 时低电平吸合（常见的光�
 - `void set(bool on)`：开或关（状态没变时不重复写引脚）
 - `bool isOn() const`
 - `uint8_t pin() const`
+
+## wyvern_tone.h
+
+蜂鸣器提示音：按键音、报警、开机曲，不用 delay()，主循环照常运行。
+
+```cpp
+static const wyvern::Note kOk[] = {{1047, 80}, {0, 40}, {1568, 120}};  // 两声上扬：频率 Hz、时长 ms，0 Hz 是停顿
+wyvern::Buzzer buzzer(8);           // 无源蜂鸣器（要外部给频率）；有源蜂鸣器写 Buzzer(8, false)
+void setup() { buzzer.begin(); }
+void loop() {
+  uint32_t now = millis();
+  if (keyPressed()) buzzer.beep(2000, 30, now);
+  if (unlocked()) buzzer.play(kOk, 3, now);
+  buzzer.update(now);               // 每轮调用，到点切换下一个音
+}
+```
+
+- 音符表要在播放期间一直有效（写成 static const 数组），播放器只保存指针。- 新的 play() / beep() 立刻打断正在放的；repeat 为 0 时一直循环，直到 stop()。- 无源蜂鸣器用核心的 tone() / noTone()。大部分核心同一时间只能在一个引脚上发 tone()；
+
+```cpp
+AVR 的 tone() 占用定时器 2，Uno 的 3、11 号脚就不能再用 analogWrite()。
+ESP32 核心 2.x 的 tone() 默认占 LEDC 通道 0，begin() 会从 PwmOut 的分配表里另找一个通道给它，互不冲突。
+```
+
+- 有源蜂鸣器（通电就响，自带振荡）只看频率是不是 0：非 0 时引脚输出“响”的电平。
+
+TonePlayer 是纯逻辑（不依赖 Arduino，电脑上测试）：按时间推进音符，update() 返回“该输出的频率变了没有”。
+
+### `struct Note`
+
+一个音：hz 为 0 表示停顿
+
+- `uint16_t hz`
+- `uint16_t ms`
+
+### `class TonePlayer`
+
+- `void play(const Note* notes, uint8_t count, uint32_t now, uint8_t repeat = 1)`：从 now 开始播放 count 个音，放 repeat 遍（0 表示一直循环）
+- `void stop()`
+- `bool update(uint32_t now)`：每轮调用。返回 true 表示要输出的频率变了，新频率用 hz() 取（0 为静音）
+- `uint16_t hz() const`：最近一次 update() 给出的频率
+- `bool playing() const`
+
+### `class Buzzer`（需要 Arduino）
+
+- `explicit Buzzer(uint8_t pin, bool passive = true, bool activeLow = false)`：passive：无源蜂鸣器（用 tone() 给频率）；false 为有源蜂鸣器。activeLow 只对有源蜂鸣器有意义
+- `void begin()`
+- `void beep(uint16_t hz, uint16_t ms, uint32_t now)`：响一声：hz 频率，ms 时长
+- `void play(const Note* notes, uint8_t count, uint32_t now, uint8_t repeat = 1)`：放一段音符（数组要一直有效），repeat 为 0 时一直循环
+- `void stop()`
+- `void update(uint32_t now)`：每轮调用
+- `bool playing() const`
+- `TonePlayer& player()`
 
 ## wyvern_pwm.h
 

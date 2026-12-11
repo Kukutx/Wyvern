@@ -7,6 +7,7 @@
 #include <wyvern_button.h>
 #include <wyvern_cli.h>
 #include <wyvern_config.h>
+#include <wyvern_crc.h>
 #include <wyvern_keypad.h>
 #include <wyvern_log.h>
 #include <wyvern_quadrature.h>
@@ -416,6 +417,27 @@ void test_crc32_known_values() {
   TEST_ASSERT_EQUAL_HEX32(0xCBF43926u, crc32("56789", 5, part));  // 分段计算结果相同
 }
 
+void test_crc8_crc16_known_values() {
+  // 各算法对 "123456789" 的标准校验值（reveng CRC 目录）
+  TEST_ASSERT_EQUAL_HEX8(0xF4, crc8Smbus("123456789", 9));
+  TEST_ASSERT_EQUAL_HEX8(0xA1, crc8Maxim("123456789", 9));
+  TEST_ASSERT_EQUAL_HEX8(0xF7, crc8Sensirion("123456789", 9));
+  TEST_ASSERT_EQUAL_HEX16(0x4B37, crc16Modbus("123456789", 9));
+  TEST_ASSERT_EQUAL_HEX16(0x29B1, crc16Ccitt("123456789", 9));
+  TEST_ASSERT_EQUAL_HEX16(0x31C3, crc16Xmodem("123456789", 9));
+  // 数据手册里的例子
+  const uint8_t sht[] = {0xBE, 0xEF};  // Sensirion SHT3x 数据手册：0xBEEF → 0x92
+  TEST_ASSERT_EQUAL_HEX8(0x92, crc8Sensirion(sht, 2));
+  const uint8_t rom[] = {0x02, 0x1C, 0xB8, 0x01, 0x00, 0x00, 0x00};  // Maxim 应用笔记 27 的 ROM 编码，CRC 0xA2
+  TEST_ASSERT_EQUAL_HEX8(0xA2, crc8Maxim(rom, sizeof(rom)));
+  const uint8_t frame[] = {0x01, 0x03, 0x00, 0x00, 0x00, 0x0A};  // Modbus RTU 读保持寄存器，帧尾 C5 CD
+  TEST_ASSERT_EQUAL_HEX16(0xCDC5, crc16Modbus(frame, sizeof(frame)));
+  // 分段计算和一次算完相同；空数据返回初值
+  TEST_ASSERT_EQUAL_HEX16(0x4B37, crc16Modbus("56789", 5, crc16Modbus("1234", 4)));
+  TEST_ASSERT_EQUAL_HEX8(0xF7, crc8Sensirion("6789", 4, crc8Sensirion("12345", 5)));
+  TEST_ASSERT_EQUAL_HEX16(0xFFFF, crc16Ccitt("", 0));
+}
+
 void test_settings_codec() {
   struct P {
     int32_t a;
@@ -718,6 +740,7 @@ int main() {
   RUN_TEST(test_cli_parse_args);
   RUN_TEST(test_scheduler);
   RUN_TEST(test_crc32_known_values);
+  RUN_TEST(test_crc8_crc16_known_values);
   RUN_TEST(test_settings_codec);
   RUN_TEST(test_config_set_and_validate);
   RUN_TEST(test_config_format_json_and_command);

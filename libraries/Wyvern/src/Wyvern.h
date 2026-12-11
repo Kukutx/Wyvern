@@ -19,6 +19,7 @@
 //     wyvern_thermistor.h  NTC 热敏电阻：ADC 读数换算阻值、B 值 / Steinhart-Hart 换算温度
 //     wyvern_log.h         Logger 分级日志（带时间戳、可截断）、RateLimiter 限频
 //     wyvern_cli.h         CommandLine 串口命令表、参数严格解析
+//     wyvern_crc.h         CRC-8（SMBus、1-Wire、Sensirion）、CRC-16（Modbus、CCITT、XMODEM）、CRC-32
 //     wyvern_config.h      ConfigTable 可调参数表：按名字查改、范围检查、串口 get/set、导出 JSON
 //     wyvern_scheduler.h   Scheduler 多个周期任务（可增删、暂停、改周期）
 //     wyvern_json.h        JsonWriter / JsonBuffer 定长缓冲区拼 JSON、formatFixed 不靠 printf 格式化小数
@@ -33,6 +34,7 @@
 //     wyvern_stepper.h     StepPlanner 梯形加减速步进规划             → Stepper（step/dir、四线）
 //     wyvern_settings.h    设置记录编解码（版本号、CRC32）            → Settings 掉电保存（EEPROM / NVS）
 //     wyvern_relay.h       SwitchGuard 最短开关时间、最长连续开启     → Relay 继电器输出（高 / 低电平触发）
+//     wyvern_tone.h        TonePlayer 不阻塞地按时长推进音符          → Buzzer 无源 / 有源蜂鸣器
 //   硬件（需要 Arduino 框架）
 //     wyvern_pwm.h           PwmOut 跨平台 PWM（可设频率、分辨率）
 //     wyvern_hbridge.h       HBridgeMotor：TB6612、L298N、DRV8833 等直流电机驱动
@@ -54,6 +56,7 @@
 #include "wyvern_button.h"
 #include "wyvern_cli.h"
 #include "wyvern_config.h"
+#include "wyvern_crc.h"
 #include "wyvern_diff_drive.h"
 #include "wyvern_drive_goal.h"
 #include "wyvern_events.h"
@@ -75,6 +78,7 @@
 #include "wyvern_text.h"
 #include "wyvern_thermistor.h"
 #include "wyvern_timing.h"
+#include "wyvern_tone.h"
 
 #if defined(ARDUINO)
 #include "wyvern_hbridge.h"

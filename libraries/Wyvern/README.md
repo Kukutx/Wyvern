@@ -1,6 +1,6 @@
 # Wyvern 共享库
 
-Wyvern 各项目共用的固件基础件：非阻塞定时与多任务调度、状态机与事件总线、中断队列、传感器滤波与统计、PID、日志与串口命令行、JSON 输出、掉电保存的设置、看门狗、I2C 总线恢复、模拟输入换算、两轮差速底盘、直流电机和步进电机驱动、按键与旋钮、超声波、码盘、舵机、热敏电阻。全部是头文件，不分配堆内存；纯逻辑部分在电脑上有单元测试和模糊测试，硬件部分支持 AVR、Arduino Uno R4、ESP32（Arduino 核心 2.x 和 3.x）、STM32、ESP8266、RP2040 和其他 Arduino mbed 板。
+Wyvern 各项目共用的固件基础件：非阻塞定时与多任务调度、状态机与事件总线、中断队列、传感器滤波与统计、查表插值、PID、日志与串口命令行、可调参数表、JSON 输出、CRC 校验、掉电保存的设置、看门狗、I2C 总线恢复、模拟输入换算、两轮差速底盘、直流电机和步进电机驱动、继电器和水泵保护、蜂鸣器提示音、按键、矩阵键盘与旋钮、超声波、码盘、舵机、热敏电阻，以及 ESP32 无线升级。全部是头文件，不分配堆内存；纯逻辑部分在电脑上有单元测试和模糊测试，硬件部分支持 AVR、Arduino Uno R4、ESP32（Arduino 核心 2.x、3.x、4.x）、STM32、ESP8266、RP2040（arduino-pico 和 mbed 两种核心）和其他 Arduino mbed 板。
 
 ## 引用
 
@@ -44,6 +44,7 @@ Arduino IDE 靠这一行找到本库，所以即使只用其中一部分，也�
 | `wyvern_log.h` | `Logger` 分级日志（时间戳、单条定长缓冲，超长截断；Arduino 下格式串可写 `F("...")`，AVR、ESP8266 上不占 RAM）、`RateLimiter` 限频 | 否 |
 | `wyvern_cli.h` | `CommandLine` 串口命令表（就地拆分参数）、`parseLongArg` / `parseFloatArg` 严格解析 | 否 |
 | `wyvern_config.h` | `ConfigTable` 可调参数表：字段直接指向自己的配置结构体，按名字读写、检查范围和长度，一行接进串口命令（`set gain 2.5`），整表导出 JSON | 否 |
+| `wyvern_crc.h` | 按用途命名的 CRC：`crc8Smbus`、`crc8Maxim`（1-Wire、DS18B20）、`crc8Sensirion`（SHT3x / SHT4x）、`crc16Modbus`、`crc16Ccitt`、`crc16Xmodem`、`crc32`；逐位计算不占查表空间，可分段计算 | 否 |
 | `wyvern_json.h` | `JsonBuffer` 定长缓冲区拼 JSON（自动逗号、转义，溢出可检测，NaN 写 `null`）；`formatFixed` 不靠 printf 格式化小数，AVR 也能用 | 否 |
 | `wyvern_queue.h` | `IsrQueue`：中断和主循环之间传数据的定长队列，不关中断，满了计数丢弃；多核芯片上也安全 | 否 |
 | `wyvern_state.h` | `StateMachine`：状态机的进入时间、上一个状态、“刚进入”信号，状态本身用自己的枚举 | 否 |
@@ -55,6 +56,7 @@ Arduino IDE 靠这一行找到本库，所以即使只用其中一部分，也�
 | `wyvern_stepper.h` | `StepPlanner` 梯形加减速、正好停在目标；`Stepper` 接 step/dir 驱动板或四线单极电机 | 逻辑部分否 |
 | `wyvern_settings.h` | 设置记录编解码（魔数、版本号、CRC32）；`Settings` 掉电保存到 NVS（ESP32）或 EEPROM，内容没变不写 | 逻辑部分否 |
 | `wyvern_relay.h` | `SwitchGuard` 开关量负载保护：最短开 / 关时间、最长连续开启（传感器失灵时的兜底）、急停；`Relay` 继电器输出，高 / 低电平触发都行，初始化时不误吸合 | 逻辑部分否 |
+| `wyvern_tone.h` | `TonePlayer` 按时长推进音符序列（停顿、重复、循环、随时打断）；`Buzzer` 无源（`tone()`）或有源蜂鸣器，按键音、报警、开机曲都不阻塞 | 逻辑部分否 |
 | `wyvern_pwm.h` | `PwmOut`：各平台统一的 PWM，可设频率和分辨率 | 是 |
 | `wyvern_hbridge.h` | `HBridgeMotor`：TB6612 / L298N（PWM + 方向）和 DRV8833 / L9110S（双 PWM） | 是 |
 | `wyvern_hcsr04.h` | `HcSr04`：中断方式非阻塞测距，引脚不支持中断时退回 `pulseIn` | 是 |
@@ -86,7 +88,7 @@ Arduino IDE 靠这一行找到本库，所以即使只用其中一部分，也�
 - `StepperCommands`：串口命令控制步进电机（28BYJ-48 + ULN2003，或 A4988 / DRV8825）
 - `NtcThermometer`：热敏电阻测温，迟滞控制风扇，传感器断线告警限频
 - `PersistentConfig`：参数表 + 串口 `get` / `set` 命令修改设置，掉电保存
-- `KeypadCode`：矩阵键盘密码锁，错 3 次锁定、输入超时清除
+- `KeypadCode`：矩阵键盘密码锁，错 3 次锁定、输入超时清除（带按键音和提示音）
 - `JsonTelemetry`：每秒从串口输出一行 JSON，电脑端直接解析
 - `DoorMonitor`：门磁报警，中断把跳变放进队列，主循环消抖、用状态机计时
 - `I2cScanner`：开机恢复 I2C 总线，每 5 秒列出总线上的设备地址
@@ -95,7 +97,7 @@ Arduino IDE 靠这一行找到本库，所以即使只用其中一部分，也�
 
 | 平台 | PWM 实现 | 备注 |
 | --- | --- | --- |
-| ESP32，核心 3.x | `ledcAttach`，通道由核心分配 | |
+| ESP32，核心 3.x、4.x | `ledcAttach`，通道由核心分配 | |
 | ESP32，核心 2.x | `ledcSetup` / `ledcAttachPin`，本库只分配偶数通道 | 相邻通道共用定时器，只用偶数通道可保证不同频率互不干扰，最多 8 路；与 ESP32Servo 等库同用时用 `begin()` 的 `channel` 参数错开 |
 | STM32（STM32duino） | `analogWriteFrequency` / `analogWriteResolution` | 频率和分辨率是全局设置，所有 PWM 脚共用 |
 | ESP8266、RP2040（Earle Philhower 核心） | `analogWriteFreq` / `analogWriteRange` | 同上，全局设置 |
@@ -107,7 +109,7 @@ Arduino IDE 靠这一行找到本库，所以即使只用其中一部分，也�
 | 平台 | 实现 | 超时 | 能否关闭 | 查复位原因 |
 | --- | --- | --- | --- | --- |
 | AVR | `avr/wdt.h` | 15 ms 到 8 s 十档（标称值） | 能 | 不支持（引导程序清掉了） |
-| ESP32 | 任务看门狗 TWDT，订阅调用 `begin()` 的任务 | 核心 2.x 按秒取整，3.x 按毫秒；全局设置，超时会复位芯片 | `end()` 退订当前任务 | 支持 |
+| ESP32 | 任务看门狗 TWDT，订阅调用 `begin()` 的任务 | 核心 2.x 按秒取整，3.x 起按毫秒；全局设置，超时会复位芯片 | `end()` 退订当前任务 | 支持 |
 | ESP8266 | 核心自带的软件看门狗 | 固定约 3.2 秒 | 不能 | 支持 |
 | STM32 | `IWatchdog` 库 | 最长约 26 到 32 秒 | 不能 | 支持 |
 | RP2040（Earle Philhower 核心） | `rp2040.wdt_begin` | 最长约 8.3 秒（RP2350 约 16.7 秒） | 不能 | 支持 |
@@ -132,9 +134,9 @@ python tools/native_test.py libraries/Wyvern --all-envs               # 7 种模
 python tools/native_test.py libraries/Wyvern --all-envs --flag=-m32   # 32 位 long，和 ESP32、ARM 一致（需要 g++-multilib）
 ```
 
-模糊测试在 `fuzz/` 下（libFuzzer + ASan/UBSan，CI 自动发现）：`python tools/native_fuzz.py libraries/Wyvern --time 60`。解析器对照一份按文法逐字符写的参考实现；JSON 输出用严格的解析器读回；运动控制检查输出有限、在限幅内，步进规划无论中途怎么改指令最后都停在目标上。
+模糊测试在 `fuzz/` 下（libFuzzer + ASan/UBSan，CI 自动发现）：`python tools/native_fuzz.py libraries/Wyvern --time 60`。解析器对照一份按文法逐字符写的参考实现；JSON 输出用严格的解析器读回；运动控制检查输出有限、在限幅内，步进规划无论中途怎么改指令最后都停在目标上；开关保护和一份按 64 位时间写的参考模型逐步对照；查表结果落在相邻两点之间。
 
-硬件层的测试用 `test/mock/Arduino.h` 模拟引脚、PWM 和中断，同一份 `test_hw` 分别按 AVR、ESP32 2.x、ESP32 3.x、STM32、ESP8266、Arduino mbed、arduino-pico 编译运行，覆盖各平台的条件编译分支。真板交叉编译由 CI 完成：`ci/platformio.ini` 列出的每块开发板都会编译一遍全部示例，各示例的 RAM / Flash 占用写在运行摘要里。
+硬件层的测试用 `test/mock/Arduino.h` 模拟引脚、PWM 和中断，同一份 `test_hw` 分别按 AVR、ESP32 2.x、ESP32 3.x、STM32、ESP8266、Arduino mbed、arduino-pico 编译运行，覆盖各平台的条件编译分支。真板交叉编译由 CI 完成：`ci/platformio.ini` 列出的每块开发板（Uno、Uno R4、ESP32 核心 2.x / 3.x / 4.x、STM32、ESP8266、Pico 的 mbed 和 arduino-pico 核心，平台都固定到确切版本）都会编译一遍全部示例，各示例的 RAM / Flash 占用写在运行摘要里。
 
 ## 版本
 
