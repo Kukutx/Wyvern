@@ -417,7 +417,7 @@ def test_real_car_over_http():
         rt = build(Settings(car=url, map="none", record="", camera="none"), with_provider=False)
         pl = Pilot(rt, threading.Lock())
         pl.drive(0, 80, 60)
-        path, q, _ = next(s for s in reversed(seen) if s[0] == "/api/drive")
+        _, q, _ = next(s for s in reversed(seen) if s[0] == "/api/drive")
         assert q == {"x": "0", "y": "80", "speed": "60", "ms": "400", "avoid": "1"}
         pl.drive(0, 0, 60)
         assert seen[-1][0] == "/api/stop"
