@@ -72,7 +72,11 @@ def encode_png(width: int, height: int, rows: list[bytes]) -> bytes:
 
 
 class SimCamera:
-    """给 SimCar 配的摄像头：视场角 60°，镜头离地 8cm，墙高 30cm。"""
+    """给 SimCar 配的摄像头：视场角 60°，镜头离地 8cm。
+
+    场景（world.py）里每个面有自己的颜色和高度：矮的物体（杯子、球）挡不住后面的墙。
+    没有场景时按旧规则画：四面墙各一种颜色，墙高 30cm。
+    """
 
     WALL_H = 30.0
 
@@ -80,7 +84,14 @@ class SimCamera:
         self.sim = sim
         self.w, self.h = width, height
         self.fov = math.radians(fov_deg)
+        self.fov_deg = fov_deg
         self.cam_h = cam_h
+
+    def _surfaces(self) -> list[tuple[tuple[float, float, float, float], tuple[int, int, int], float]]:
+        world = getattr(self.sim, "world", None)
+        if world is not None:
+            return [(s.seg, s.color, s.height) for s in world.surfaces()]
+        return [(seg, WALL_COLORS[i % len(WALL_COLORS)], self.WALL_H) for i, seg in enumerate(self.sim.walls)]
 
     def capture(self) -> Image:
         from .sim import _dist_to_segment, _ray_hit
@@ -91,35 +102,42 @@ class SimCamera:
         w, h = self.w, self.h
         focal = (w / 2) / math.tan(self.fov / 2)
         segs = list(zip(sim.line_path, sim.line_path[1:], strict=False))
+        surfaces = self._surfaces()
         cols = []
         for c in range(w):
             ang = math.atan2(c - w / 2 + 0.5, focal)
             hx, hy = math.sin(heading + ang), math.cos(heading + ang)
-            best, idx = 1e6, 0
-            for i, seg in enumerate(sim.walls):
-                t = _ray_hit(px, py, hx, hy, seg)
-                if t is not None and t < best:
-                    best, idx = t, i
-            perp = max(best * math.cos(ang), 1e-3)
-            shade = max(0.35, min(1.0, 80.0 / perp))
-            color = bytes(int(v * shade) for v in WALL_COLORS[idx % len(WALL_COLORS)])
-            top = -(self.WALL_H - self.cam_h) * focal / perp     # 墙顶、墙脚在屏幕上相对地平线的行偏移
-            bottom = self.cam_h * focal / perp
-            cols.append((hx, hy, math.cos(ang), top, bottom, color))
+            cos_a = math.cos(ang)
+            hits = sorted((t, color, height) for seg, color, height in surfaces
+                          if (t := _ray_hit(px, py, hx, hy, seg)) is not None)
+            spans = []          # 由近到远，只留下还能露出来的面：更远的面只要顶不比已有的高就完全被挡住
+            min_top = math.inf
+            for t, color, height in hits:
+                perp = max(t * cos_a, 1e-3)
+                top = -(height - self.cam_h) * focal / perp      # 面的顶、底在屏幕上相对地平线的行偏移
+                if top >= min_top:
+                    continue
+                min_top = top
+                shade = max(0.4, min(1.0, 120.0 / perp))
+                spans.append((top, self.cam_h * focal / perp, bytes(int(v * shade) for v in color)))
+            cols.append((hx, hy, cos_a, spans))
         sky, floor, line = bytes(SKY), bytes(FLOOR), bytes(LINE)
         rows = []
         for r in range(h):
             row = bytearray()
             dy = r - h / 2 + 0.5
-            for hx, hy, cos_a, top, bottom, color in cols:
-                if top <= dy < bottom:
-                    row += color
-                elif dy < top:
-                    row += sky
+            for hx, hy, cos_a, spans in cols:
+                for top, bottom, shaded in spans:
+                    if top <= dy < bottom:
+                        row += shaded
+                        break
                 else:
-                    dist = self.cam_h * focal / dy / cos_a       # 这一行像素对应的地面点到镜头的距离
-                    fx, fy = px + hx * dist, py + hy * dist
-                    on_line = any(_dist_to_segment(fx, fy, a, b) <= sim.LINE_HALF_WIDTH * 1.5 for a, b in segs)
-                    row += line if on_line else floor
+                    if dy < 0:
+                        row += sky
+                    else:
+                        dist = self.cam_h * focal / dy / cos_a     # 这一行像素对应的地面点到镜头的距离
+                        fx, fy = px + hx * dist, py + hy * dist
+                        on_line = any(_dist_to_segment(fx, fy, a, b) <= sim.LINE_HALF_WIDTH * 1.5 for a, b in segs)
+                        row += line if on_line else floor
             rows.append(bytes(row))
         return Image("image/png", encode_png(w, h, rows))

@@ -8,6 +8,7 @@
 
 坐标：起点 (0, 0)，车头朝 +y；heading 为相对 +y 的顺时针角度（度）。
 默认世界：3m × 3m 的房间，地上有一圈 80cm × 100cm 的黑线，车起步时正好压在线的右边上。
+其他场景（客厅、迷宫、自定义 JSON）见 world.py，用 SimCar(world=...) 加载。
 """
 
 from __future__ import annotations
@@ -18,6 +19,7 @@ from dataclasses import dataclass, field
 
 from . import firmware_logic as fw
 from .car import CarInfo, CarStatus, Clock, Goal, RealClock, Unsupported
+from .world import World, default_line
 
 Segment = tuple[float, float, float, float]
 Point = tuple[float, float]
@@ -39,11 +41,6 @@ def room(width: float = 300.0, depth: float = 300.0) -> list[Segment]:
     """以小车起点为中心的矩形房间，四面墙。单位 cm。"""
     w, d = width / 2, depth / 2
     return [(-w, -d, w, -d), (w, -d, w, d), (w, d, -w, d), (-w, d, -w, -d)]
-
-
-def default_line() -> list[Point]:
-    """一圈矩形黑线（闭合折线）。"""
-    return [(0, -40), (0, 60), (-80, 60), (-80, -40), (0, -40)]
 
 
 def _ray_hit(px: float, py: float, hx: float, hy: float, seg: Segment) -> float | None:
@@ -71,6 +68,8 @@ class SimCar:
     clock: Clock = field(default_factory=RealClock)
     walls: list[Segment] = field(default_factory=room)
     line_path: list[Point] = field(default_factory=default_line)
+    # 给了场景（world.py）就用场景里的墙、家具、物体和黑线，覆盖 walls / line_path；摄像头按场景上色
+    world: World | None = None
     max_cm_per_s: float = 50.0     # 占空比 MAX_DUTY、直行时的线速度
     max_deg_per_s: float = 200.0   # 占空比 MAX_DUTY、原地转时的角速度
     features: dict = field(default_factory=lambda: {
@@ -87,6 +86,9 @@ class SimCar:
     LINE_HALF_WIDTH = 1.0
 
     def __post_init__(self) -> None:
+        if self.world is not None:
+            self.walls = self.world.segments()
+            self.line_path = list(self.world.line)
         self._lock = threading.RLock()
         self._last = self.clock.now()
         self._cmd = (0, 0, 0, True)       # 手动：x, y, speed, avoid
@@ -114,6 +116,8 @@ class SimCar:
     def _line_sensors(self) -> tuple[bool, bool, bool]:
         hx, hy = self._heading_vec()
         rx, ry = hy, -hx   # 车的右手方向
+        if len(self.line_path) < 2:
+            return False, False, False
         out = []
         for side in (-1, 0, 1):
             px = self.x + hx * self.SENSOR_FWD + rx * side * self.SENSOR_GAP

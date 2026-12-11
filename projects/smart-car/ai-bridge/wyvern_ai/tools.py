@@ -16,6 +16,7 @@ from typing import Any
 from .camera import Camera, Image
 from .car import CarError, CarInfo, Unsupported
 from .motion import Motion
+from .skills import Skill
 
 log = logging.getLogger(__name__)
 
@@ -211,13 +212,15 @@ class Toolbox:
     motion: Motion
     on_event: Callable[[ToolEvent], None] | None = None
     camera: Camera | None = None
+    skills: list[Skill] = field(default_factory=list)   # 建图导航、视觉跟随等组合能力，见 skills.py
     calls: int = 0
     motion_s: float = 0.0
     events: list[ToolEvent] = field(default_factory=list)
 
     @property
     def specs(self) -> list[dict]:
-        return build_specs(self.motion.info, self.camera is not None)
+        info = self.motion.info
+        return build_specs(info, self.camera is not None) + [s for sk in self.skills for s in sk.specs(info)]
 
     def new_turn(self) -> None:
         self.motion.abort.clear()
@@ -341,6 +344,9 @@ class Toolbox:
                 raise Unsupported("没有接摄像头")
             images.append(self.camera.capture())
             return {"ok": True, "note": "照片已附上"}
+        for sk in self.skills:
+            if sk.handles(name):
+                return sk.call(self, name, args, images)
         return {"ok": False, "error": f"没有这个工具：{name}"}
 
     def _pose_dict(self) -> dict:

@@ -36,6 +36,14 @@
 #define CAM_HMIRROR     0
 #define STREAM_MAX_FPS  15
 
+// ---------- 无线升级（OTA） ----------
+// 在 secrets.h 里设置 OTA_PASSWORD（至少 8 位）才会开启。需要带 OTA 的分区表：
+// PlatformIO 已在 platformio.ini 里设好；Arduino IDE 选 Partition Scheme = Minimal SPIFFS (1.9MB APP with OTA)。
+#ifndef OTA_PASSWORD
+#define OTA_PASSWORD ""
+#endif
+static_assert(sizeof(OTA_PASSWORD) == 1 || sizeof(OTA_PASSWORD) > 8, "OTA_PASSWORD 至少 8 位（留空 = 不开启无线升级）");
+
 // ---------- AI-Thinker ESP32-CAM 引脚（固定，不要改） ----------
 #define PWDN_GPIO_NUM   32
 #define RESET_GPIO_NUM  -1
@@ -56,4 +64,4 @@
 #define FLASH_LED_PIN   4             // 板载补光灯，很亮
 #define STATUS_LED_PIN  33            // 背面红灯，低电平亮
 
-#define FW_VERSION "0.1.0"
+#define FW_VERSION "0.2.0"

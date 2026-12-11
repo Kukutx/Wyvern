@@ -13,3 +13,7 @@
 // 设置后 AI 网关配置相同的口令（环境变量 WYVERN_CAR_TOKEN）。
 // 生成一个随机口令：python -c "import secrets; print(secrets.token_urlsafe(18))"
 #define API_TOKEN ""
+
+// 可选：无线升级口令（至少 8 位）。设置后同一网络里可以不插线更新固件，见 README“无线升级”。
+// 上传时 PlatformIO 从环境变量 WYVERN_OTA_PASSWORD 读同一个口令。
+#define OTA_PASSWORD ""

@@ -44,6 +44,13 @@ def build_system_prompt(info: CarInfo, has_camera: bool = False) -> str:
     ]
     if not closed:
         lines.append("- 距离和角度按时间估算，误差 10%~20%，汇报时不要说得比这更精确。")
+    if info.has("ultrasonic"):
+        lines.append("- 要绕开障碍去较远的地方用 navigate_to（按地图规划，被挡会换路）；不熟悉的房间先 explore 或"
+                     " look_around 建图。")
+    lines.append("- 用户说“记住这里叫 X”用 remember_place，“回到 X”用 go_to_place。")
+    if has_camera:
+        lines.append("- 找某种颜色的东西、开过去时用 find_object / approach_object（网关本地识别，快），"
+                     "需要认出具体是什么东西时再 look。")
     if info.has("battery"):
         lines.append("- 电池为 low 时提醒用户充电；为 critical 时小车会拒绝行驶。")
     if has_camera:

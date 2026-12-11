@@ -151,10 +151,21 @@
 #define LINE_LOST_MS     1500     // 丢线超过这么久就停车
 #define LINE_MAX_MS      60000    // 单次循迹最长时间
 
+// ---------- 无线升级（OTA） ----------
+// 在 secrets.h 里设置 OTA_PASSWORD（至少 8 位）才会开启，之后同一网络里可以不插线更新固件。
+// 用法见 README“无线升级”。仿真模式不开启。
+#ifndef ENABLE_OTA
+#define ENABLE_OTA 1
+#endif
+#ifndef OTA_PASSWORD
+#define OTA_PASSWORD ""
+#endif
+static_assert(sizeof(OTA_PASSWORD) == 1 || sizeof(OTA_PASSWORD) > 8, "OTA_PASSWORD 至少 8 位（留空 = 不开启无线升级）");
+
 // ---------- 其他 ----------
 #define PIN_STATUS_LED 2      // DevKit 板载蓝灯：慢闪=等待连接，常亮=已连接
 #define STATUS_PERIOD_MS 200  // 向网页推送状态的间隔
-#define FW_VERSION "0.3.0"
+#define FW_VERSION "0.4.0"
 // /drive 和会让车动的 /api/* 必须带这个请求头。浏览器跨站发起的 img/form 请求带不了自定义头，
 // 跨站 fetch 带了会触发预检，固件不应答预检，从而挡住局域网里其他网页误控小车。
 #define CLIENT_HEADER "X-Wyvern"

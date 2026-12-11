@@ -26,6 +26,7 @@
 #include <WiFi.h>
 #include <WebServer.h>
 #include <ESPmDNS.h>
+#include "ota.h"
 #include "config.h"
 #include "config_check.h"
 #include "motor_guard.h"
@@ -499,11 +500,26 @@ void pollSerial() {
 }
 
 // ---------- WiFi ----------
+// 无线升级开始前：停车、清零输出、关掉电机驱动。升级期间 loop 不跑，指令全部作废。
+void otaStopCar() {
+  stopNow();
+  output.left = output.right = 0;
+  leftMotor.set(0);
+  rightMotor.set(0);
+  digitalWrite(PIN_STBY, LOW);
+}
+
+// 升级失败、继续用旧固件：重新使能电机驱动（指令早已过期，车不会自己动）
+void otaResumeCar() { digitalWrite(PIN_STBY, HIGH); }
+
 void startMdns() {
   if (MDNS.begin(MDNS_NAME)) {
     MDNS.addService("http", "tcp", HTTP_PORT);
     Serial.printf("[mdns] http://%s.local\n", MDNS_NAME);
   }
+#if ENABLE_OTA && !CAR_SIM_MODE
+  ota::begin(MDNS_NAME, OTA_PASSWORD, otaStopCar, otaResumeCar);
+#endif
 }
 
 void startWifi() {
@@ -769,6 +785,9 @@ void loop() {
   ws.loop();
 #endif
   pollSerial();
+#if ENABLE_OTA && !CAR_SIM_MODE
+  ota::handle();
+#endif
 
   uint32_t now = millis();
   updateBattery(now);
