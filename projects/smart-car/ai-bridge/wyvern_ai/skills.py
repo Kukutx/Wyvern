@@ -66,8 +66,9 @@ class NavigationSkill:
             out += [
                 {
                     "name": "look_around",
-                    "description": f"原地转一圈，用超声波把四周记进地图（{how}，约 10~15 秒）。"
-                                   "到了新地方、或要规划较远的路线前先调用。",
+                    "description": f"原地转一圈，用超声波把四周记进地图（{how}，约 15 秒），"
+                                   "同时和已有地图比对、校正车的朝向。到了新地方、要规划较远的路线前，"
+                                   "或者转了很多圈之后调用。",
                     "parameters": _schema({"speed": _speed_prop()}),
                 },
                 {
