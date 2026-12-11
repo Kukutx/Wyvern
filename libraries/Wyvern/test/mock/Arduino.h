@@ -266,6 +266,26 @@ inline void analogWrite(uint8_t pin, int value) {
 enum { PA0 = 0, PA1, PA2, PA3, PA4, PA5, PA6, PA7, PA8, PB0 = 16, PB6 = 22, PB7, PB12 = 28, PB13, PB14, PB15 };
 #endif
 
+// Arduino 的 String（只有本库测试用到的部分）。真实的 String 有一个给 if (str) 用的转换运算符，
+// 返回成员函数指针，能再转成 bool：没有专门重载时，传 String 的调用会悄悄匹配到参数为 bool 的版本
+class String {
+  typedef void (String::*StringIfHelperType)() const;
+  void StringIfHelper() const {}
+
+ public:
+  String(const char* s = "") {
+    size_t n = strlen(s);
+    if (n >= sizeof(buf_)) n = sizeof(buf_) - 1;
+    memcpy(buf_, s, n);
+    buf_[n] = '\0';
+  }
+  const char* c_str() const { return buf_; }
+  operator StringIfHelperType() const { return buf_[0] ? &String::StringIfHelper : 0; }
+
+ private:
+  char buf_[64];
+};
+
 // Arduino 的 Print 基类：Serial、WiFiClient 等都继承它，Logger<Print> 靠它接任何输出
 class Print {
  public:

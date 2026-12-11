@@ -13,7 +13,7 @@
 - `wyvern_cli.h`：`CommandLine` 串口命令表、`parseLongArg` / `parseFloatArg`。
 - `wyvern_scheduler.h`：`Scheduler` 多个周期任务。
 - `wyvern_settings.h`：`crc32`、设置记录编解码，`Settings` 掉电保存（ESP32 用 NVS；AVR、ESP8266、STM32、RP2040 用 EEPROM 库）。
-- `wyvern_json.h`：`JsonWriter` / `JsonBuffer` 在定长缓冲区里拼 JSON，`formatFixed` 不用 printf 格式化小数。
+- `wyvern_json.h`：`JsonWriter` / `JsonBuffer` 在定长缓冲区里拼 JSON（接受 Arduino `String`），`formatFixed` 不用 printf 格式化小数。
 - `Settings` 支持 Arduino Uno R4（Renesas 核心的 EEPROM 库）；示例在 CI 里加上 Uno R4 Minima 交叉编译。
 - `PwmOut`、`ServoOut` 支持 Arduino mbed 核心（Pico、Nano RP2040 Connect、Nano 33 BLE、Portenta）：每个引脚单独设频率。
 - `HcSr04::end()`：解除中断、释放中断槽位；`HcSr04::setTemperature()` 按气温校正声速（0°C 时不校正会多读约 3.5%）。

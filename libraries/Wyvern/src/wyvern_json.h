@@ -20,6 +20,10 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#if defined(ARDUINO)
+#include <Arduino.h>
+#endif
+
 namespace wyvern {
 
 namespace detail {
@@ -175,6 +179,10 @@ class JsonWriter {
     }
     return afterValue();
   }
+#if defined(ARDUINO)
+  // Arduino 的 String。没有这个重载时，String 会经由它给 if (str) 用的转换悄悄匹配到 value(bool)，写出 true
+  JsonWriter& value(const String& s) { return value(s.c_str()); }
+#endif
   JsonWriter& value(bool b) {
     if (!beforeValue()) return *this;
     if (b) {

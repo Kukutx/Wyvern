@@ -243,6 +243,15 @@ void test_sonar_measure_now_blocks_until_timeout_without_echo() {
   TEST_ASSERT_TRUE(micros() - t0 >= 100u * 58u);
 }
 
+// ---------- JSON + Arduino String ----------
+void test_json_accepts_arduino_string() {
+  JsonBuffer<64> j;
+  String ip("192.168.4.1"), empty("");
+  j.beginObject().field("ip", ip).field("e", empty).key("v").value(String("x")).end();
+  TEST_ASSERT_TRUE(j.ok());
+  TEST_ASSERT_EQUAL_STRING("{\"ip\":\"192.168.4.1\",\"e\":\"\",\"v\":\"x\"}", j.c_str());
+}
+
 // ---------- PulseCounter ----------
 void test_pulse_counter_with_debounce() {
   PulseCounter c(34, 300);
@@ -582,6 +591,7 @@ int main() {
   RUN_TEST(test_sonar_ignores_stale_echo);
   RUN_TEST(test_sonar_falls_back_to_pulse_in);
   RUN_TEST(test_sonar_temperature_compensation);
+  RUN_TEST(test_json_accepts_arduino_string);
   RUN_TEST(test_sonar_measure_now_blocks_until_timeout_without_echo);
   RUN_TEST(test_pulse_counter_with_debounce);
   RUN_TEST(test_pulse_counter_rising_only_and_slots);

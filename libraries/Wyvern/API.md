@@ -454,6 +454,7 @@ if (j.ok()) server.send(200, "application/json", j.c_str());
 - `JsonWriter& end()`：结束最内层的对象或数组
 - `JsonWriter& key(const char* k)`：对象里的键名；下一个写入的值属于它
 - `JsonWriter& value(const char* s)`：字符串；nullptr 写 null
+- `JsonWriter& value(const String& s)`：Arduino 的 String。没有这个重载时，String 会经由它给 if (str) 用的转换悄悄匹配到 value(bool)，写出 true
 - `JsonWriter& value(bool b)`
 - `JsonWriter& value(int v)`
 - `JsonWriter& value(long v)`
