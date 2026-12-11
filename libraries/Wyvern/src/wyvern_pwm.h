@@ -5,7 +5,9 @@
 //   - ESP32（Arduino 核心 2.x）：ledcSetup() / ledcAttachPin()，通道由本库分配（0、2、4……），也可手动指定
 //   - STM32（STM32duino）：analogWriteFrequency() / analogWriteResolution()（全局设置）
 //   - ESP8266、RP2040（Earle Philhower 核心）：analogWriteFreq() / analogWriteRange()（全局设置）
-//   - 其他（AVR、SAMD、mbed……）：analogWrite()，频率由核心决定，固定 8 位
+//   - Arduino mbed 核心（Pico、Nano RP2040 Connect、Nano 33 BLE、Portenta）：每个引脚一个 mbed::PwmOut，
+//     频率和分辨率按引脚设置
+//   - 其他（AVR、SAMD……）：analogWrite()，频率由核心决定，固定 8 位
 //
 // 2.x 核心下如果还用了其他占用 LEDC 通道的库（如 ESP32Servo），用 begin() 的 channel 参数错开。
 
@@ -19,6 +21,9 @@
 #define WYVERN_PWM_STM32 1
 #elif defined(ARDUINO_ARCH_ESP8266) || (defined(ARDUINO_ARCH_RP2040) && !defined(ARDUINO_ARCH_MBED))
 #define WYVERN_PWM_FREQ_RANGE 1
+#elif defined(ARDUINO_ARCH_MBED)
+#include <pinDefinitions.h>  // digitalPinToPwm()：核心给每个引脚建的 mbed::PwmOut
+#define WYVERN_PWM_MBED 1
 #else
 #define WYVERN_PWM_GENERIC 1
 #endif
@@ -71,6 +76,12 @@ class PwmOut {
     analogWriteFreq(freqHz);
     analogWriteRange(maxDuty());
     ok_ = true;
+#elif defined(WYVERN_PWM_MBED)
+    (void)channel;
+    analogWrite(pin_, 0);  // 让核心按需创建这个引脚的 mbed::PwmOut（默认 500Hz），再改成要的频率
+    pwm_ = digitalPinToPwm(pin_);
+    ok_ = pwm_ != nullptr && freqHz > 0;
+    if (ok_) pwm_->period_us(freqHz >= 1000000ul ? 1 : static_cast<int>(1000000ul / freqHz));
 #else
     (void)channel;
     (void)freqHz;
@@ -90,6 +101,8 @@ class PwmOut {
     ledcWrite(pin_, duty);
 #elif defined(WYVERN_PWM_LEDC_V2)
     ledcWrite(ch_, duty);
+#elif defined(WYVERN_PWM_MBED)
+    pwm_->write(static_cast<float>(duty) / static_cast<float>(maxDuty()));  // 直接写占空比，不受全局分辨率影响
 #else
     analogWrite(pin_, static_cast<int>(duty));
 #endif
@@ -106,6 +119,8 @@ class PwmOut {
  private:
 #if defined(WYVERN_PWM_LEDC_V2)
   uint8_t ch_ = 0;
+#elif defined(WYVERN_PWM_MBED)
+  mbed::PwmOut* pwm_ = nullptr;
 #endif
   uint8_t pin_ = 0xFF;
   uint8_t bits_ = 8;

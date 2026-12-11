@@ -1,5 +1,6 @@
 #pragma once
-// 舵机输出（50Hz 脉宽）。基于 PwmOut，适用于能设 PWM 频率的平台：ESP32、STM32、ESP8266、RP2040。
+// 舵机输出（50Hz 脉宽）。基于 PwmOut，适用于能设 PWM 频率的平台：ESP32、STM32、ESP8266、RP2040（两种核心）、
+// 其他 Arduino mbed 板。
 // AVR 等频率固定的平台 begin() 返回 false，请改用官方 Servo 库。
 //
 //   wyvern::ServoOut pan;

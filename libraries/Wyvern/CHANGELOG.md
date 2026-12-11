@@ -13,6 +13,7 @@
 - `wyvern_cli.h`：`CommandLine` 串口命令表、`parseLongArg` / `parseFloatArg`。
 - `wyvern_scheduler.h`：`Scheduler` 多个周期任务。
 - `wyvern_settings.h`：`crc32`、设置记录编解码，`Settings` 掉电保存（ESP32 用 NVS；AVR、ESP8266、STM32、RP2040 用 EEPROM 库）。
+- `PwmOut`、`ServoOut` 支持 Arduino mbed 核心（Pico、Nano RP2040 Connect、Nano 33 BLE、Portenta）：每个引脚单独设频率。
 - `HcSr04::end()`：解除中断、释放中断槽位。
 - `LineReader::line()` 增加可写版本，可直接交给 `CommandLine::dispatch` 就地拆分。
 - 示例 `KnobDimmer`、`StepperCommands`、`NtcThermometer`、`PersistentConfig`。

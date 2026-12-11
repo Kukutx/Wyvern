@@ -1,5 +1,5 @@
 // 硬件层：用 test/mock/Arduino.h 模拟引脚、PWM 和中断。
-// 同一份测试在多个 native 环境里跑：通用 analogWrite、ESP32 核心 2.x / 3.x、STM32、ESP8266。
+// 同一份测试在多个 native 环境里跑：AVR（通用 analogWrite）、ESP32 核心 2.x / 3.x、STM32、ESP8266、Arduino mbed。
 #include <unity.h>
 
 #include <Arduino.h>
@@ -46,15 +46,32 @@ void test_pwm_begin_and_write() {
 void test_pwm_resolution_and_frequency() {
   PwmOut p;
   p.begin(5, 1000, 10);
-#if defined(MOCK_ESP32_CORE) || defined(MOCK_ARCH_STM32) || defined(MOCK_ARCH_ESP8266)
+#if !defined(MOCK_ARCH_AVR)
   TEST_ASSERT_EQUAL_UINT32(1023, p.maxDuty());  // 支持设分辨率的平台
   p.write8(128);
   TEST_ASSERT_FLOAT_WITHIN(0.01f, 0.5f, frac(5));
 #else
   TEST_ASSERT_EQUAL_UINT32(255, p.maxDuty());  // 通用平台固定 8 位
 #endif
-#if defined(MOCK_ESP32_CORE)
-  TEST_ASSERT_EQUAL_UINT32(1000, mock::state().freq[5]);
+#if defined(MOCK_ESP32_CORE) || defined(MOCK_ARCH_MBED)
+  TEST_ASSERT_EQUAL_UINT32(1000, mock::state().freq[5]);  // 按引脚设频率的平台
+#endif
+}
+
+void test_pwm_mbed_per_pin_frequency() {
+#if defined(MOCK_ARCH_MBED)
+  // mbed 核心每个引脚一个 PwmOut：电机 20kHz 和舵机 50Hz 互不影响，分辨率也各算各的
+  PwmOut motor, servo;
+  TEST_ASSERT_TRUE(motor.begin(10, 20000, 8));
+  TEST_ASSERT_TRUE(servo.begin(11, 50, 16));
+  TEST_ASSERT_EQUAL(50, mock::mbedPwm(10)->periodUs());
+  TEST_ASSERT_EQUAL(20000, mock::mbedPwm(11)->periodUs());
+  motor.write(255);
+  servo.write(32768);
+  TEST_ASSERT_FLOAT_WITHIN(0.001f, 1.0f, frac(10));
+  TEST_ASSERT_FLOAT_WITHIN(0.001f, 0.5f, frac(11));
+#else
+  TEST_IGNORE_MESSAGE("仅 mbed");
 #endif
 }
 
@@ -241,7 +258,7 @@ void test_pulse_counter_rising_only_and_slots() {
 // ---------- ServoOut ----------
 void test_servo() {
   ServoOut s;
-#if defined(MOCK_ESP32_CORE) || defined(MOCK_ARCH_STM32) || defined(MOCK_ARCH_ESP8266)
+#if !defined(MOCK_ARCH_AVR)
   TEST_ASSERT_TRUE(s.begin(23, 1000, 2000));
   s.writeMicros(1500);
   TEST_ASSERT_FLOAT_WITHIN(0.0005f, 1500.0f / 20000.0f, frac(23));
@@ -427,6 +444,7 @@ struct Cfg {
 };
 static const Cfg kDefaults = {0, 25, "car"};
 
+#if !defined(MOCK_ARCH_MBED)
 // 实际写入存储的次数：NVS 是 putBytes 次数，EEPROM 是改写的字节数或 commit 次数
 static int storageWrites() {
 #if defined(MOCK_ESP32_CORE)
@@ -437,7 +455,18 @@ static int storageWrites() {
   return mock::eeprom().byteWrites;
 #endif
 }
+#endif
 
+#if defined(MOCK_ARCH_MBED)
+void test_settings_no_storage_on_mbed() {
+  Settings<Cfg> s(1);
+  TEST_ASSERT_FALSE(s.begin());
+  Cfg c;
+  TEST_ASSERT_EQUAL((int)SettingsStatus::NoStorage, (int)s.load(c, kDefaults));
+  TEST_ASSERT_EQUAL(25, c.obstacleCm);  // 仍然得到默认值
+  TEST_ASSERT_FALSE(s.save(c));
+}
+#else
 void test_settings_roundtrip_and_no_redundant_writes() {
   Settings<Cfg> s(1, 16);
   TEST_ASSERT_TRUE(s.begin());
@@ -480,7 +509,9 @@ void test_settings_version_change_uses_defaults() {
   TEST_ASSERT_EQUAL(0, out.trim);
 }
 
-#if !defined(MOCK_ESP32_CORE)
+#endif
+
+#if !defined(MOCK_ESP32_CORE) && !defined(MOCK_ARCH_MBED)
 void test_settings_detects_corruption_and_fits_eeprom() {
   Settings<Cfg> s(1);
   s.begin();
@@ -498,7 +529,7 @@ void test_settings_detects_corruption_and_fits_eeprom() {
 }
 #endif
 
-#if !defined(MOCK_ESP32_CORE) && !defined(MOCK_ARCH_STM32) && !defined(MOCK_ARCH_ESP8266)
+#if defined(MOCK_ARCH_AVR)
 void test_settings_avr_updates_only_changed_bytes() {
   Settings<Cfg> s(1);
   s.begin();
@@ -516,6 +547,7 @@ int main() {
   RUN_TEST(test_pwm_begin_and_write);
   RUN_TEST(test_pwm_resolution_and_frequency);
   RUN_TEST(test_pwm_esp32_v2_channels_use_separate_timers);
+  RUN_TEST(test_pwm_mbed_per_pin_frequency);
   RUN_TEST(test_hbridge_pwm_dir);
   RUN_TEST(test_hbridge_invert);
   RUN_TEST(test_hbridge_in_in);
@@ -535,12 +567,16 @@ int main() {
   RUN_TEST(test_stepper_invert_dir);
   RUN_TEST(test_stepper_four_wire_phases);
   RUN_TEST(test_stepper_full_step_and_disable_holds_position);
+#if defined(MOCK_ARCH_MBED)
+  RUN_TEST(test_settings_no_storage_on_mbed);
+#else
   RUN_TEST(test_settings_roundtrip_and_no_redundant_writes);
   RUN_TEST(test_settings_version_change_uses_defaults);
-#if !defined(MOCK_ESP32_CORE)
+#endif
+#if !defined(MOCK_ESP32_CORE) && !defined(MOCK_ARCH_MBED)
   RUN_TEST(test_settings_detects_corruption_and_fits_eeprom);
 #endif
-#if !defined(MOCK_ESP32_CORE) && !defined(MOCK_ARCH_STM32) && !defined(MOCK_ARCH_ESP8266)
+#if defined(MOCK_ARCH_AVR)
   RUN_TEST(test_settings_avr_updates_only_changed_bytes);
 #endif
   return UNITY_END();

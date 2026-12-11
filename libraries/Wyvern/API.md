@@ -607,7 +607,8 @@ void onTrimChanged() { cfg.servoTrim = 5; settings.save(cfg); }  // 内容没变
 - ESP32（Arduino 核心 2.x）：ledcSetup() / ledcAttachPin()，通道由本库分配（0、2、4……），也可手动指定
 - STM32（STM32duino）：analogWriteFrequency() / analogWriteResolution()（全局设置）
 - ESP8266、RP2040（Earle Philhower 核心）：analogWriteFreq() / analogWriteRange()（全局设置）
-- 其他（AVR、SAMD、mbed……）：analogWrite()，频率由核心决定，固定 8 位
+- Arduino mbed 核心（Pico、Nano RP2040 Connect、Nano 33 BLE、Portenta）：每个引脚一个 mbed::PwmOut，频率和分辨率按引脚设置
+- 其他（AVR、SAMD……）：analogWrite()，频率由核心决定，固定 8 位
 
 2.x 核心下如果还用了其他占用 LEDC 通道的库（如 ESP32Servo），用 begin() 的 channel 参数错开。
 
@@ -697,7 +698,7 @@ void loop()  { long n = left.count(); ... }
 
 ## wyvern_servo.h
 
-舵机输出（50Hz 脉宽）。基于 PwmOut，适用于能设 PWM 频率的平台：ESP32、STM32、ESP8266、RP2040。AVR 等频率固定的平台 begin() 返回 false，请改用官方 Servo 库。
+舵机输出（50Hz 脉宽）。基于 PwmOut，适用于能设 PWM 频率的平台：ESP32、STM32、ESP8266、RP2040（两种核心）、其他 Arduino mbed 板。AVR 等频率固定的平台 begin() 返回 false，请改用官方 Servo 库。
 
 ```cpp
 wyvern::ServoOut pan;

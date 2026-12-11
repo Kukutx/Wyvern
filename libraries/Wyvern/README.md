@@ -77,7 +77,8 @@ Arduino IDE 靠这一行找到本库，所以即使只用其中一部分，也�
 | ESP32，核心 2.x | `ledcSetup` / `ledcAttachPin`，本库只分配偶数通道 | 相邻通道共用定时器，只用偶数通道可保证不同频率互不干扰，最多 8 路；与 ESP32Servo 等库同用时用 `begin()` 的 `channel` 参数错开 |
 | STM32（STM32duino） | `analogWriteFrequency` / `analogWriteResolution` | 频率和分辨率是全局设置，所有 PWM 脚共用 |
 | ESP8266、RP2040（Earle Philhower 核心） | `analogWriteFreq` / `analogWriteRange` | 同上，全局设置 |
-| AVR、SAMD、mbed 等 | `analogWrite` | 频率由核心决定，固定 8 位；`ServoOut` 不可用，请用官方 Servo 库 |
+| Arduino mbed 核心（Pico、Nano RP2040 Connect、Nano 33 BLE、Portenta） | 每个引脚一个 `mbed::PwmOut` | 频率按引脚设置，互不影响；`Settings` 在这些核心上没有存储后端，`begin()` 返回 false |
+| AVR、SAMD 等 | `analogWrite` | 频率由核心决定，固定 8 位；`ServoOut` 不可用，请用官方 Servo 库 |
 
 `HcSr04`、`PulseCounter`、`RotaryEncoder` 各自最多 4 个实例使用中断，`end()` 释放。Uno 只有 2、3 号脚支持外部中断，其他脚上的 `HcSr04` 会自动退回 `pulseIn`，`RotaryEncoder` 退回轮询（loop 里调用 `update()`）。
 
@@ -85,12 +86,12 @@ Arduino IDE 靠这一行找到本库，所以即使只用其中一部分，也�
 
 ```bash
 cd libraries/Wyvern
-pio test                 # 纯逻辑 + 硬件层（模拟 Arduino），5 种模拟平台各跑一遍
+pio test                 # 纯逻辑 + 硬件层（模拟 Arduino），6 种模拟平台各跑一遍
 ```
 
 模糊测试在 `fuzz/` 下（libFuzzer + ASan/UBSan，CI 自动发现）：`python tools/native_fuzz.py libraries/Wyvern --time 60`。解析器对照一份按文法逐字符写的参考实现；运动控制检查输出有限、在限幅内，步进规划无论中途怎么改指令最后都停在目标上。
 
-硬件层的测试用 `test/mock/Arduino.h` 模拟引脚、PWM 和中断，同一份 `test_hw` 分别按通用、ESP32 2.x、ESP32 3.x、STM32、ESP8266 编译运行，覆盖各平台的条件编译分支。真板交叉编译由 CI 完成：`ci/platformio.ini` 列出的每块开发板都会编译一遍全部示例。
+硬件层的测试用 `test/mock/Arduino.h` 模拟引脚、PWM 和中断，同一份 `test_hw` 分别按 AVR、ESP32 2.x、ESP32 3.x、STM32、ESP8266、Arduino mbed 编译运行，覆盖各平台的条件编译分支。真板交叉编译由 CI 完成：`ci/platformio.ini` 列出的每块开发板都会编译一遍全部示例。
 
 ## 版本
 

@@ -6,6 +6,8 @@
 //   MOCK_ESP32_CORE=3     ESP32 Arduino 核心 3.x 的 LEDC 接口（按引脚）
 //   MOCK_ARCH_STM32       STM32duino 的 analogWriteFrequency / analogWriteResolution
 //   MOCK_ARCH_ESP8266     ESP8266 的 analogWriteFreq / analogWriteRange
+//   MOCK_ARCH_MBED        Arduino mbed 核心（Pico）：每个引脚一个 mbed::PwmOut，中断模式是 PinStatus 枚举
+//   （都不定义）          AVR（Uno）：analogWrite 固定 8 位，cli/abs/min/max 等是宏
 
 #include <math.h>
 #include <stddef.h>
@@ -22,9 +24,13 @@
 #define ARDUINO_ARCH_STM32 1
 #elif defined(MOCK_ARCH_ESP8266)
 #define ARDUINO_ARCH_ESP8266 1
+#elif defined(MOCK_ARCH_MBED)
+#define ARDUINO_ARCH_MBED 1
+#define ARDUINO_ARCH_RP2040 1  // Pico 的 mbed 核心两个都定义
 #endif
 
-#if !defined(MOCK_ESP32_CORE) && !defined(MOCK_ARCH_STM32) && !defined(MOCK_ARCH_ESP8266)
+#if !defined(MOCK_ESP32_CORE) && !defined(MOCK_ARCH_STM32) && !defined(MOCK_ARCH_ESP8266) && !defined(MOCK_ARCH_MBED)
+#define MOCK_ARCH_AVR 1
 // 通用平台按 AVR（Uno）模拟：架构宏，以及 AVR 的 Arduino.h 定义的这几个宏——
 // 库和示例里用了这些名字（比如变量叫 cli）在这里就会编译失败
 #define ARDUINO_ARCH_AVR 1
@@ -40,9 +46,9 @@
 #define INPUT 0x0
 #define OUTPUT 0x1
 #define INPUT_PULLUP 0x2
-#if defined(MOCK_ARCH_STM32)
+#if defined(MOCK_ARCH_STM32) || defined(MOCK_ARCH_MBED)
 // STM32duino 2.x、Arduino mbed（Pico）基于 ArduinoCore-API：attachInterrupt 的模式是 PinStatus 枚举，
-// int 不能隐式转换。mock 在 STM32 下照此声明，这类错误在电脑上就能编出来。
+// int 不能隐式转换。mock 在这两个平台下照此声明，这类错误在电脑上就能编出来。
 enum PinStatus { CHANGE = 1, FALLING = 2, RISING = 3 };
 typedef PinStatus MockIrqMode;
 #else
@@ -204,6 +210,40 @@ inline void analogWrite(uint8_t pin, int value) { mock::recordPwm(pin, static_ca
 #if defined(MOCK_ARCH_STM32)
 inline void analogWriteResolution(int bits) { mock::state().globalBits = static_cast<uint8_t>(bits); }
 inline void analogWriteFrequency(uint32_t freq) { mock::state().globalFreq = freq; }
+#elif defined(MOCK_ARCH_MBED)
+// mbed 核心：analogWrite 第一次用到某个引脚时 new 一个 mbed::PwmOut（500Hz），存在引脚表里
+namespace mbed {
+class PwmOut {
+ public:
+  explicit PwmOut(int pin) : pin_(pin) { period_us(2000); }
+  void period_us(int us) {
+    periodUs_ = us;
+    mock::state().freq[pin_] = us > 0 ? static_cast<uint32_t>(1000000 / us) : 0;
+  }
+  void write(float v) { mock::recordPwm(pin_, static_cast<uint32_t>(v * 65535.0f + 0.5f), 16); }
+  int periodUs() const { return periodUs_; }
+
+ private:
+  int pin_;
+  int periodUs_ = 0;
+};
+}  // namespace mbed
+namespace mock {
+inline mbed::PwmOut*& mbedPwm(int pin) {
+  static mbed::PwmOut* table[kPins] = {};
+  return table[pin];
+}
+inline int& mbedWriteResolution() {
+  static int bits = 8;
+  return bits;
+}
+}  // namespace mock
+inline void analogWriteResolution(int bits) { mock::mbedWriteResolution() = bits; }
+inline void analogWrite(uint8_t pin, int value) {
+  mbed::PwmOut*& pwm = mock::mbedPwm(pin);
+  if (pwm == nullptr) pwm = new mbed::PwmOut(pin);  // 和核心一样不释放
+  pwm->write(static_cast<float>(value) / static_cast<float>((1 << mock::mbedWriteResolution()) - 1));
+}
 #elif defined(MOCK_ARCH_ESP8266)
 inline void analogWriteFreq(uint32_t freq) { mock::state().globalFreq = freq; }
 inline void analogWriteRange(uint32_t range) {
@@ -212,10 +252,12 @@ inline void analogWriteRange(uint32_t range) {
   mock::state().globalBits = bits;
 }
 #endif
+#if !defined(MOCK_ARCH_MBED)
 inline void analogWrite(uint8_t pin, int value) {
   mock::recordPwm(pin, static_cast<uint32_t>(value), mock::state().globalBits);
   mock::state().freq[pin] = mock::state().globalFreq;
 }
+#endif
 #endif
 
 // ---------- 编译示例用的最小 Serial / ADC ----------
