@@ -27,6 +27,16 @@ ARRIVE_CM = 3.0        # go_to 认为已到达的距离
 ALIGN_DEG = 3.0        # go_to 小于这个角度差就不先转向
 
 
+class CalibrationError(ValueError):
+    """标定值不合法（文件损坏、手改错了、量出来是 0）。"""
+
+
+def _positive(name: str, v: object, hi: float) -> float:
+    if isinstance(v, bool) or not isinstance(v, int | float) or not math.isfinite(v) or not 0 < v <= hi:
+        raise CalibrationError(f"{name} 应为 0..{hi:g} 之间的正数，现在是 {v!r}")
+    return float(v)
+
+
 @dataclass
 class Calibration:
     """在 speed 档位下实测的直线速度和原地转向角速度。"""
@@ -35,15 +45,34 @@ class Calibration:
     cm_per_s: float = 30.0
     deg_per_s: float = 120.0
 
+    def __post_init__(self) -> None:
+        # 这些值是除数，也决定车实际走多远：0、负数、NaN 都会让“前进 50cm”变成别的动作
+        speed = _positive("speed", self.speed, 100)
+        if speed != int(speed):
+            raise CalibrationError(f"speed 应为 1..100 的整数，现在是 {self.speed!r}")
+        self.speed = int(speed)
+        self.cm_per_s = _positive("cm_per_s", self.cm_per_s, 1000)
+        self.deg_per_s = _positive("deg_per_s", self.deg_per_s, 7200)
+
     @classmethod
     def load(cls, path: Path) -> Calibration:
-        if path.exists():
+        if not path.exists():
+            return cls()
+        try:
             data = json.loads(path.read_text(encoding="utf-8"))
+            if not isinstance(data, dict):
+                raise CalibrationError("内容应为 JSON 对象")
             return cls(**{k: data[k] for k in ("speed", "cm_per_s", "deg_per_s") if k in data})
-        return cls()
+        except (OSError, ValueError) as e:      # 含 JSONDecodeError、UnicodeDecodeError、CalibrationError
+            raise CalibrationError(
+                f"标定文件 {path} 无效：{e}。请重新运行 wyvern-ai calibrate，或删掉这个文件改用默认值"
+            ) from e
 
     def save(self, path: Path) -> None:
-        path.write_text(json.dumps(asdict(self), ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        """先写临时文件再替换，中途断电或 Ctrl+C 不会留下半个文件。"""
+        tmp = path.with_name(path.name + ".tmp")
+        tmp.write_text(json.dumps(asdict(self), ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        tmp.replace(path)
 
 
 @dataclass
@@ -325,6 +354,9 @@ class Motion:
                 if left <= 0:
                     break
                 status = self.car.drive(x, y, speed, min(left, CHUNK_MS))
+                if self.abort.is_set():
+                    # 急停可能发生在这次请求途中：drive 有可能比停车指令晚到小车，必须再停一次
+                    return MotionResult(False, "aborted", self._ms(start), self.car.stop(), "已被手动停车")
                 if forward and status.blocked:
                     status = self.car.stop()
                     return MotionResult(False, "blocked", elapsed, status, "前方有障碍，已停车")

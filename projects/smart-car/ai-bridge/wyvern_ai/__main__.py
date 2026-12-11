@@ -19,6 +19,7 @@ import threading
 from .car import CarError
 from .motion import Calibration
 from .runtime import Runtime, Settings, build, describe_event
+from .sim import SimCar
 
 
 def _print_event(e) -> None:
@@ -31,7 +32,7 @@ def _run_chat(rt: Runtime, text: str) -> str:
 
     def work() -> None:
         try:
-            out["reply"] = rt.provider.chat(text)
+            out["reply"] = rt.ai.chat(text)
         except Exception as e:  # noqa: BLE001 - 命令行里把任何异常都报出来
             out["reply"] = f"出错：{e}"
 
@@ -50,14 +51,14 @@ def _run_chat(rt: Runtime, text: str) -> str:
 
 
 def _pose_line(rt: Runtime) -> str:
-    if not rt.is_sim:
+    if not isinstance(rt.car, SimCar):
         return ""
     p = rt.car.pose()
     return f"  [模拟器] 位置 ({p['x']}, {p['y']}) cm，朝向 {p['heading']}°"
 
 
 def cmd_chat(rt: Runtime) -> None:
-    print(f"已连接 {rt.settings.car}，模型 {rt.settings.provider}/{rt.provider.model}。")
+    print(f"已连接 {rt.settings.car}，模型 {rt.settings.provider}/{rt.ai.model}。")
     print("输入指令，例如“前进 50 厘米然后右转”。空行退出，Ctrl+C 急停，/reset 清空对话。")
     while True:
         try:
@@ -68,7 +69,7 @@ def cmd_chat(rt: Runtime) -> None:
         if not text:
             break
         if text == "/reset":
-            rt.provider.reset()
+            rt.ai.reset()
             print("  · 已清空对话")
             continue
         reply = _run_chat(rt, text)
@@ -112,13 +113,17 @@ def cmd_look(rt: Runtime, out: str) -> None:
     print(f"已保存 {path}（{len(img.data) // 1024} KB）")
 
 
-def _ask_number(prompt: str) -> float:
+def _ask_number(prompt: str, lo: float, hi: float) -> float:
     while True:
         raw = input(prompt).strip()
         try:
-            return float(raw)
+            v = float(raw)
         except ValueError:
             print("请输入数字")
+            continue
+        if lo <= v <= hi:
+            return v
+        print(f"请输入 {lo:g} 到 {hi:g} 之间的数")
 
 
 def cmd_calibrate(rt: Runtime, seconds: float) -> None:
@@ -129,21 +134,31 @@ def cmd_calibrate(rt: Runtime, seconds: float) -> None:
     print(f"标定使用速度档 {calib.speed}。请把车放在平坦空地上，前方留出 2 米以上。")
     input(f"按回车：车将直行 {seconds:g} 秒 … ")
     rt.motion.run(0, 100, calib.speed, ms)
-    cm = _ask_number("用卷尺量一下车走了多少厘米：")
+    cm = _ask_number("用卷尺量一下车走了多少厘米：", 1, 2000)
     input(f"按回车：车将原地右转 {seconds:g} 秒 … ")
     rt.motion.run(100, 0, calib.speed, ms)
-    deg = _ask_number("估计转了多少度（一整圈 = 360）：")
-    calib.cm_per_s = round(cm / seconds, 1)
-    calib.deg_per_s = round(deg / seconds, 1)
+    deg = _ask_number("估计转了多少度（一整圈 = 360）：", 1, 7200)
+    calib = Calibration(calib.speed, round(cm / seconds, 1), round(deg / seconds, 1))
     calib.save(rt.settings.calibration)
     print(f"已保存到 {rt.settings.calibration}：{calib.cm_per_s} cm/s，{calib.deg_per_s} °/s")
+
+
+def _seconds(raw: str) -> float:
+    try:
+        v = float(raw)
+    except ValueError:
+        raise argparse.ArgumentTypeError("要填数字") from None
+    if not 0.5 <= v <= 10:
+        raise argparse.ArgumentTypeError("要在 0.5 到 10 秒之间")
+    return v
 
 
 def main(argv: list[str] | None = None) -> None:
     defaults = Settings()
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--car", default=defaults.car, help="小车地址，或 sim 使用内置模拟器（默认读 WYVERN_CAR_URL）")
-    common.add_argument("--token", default=defaults.token, help="固件里设置的 API_TOKEN")
+    common.add_argument("--token", default=defaults.token,
+                        help="固件里设置的 API_TOKEN（建议用环境变量 WYVERN_CAR_TOKEN：命令行参数别人用 ps 能看到）")
     common.add_argument("--provider", default=defaults.provider, choices=["claude", "openai", "ollama", "local"],
                         help="claude = 云端 Claude；openai/ollama/local = OpenAI 兼容接口（默认本地 Ollama）")
     common.add_argument("--model", default=defaults.model, help="模型名，留空用默认")
@@ -164,7 +179,7 @@ def main(argv: list[str] | None = None) -> None:
     p_look = sub.add_parser("look", parents=[common], help="拍一张照片")
     p_look.add_argument("--out", default="", help="保存路径，默认 look.jpg / look.png")
     p_cal = sub.add_parser("calibrate", parents=[common], help="标定速度")
-    p_cal.add_argument("--seconds", type=float, default=2.0)
+    p_cal.add_argument("--seconds", type=_seconds, default=2.0, help="每段测量跑多少秒，0.5..10，默认 2")
 
     args = parser.parse_args(argv)
     settings = Settings(
@@ -173,7 +188,10 @@ def main(argv: list[str] | None = None) -> None:
         api_key=defaults.api_key, camera=args.camera, camera_token=defaults.camera_token,
     )
     needs_model = args.cmd in ("chat", "web", "say")
-    rt = build(settings, with_provider=needs_model, on_event=_print_event if args.cmd != "web" else None)
+    try:
+        rt = build(settings, with_provider=needs_model, on_event=_print_event if args.cmd != "web" else None)
+    except ValueError as e:          # 地址写错、标定文件损坏等配置问题：给一句能照着改的话，不打印调用栈
+        sys.exit(str(e))
 
     try:
         if args.cmd == "chat":

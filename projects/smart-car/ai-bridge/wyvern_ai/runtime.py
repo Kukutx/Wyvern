@@ -12,6 +12,7 @@ from pathlib import Path
 from .camera import Camera, HttpCamera, SimCamera
 from .car import Car, HttpCar
 from .motion import Calibration, Motion
+from .providers import Provider
 from .sim import SimCar
 from .tools import Toolbox, ToolEvent
 
@@ -40,11 +41,18 @@ class Runtime:
     car: Car
     motion: Motion
     toolbox: Toolbox
-    provider: object | None = None
+    provider: Provider | None = None
 
     @property
     def is_sim(self) -> bool:
         return isinstance(self.car, SimCar)
+
+    @property
+    def ai(self) -> Provider:
+        """需要模型的命令用这个；build(with_provider=False) 之后调用说明代码写错了。"""
+        if self.provider is None:
+            raise RuntimeError("没有加载模型：build() 时传了 with_provider=False")
+        return self.provider
 
 
 def make_car(settings: Settings) -> Car:
@@ -63,7 +71,7 @@ def make_camera(settings: Settings, car: Car) -> Camera | None:
     return None
 
 
-def make_provider(settings: Settings, toolbox: Toolbox):
+def make_provider(settings: Settings, toolbox: Toolbox) -> Provider:
     """按需导入，只装了一种 SDK 也能用另一种。"""
     if settings.provider == "claude":
         from .providers.claude import DEFAULT_MODEL, ClaudeProvider

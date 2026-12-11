@@ -113,7 +113,7 @@ PAGE = r"""<!DOCTYPE html>
 </script>
 </body>
 </html>
-"""
+"""  # noqa: E501 内嵌网页，长行是 CSS/HTML
 
 
 def make_handler(rt: Runtime):
@@ -188,7 +188,7 @@ def make_handler(rt: Runtime):
 
 def serve(rt: Runtime, host: str = "127.0.0.1", port: int = 8765) -> None:
     server = ThreadingHTTPServer((host, port), make_handler(rt))
-    shown = "localhost" if host in ("127.0.0.1", "0.0.0.0") else host
+    shown = "localhost" if host in ("127.0.0.1", "0.0.0.0") else host  # noqa: S104 只是比较地址，不是绑定
     print(f"AI 网关已启动：http://{shown}:{port}  （Ctrl+C 退出）")
     try:
         server.serve_forever()

@@ -96,13 +96,13 @@ def test_http_car_old_firmware_without_info():
 
 
 def test_http_car_token_only_in_header():
-    server, seen = fake_firmware(token="s3cret")
+    server, seen = fake_firmware(token="s3cret")  # noqa: S106 测试用的假口令
     url = f"http://127.0.0.1:{server.server_address[1]}"
     try:
         with pytest.raises(CarError, match="401"):
             HttpCar(url).status()
-        assert HttpCar(url, token="s3cret").status().ip == "192.168.1.50"
-        path, query, headers = seen[-1]
+        assert HttpCar(url, token="s3cret").status().ip == "192.168.1.50"  # noqa: S106 测试用的假口令
+        _path, query, headers = seen[-1]
         assert "token" not in query and headers.get("X-Token") == "s3cret"
         assert headers.get(CLIENT_HEADER) == "1"
     finally:
@@ -136,7 +136,7 @@ def test_http_camera_capture_with_token():
     threading.Thread(target=server.serve_forever, daemon=True).start()
     url = f"http://127.0.0.1:{server.server_address[1]}"
     try:
-        img = HttpCamera(url, token="s3cret").capture()
+        img = HttpCamera(url, token="s3cret").capture()  # noqa: S106 测试用的假口令
         assert img.media_type == "image/jpeg" and img.data == jpeg
         assert seen[-1] == ("/capture", "s3cret")
         with pytest.raises(CarError, match="口令"):

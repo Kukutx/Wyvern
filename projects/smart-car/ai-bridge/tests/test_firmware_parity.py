@@ -105,12 +105,14 @@ def harness(tmp_path_factory):
     exe = d / "harness"
     # 与固件相同按 C++11 编译
     cmd = [gxx, "-std=c++11", "-O1", "-Wall", "-Wextra", "-Werror", f"-I{LIB_SRC}", str(src), "-o", str(exe)]
-    built = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    built = subprocess.run(cmd, capture_output=True, text=True, check=False)  # noqa: S603 命令由测试自己拼出，不含外部输入
     if built.returncode:
         pytest.fail(f"编译固件逻辑失败：\n{built.stderr}")
 
     def run(lines: list[str]) -> list[str]:
-        out = subprocess.run([str(exe)], input="\n".join(lines) + "\n", capture_output=True, text=True, check=True)
+        out = subprocess.run(  # noqa: S603 运行刚编译的测试程序
+            [str(exe)], input="\n".join(lines) + "\n", capture_output=True, text=True, check=True
+        )
         return out.stdout.split("\n")[: len(lines)]
 
     return run
