@@ -75,7 +75,7 @@ jobs:
           print("secrets_example=" + (sketch + "/secrets.example.h" if preset["wifi"] else ""))
           print("sim_env=" + ("sim" if preset["velxio_kind"] else ""))
           PY
-      - uses: ./.github/actions/firmware
+      - uses: $/.github/actions/firmware  # 同仓库写法：取正在运行的这次提交里的复合动作
         with:
           project: ${{ steps.gen.outputs.project }}
           envs: ${{ matrix.board }}
