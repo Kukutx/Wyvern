@@ -1,0 +1,662 @@
+# Wyvern 0.2.0 接口文档
+
+<!-- 本文件由 tools/gen_lib_api.py 从 src/ 的头文件注释生成，请改头文件后重新生成，不要手改。 -->
+
+所有内容在命名空间 `wyvern::` 里。草图里 `#include <Wyvern.h>` 即可全部使用；单元测试可以只包含单个头文件。
+
+## 目录
+
+**纯逻辑（不依赖 Arduino，可在电脑上测试）**
+
+- [wyvern_numeric.h](#wyvern_numerich)：clamp、死区、斜坡、区间映射
+- [wyvern_timing.h](#wyvern_timingh)：Every 周期任务、Lease 指令有效期、Debouncer 消抖、Blinker 闪灯
+- [wyvern_filter.h](#wyvern_filterh)：Ema 滑动平均、MedianFilter 中值滤波、Hysteresis 迟滞比较
+- [wyvern_pid.h](#wyvern_pidh)：Pid 控制器
+- [wyvern_text.h](#wyvern_texth)：LineReader 按行读串口、parseInts 解析逗号分隔整数
+- [wyvern_diff_drive.h](#wyvern_diff_driveh)：两轮差速：摇杆混控、障碍拦截、斜坡
+- [wyvern_drive_goal.h](#wyvern_drive_goalh)：DriveGoal：码盘闭环走准距离 / 角度
+- [wyvern_odometry.h](#wyvern_odometryh)：Pose 里程计、脉冲与距离 / 角度换算
+- [wyvern_line_follow.h](#wyvern_line_followh)：三路红外循迹决策
+- [wyvern_battery.h](#wyvern_batteryh)：分压换算、电量分级、锂电剩余电量
+- [wyvern_thermistor.h](#wyvern_thermistorh)：NTC 热敏电阻：ADC 读数换算阻值、B 值 / Steinhart-Hart 换算温度
+- [wyvern_log.h](#wyvern_logh)：Logger 分级日志（带时间戳、可截断）、RateLimiter 限频
+- [wyvern_cli.h](#wyvern_clih)：CommandLine 串口命令表、参数严格解析
+- [wyvern_scheduler.h](#wyvern_schedulerh)：Scheduler 多个周期任务（可增删、暂停、改周期）
+
+**纯逻辑 + 硬件封装（逻辑部分可在电脑上测试，Arduino 下多出右边的类）**
+
+- [wyvern_button.h](#wyvern_buttonh)：ButtonLogic 单击 / 双击 / 长按 / 连发 → Button
+- [wyvern_quadrature.h](#wyvern_quadratureh)：QuadratureDecoder 正交解码 → RotaryEncoder（中断或轮询）
+- [wyvern_stepper.h](#wyvern_stepperh)：StepPlanner 梯形加减速步进规划 → Stepper（step/dir、四线）
+
+**硬件（需要 Arduino 框架）**
+
+- [wyvern_pwm.h](#wyvern_pwmh)：PwmOut 跨平台 PWM（可设频率、分辨率）
+- [wyvern_hbridge.h](#wyvern_hbridgeh)：HBridgeMotor：TB6612、L298N、DRV8833 等直流电机驱动
+- [wyvern_hcsr04.h](#wyvern_hcsr04h)：HcSr04：非阻塞超声波测距
+- [wyvern_pulse_counter.h](#wyvern_pulse_counterh)：PulseCounter：码盘、霍尔、流量计脉冲计数
+- [wyvern_servo.h](#wyvern_servoh)：ServoOut：50Hz 舵机输出
+
+## wyvern_numeric.h
+
+整数与浮点的小工具：限幅、死区、斜坡、区间映射。不依赖 Arduino，可在电脑上单测；只用 C++11，AVR 也能编译。注意：AVR 的 Arduino.h 把 abs/min/max/constrain/round 定义成宏，这里的函数都避开这些名字。
+
+- `template <class T> constexpr T clamp(T v, T lo, T hi)`
+- `template <class T> constexpr T absOf(T v)`
+- `template <class T> constexpr int signOf(T v)`：正数返回 1，负数返回 -1，0 返回 0
+- `inline int applyDeadzone(int v, int deadzone, int range = 100)`：去掉中心死区，并把剩余行程重新拉满到 0..range，出死区时不会跳变。输入先限幅到 -range..range。
+- `inline int rampToward(int current, int target, int step)`：每次调用向 target 靠近最多 step（step <= 0 时直接到位），用于软起步、软停车。
+- `inline long mapRange(long v, long inLo, long inHi, long outLo, long outHi)`：线性映射并限幅到输出区间；输入区间为空时返回 outLo。与 Arduino 的 map() 不同：结果不会超出输出区间，也不会除以 0，中间结果也不会溢出（按 32 位 long 设计：各量的差不超过 2^32，乘积用无符号 64 位算）。
+- `inline float mapRangef(float v, float inLo, float inHi, float outLo, float outHi)`
+
+## wyvern_timing.h
+
+非阻塞定时：周期任务（Every）、带有效期的指令（Lease）、按键消抖（Debouncer）、状态灯闪烁（Blinker）。时间由调用方传入（通常是 millis()），不依赖 Arduino，可在电脑上单测。全部用 uint32_t 减法比较，millis() 约 49.7 天回绕一次也不会出错。
+
+### `class Every`
+
+周期触发：if (tick.due(millis())) { ... } 落后不超过一个周期时按固定节拍补齐（不累积漂移）；落后更多时从当前时刻重新计时，不连发。
+
+- `explicit Every(uint32_t periodMs, bool fireFirst = true)`
+- `bool due(uint32_t now)`
+- `void restart(uint32_t now)`：从 now 开始重新计时；下一次在 now + period 触发
+- `void setPeriod(uint32_t periodMs)`
+- `uint32_t period() const`
+
+### `class Lease`
+
+有效期：收到指令时 grant(now, ms)，控制循环里用 active(now) 判断是否还该执行。过期即失效，用来实现“断联自动停车”这类兜底。
+
+- `void grant(uint32_t now, uint32_t durationMs)`
+- `void revoke()`
+- `bool active(uint32_t now)`：非 const：发现过期时顺手清掉标志，这样即使 millis() 回绕也不会“复活”
+- `uint32_t remaining(uint32_t now)`
+
+### `class Debouncer`
+
+消抖：原始电平连续稳定 stableMs 后才认为状态改变。if (btn.update(digitalRead(PIN) == LOW, millis()) && btn.rose()) { ... 按下 ... }
+
+- `explicit Debouncer(uint16_t stableMs = 20, bool initial = false)`
+- `bool update(bool raw, uint32_t now)`：稳定状态发生变化时返回 true
+- `bool state() const`
+- `bool rose() const`：本次 update 由 false 变 true
+- `bool fell() const`：本次 update 由 true 变 false
+
+### `class Blinker`
+
+闪烁图案：pattern 的低 length 位从低到高依次表示每个时隙亮(1)或灭(0)，每个时隙 slotMs。Blinker led = Blinker::slow();  digitalWrite(LED, led.level(millis()));
+
+- `Blinker(uint32_t pattern = 0, uint8_t length = 1, uint16_t slotMs = 100)`
+- `void set(uint32_t pattern, uint8_t length, uint16_t slotMs)`
+- `bool level(uint32_t now) const`
+- `static Blinker off()`
+- `static Blinker on()`
+- `static Blinker slow()`：1 Hz：等待连接
+- `static Blinker fast()`：5 Hz：错误、注意
+- `static Blinker heartbeat()`：两短闪一停：运行中
+
+## wyvern_filter.h
+
+传感器读数处理：指数滑动平均（Ema）、中值滤波（MedianFilter）、迟滞比较（Hysteresis）。不依赖 Arduino，可在电脑上单测。
+
+### `class Ema`
+
+指数滑动平均：alpha 越小越平滑、响应越慢。第一个样本直接作为初值。
+
+- `explicit Ema(float alpha = 0.2f)`
+- `float update(float x)`
+- `void setAlpha(float alpha)`
+- `void reset()`
+- `float value() const`
+- `bool primed() const`
+
+### `template <class T, size_t N> class MedianFilter`
+
+滑动窗口中值：去掉偶发的跳变值（超声波、红外测距常见）。N 建议取奇数，3 或 5 就够。窗口未满时取已有样本的中值。
+
+- `T update(T x)`
+- `T value() const`
+- `void reset()`
+- `size_t size() const`
+
+### `class Hysteresis`
+
+迟滞比较：高于 high 变为 true，低于 low 变为 false，中间保持不变，避免在阈值附近来回抖动。例：土壤湿度低于 30% 开泵、高于 45% 关泵 → Hysteresis dry(30, 45) 再取反。
+
+- `Hysteresis(float low, float high, bool initial = false)`
+- `bool update(float v)`
+- `bool state() const`
+- `void force(bool s)`
+
+## wyvern_pid.h
+
+PID 控制器：测速闭环、温控、舵机跟随等通用。- 微分作用在测量值上（不是误差），改设定值时输出不会突跳；- 积分项限幅在输出范围内，饱和时不会越积越多（抗积分饱和）；- dt 由调用方传入（秒），控制周期不固定也能用。不依赖 Arduino，可在电脑上单测。
+
+### `class Pid`
+
+- `Pid(float kp, float ki, float kd, float outMin, float outMax)`
+- `float update(float setpoint, float measured, float dtS)`
+- `void reset(float integral = 0.0f)`：清空积分和微分历史；目标切换或电机重新起步时调用
+- `void setGains(float kp, float ki, float kd)`
+- `void setOutputLimits(float outMin, float outMax)`
+- `float output() const`
+- `float integral() const`
+
+## wyvern_text.h
+
+文本指令：按行读取串口等字符流（LineReader），解析逗号分隔的整数（parseInts）。不依赖 Arduino：LineReader::poll 接受任何有 available()/read() 的对象（Serial、WiFiClient……）。
+
+### `template <size_t N> class LineReader`
+
+定长缓冲区按行读取，不用 String，不分配堆内存。支持 \n、\r、\r\n 结尾；超长的行整行丢弃并置 overflowed()，不会把半截当成指令。
+
+- `bool feed(char c)`：喂一个字符；凑满一行时返回 true，此时用 line() 取（不含换行）
+- `template <class Stream> bool poll(Stream& s)`：读到一整行就返回 true（其余字符留给下次）；没有完整的行返回 false
+- `const char* line() const`
+- `char* line()`：可写版本：下一次 feed / poll 之前有效，CommandLine::dispatch 可以直接在上面就地拆分
+- `bool overflowed() const`：上一行是否因超长被丢弃
+
+- `inline int parseInts(const char* s, int* out, int maxCount, char sep = ',')`：解析 "0, 100,70,1" 这类以 sep 分隔的十进制整数，写入 out。字段前后可以有空格或制表符（sep 本身是空格或制表符时，它只当分隔符）。返回解析到的个数；格式不对（空字段、非数字、超过 maxCount 个、数值超出 int 范围）返回 -1。
+
+## wyvern_diff_drive.h
+
+两轮差速底盘的纯计算逻辑：摇杆 → 左右轮占空比、前方障碍拦截、软起步。不依赖 Arduino，可在电脑上单测。占空比统一用 -255..255（正数前进），与 HBridgeMotor::set() 的输入一致。
+
+### `struct Wheels`
+
+- `int left`：-255..255，正数前进
+- `int right`
+
+- `inline bool operator==(const Wheels& a, const Wheels& b)`
+- `inline bool operator!=(const Wheels& a, const Wheels& b)`
+
+### `struct DriveLimits`
+
+- `int deadzone`：摇杆死区，0..99（输入范围 -100..100）
+- `int maxDuty`：速度档 100% 时的最大占空比，0..255
+- `int minDuty`：电机克服静摩擦的最小占空比；非 0 输出至少这么大
+
+- `inline int pctToDuty(int pct, int topDuty, int minDuty)`：0..100 的轮速百分比 → 占空比；非 0 时至少 minDuty，保证电机能起步
+- `inline Wheels arcadeMix(int x, int y, int speedPct, const DriveLimits& lim)`：单摇杆混控（arcade）：x 右为正、y 前为正，范围 -100..100；speedPct 为速度档 0..100。左 = y + x，右 = y - x，超过 100 时按比例缩小，保持转弯半径不变。
+- `inline Wheels tankMix(int left, int right, int speedPct, const DriveLimits& lim)`：双摇杆（tank）：左右轮各给 -100..100
+- `inline bool isNetForward(Wheels w)`：净前进：两轮合速度向前（原地转向、后退都不算）
+- `inline Wheels blockForward(Wheels w, bool blocked)`：前方有障碍时禁止净前进；后退和原地转向（左右轮反向）不受影响
+- `inline Wheels rampToward(Wheels current, Wheels target, int step)`：两轮各自向目标靠近最多 step
+
+## wyvern_drive_goal.h
+
+码盘闭环动作：两轮差速底盘按脉冲数走准距离 / 角度。纯逻辑，可在电脑上单测。
+
+单路码盘（如 HC-020K）分不出正反转，方向取自下发的指令。直行时用左右轮脉冲差做比例修正让车走直；接近目标时减速，减少冲过头；超时、堵转（一段时间没有新脉冲）自动结束。
+
+```cpp
+wyvern::DriveGoal goal;
+goal.start(DriveGoal::Straight, +1, ticksForDistance(50, mpt), 150, left.count(), right.count(), millis(), 5000);
+每个控制周期：Wheels w = goal.step(left.count(), right.count(), millis(), params);
+```
+
+### `struct DriveGoalParams`
+
+- `int minDuty = 70`：低于它轮子转不动
+- `long slowTicks = 12`：距目标还剩这么多脉冲时开始减速
+- `int kpX10 = 8`：直行纠偏：每差 1 个脉冲修正 0.8 占空比
+- `uint32_t stallMs = 600`：这么久没有新脉冲视为堵转
+
+### `class DriveGoal`
+
+- `static const char* stateName(State s)`
+- `void start(Kind kind, int dir, long targetTicks, int duty, long ticksL, long ticksR, uint32_t now, uint32_t timeoutMs)`：dir：直行 +1 前进 / -1 后退；原地转 +1 右转 / -1 左转。targetTicks 为每个轮子要走的脉冲数。
+- `Wheels step(long ticksL, long ticksR, uint32_t now, const DriveGoalParams& p)`：每个控制周期调用一次，返回左右轮目标占空比；达成或出错时更新状态并返回 0
+- `void cancel(State why)`：只结束正在执行的动作；已结束的保留原因
+- `int progressPermille(long ticksL, long ticksR) const`：已完成的比例 0..1000
+- `bool running() const`
+- `bool forward() const`：直行前进时才需要避障拦截
+- `Kind kind() const`
+- `State state() const`
+- `int dir() const`
+- `long target() const`
+- `uint32_t startMs() const`
+
+#### `enum Kind : uint8_t`
+
+- `None`
+- `Straight`
+- `Spin`
+
+#### `enum State : uint8_t`
+
+- `Idle`
+- `Running`
+- `Done`
+- `Blocked`
+- `Timeout`
+- `Stalled`
+- `Cancelled`
+
+## wyvern_odometry.h
+
+两轮差速里程计：由左右轮走过的距离推算位置和朝向。纯逻辑，可在电脑上单测。坐标约定：起点为原点，起始车头朝 +y；heading 为相对 +y 的顺时针角度（度，0..360）。距离单位：轮子与轮距用 mm（量具常用），位置用 cm。
+
+### `struct Pose`
+
+- `float x = 0.0f`：cm
+- `float y = 0.0f`：cm
+- `float heading = 0.0f`：度，0..360，顺时针
+
+- `inline float mmPerTick(float wheelDiameterMm, int ticksPerRev)`：每个脉冲对应的轮子行程（mm）。ticksPerRev 按实际计数的边沿算：20 槽码盘上下沿都计就是 40。
+- `inline long ticksForDistance(float cm, float mmPerTickV)`：走 cm 厘米需要的脉冲数（四舍五入，不分方向）
+- `inline long ticksForSpin(float deg, float trackMm, float mmPerTickV)`：原地转 deg 度时每个轮子需要的脉冲数：轮子沿半径为轮距一半的圆弧走
+- `inline float wrap360(float deg)`：把角度归一到 [0, 360)。用 fmodf，输入再大也不会循环很多次。
+- `inline float angleDiff(float to, float from)`：两个角度之差，归一到 (-180, 180]：从 from 转到 to，正数右转
+- `inline void integrate(Pose& p, float dLeftMm, float dRightMm, float trackMm)`：dLeftMm / dRightMm 带符号（前进为正）。用中点朝向积分，转弯时误差更小。
+
+## wyvern_line_follow.h
+
+三路红外循迹的转向决策。纯逻辑，可在电脑上单测。输入三个传感器“是否在线上”，输出摇杆量 (x, y)，交给 arcadeMix() 混控。
+
+### `struct LineDecision`
+
+- `int x`：-100..100，右为正
+- `int y`：-100..100，前为正
+- `int8_t lastSide`：最近一次看到线在哪边：-1 左，0 中，+1 右
+- `bool lost`：三路都没看到线
+
+- `inline LineDecision lineSteer(bool left, bool center, bool right, int8_t lastSide, int turn = 60, int cruise = 70)`：turn：偏线时的修正量；cruise：偏线时的前进量（正中时全速 100）
+
+## wyvern_battery.h
+
+电池电压：分压换算、带回差的电量分级、锂电池剩余电量估算。纯逻辑，可在电脑上单测。电池经分压电阻接到 ADC：Vadc = Vbat × Rlow / (Rhigh + Rlow)。平滑读数用 filter.h 里的 Ema。
+
+### `enum class BatteryLevel : uint8_t`
+
+- `Unknown`
+- `Ok`
+- `Low`
+- `Critical`
+
+- `inline const char* batteryLevelName(BatteryLevel l)`
+- `inline float batteryVolts(uint32_t adcMilliVolts, float rHigh, float rLow)`：ADC 读到的毫伏数 → 电池电压（伏）。ESP32 用 analogReadMilliVolts() 得到已校准的毫伏数。
+- `inline BatteryLevel classifyBattery(float v, BatteryLevel prev, float low, float critical, float hysteresis)`：带回差的分级：进入 Low / Critical 后要回升 hysteresis 伏才解除，避免在阈值附近来回跳。低于 1V 视为没接电池检测。
+- `inline int liIonPercent(float volts, int cells = 1)`：锂离子 / 锂聚合物电池（3.7V 标称）静置电压 → 剩余电量 0..100。cells 为串联节数。负载下电压会偏低，只适合作粗略提示。
+
+## wyvern_thermistor.h
+
+NTC 热敏电阻测温。纯计算，不依赖 Arduino。
+
+常见接法：3.3V（或 5V）→ 串联电阻 → ADC 引脚 → NTC → GND（ntcToGround = true）。串联电阻取 NTC 在常用温度下的阻值（10k NTC 配 10k）时，这一段温度的分辨率最好。
+
+```cpp
+float r = wyvern::ntcResistance(analogRead(A0), 4095, 10000.0f);
+float c = wyvern::ntcCelsiusBeta(r, 10000.0f, 3950.0f);  // 25°C 时 10kΩ，B 值 3950（看规格书）
+```
+
+引脚悬空（NTC 断线）或被短路时返回 NAN，用 isnan() 判断。
+
+- `inline float ntcResistance(int adc, int adcMax, float seriesOhm, bool ntcToGround = true)`：由 ADC 读数算 NTC 阻值（Ω）。adcMax：满量程读数（10 位 1023，12 位 4095）
+- `inline float ntcCelsiusBeta(float rOhm, float r0Ohm, float beta, float t0Celsius = 25.0f)`：B 值公式：1/T = 1/T0 + ln(R/R0)/B。0~100°C 内误差一般在 1°C 以内
+- `inline float ntcCelsiusSteinhart(float rOhm, float a, float b, float c)`：Steinhart–Hart 公式：1/T = A + B·ln(R) + C·ln(R)³。系数由三个温度点标定得到，宽温区更准
+
+## wyvern_log.h
+
+分级日志与限频。不依赖 Arduino：输出对象只要有 print(const char*)（Serial、WiFiClient、测试里的假对象都行）。
+
+```cpp
+wyvern::Logger<Print> logger(Serial, wyvern::LogLevel::Info);  // Arduino 下默认用 millis() 打时间戳
+logger.info("wifi", "已连接，IP %s", ip);       // [  12.345] I wifi: 已连接，IP 192.168.1.8
+logger.debug("pid", "err=%d", err);              // 级别低于 Info，不输出，也不做格式化
+```
+
+格式化用 vsnprintf，单条超过缓冲区（默认 128 字节）的部分截掉。AVR（Uno 等）的 printf 不支持 %f，浮点数先乘倍数转成整数再打。
+
+RateLimiter 用来压住刷屏的消息：同一类消息每 periodMs 最多放行一次，并记下中间省略了多少条。
+
+- `typedef uint32_t (*ClockMsFn)()`
+- `inline uint32_t clockMs()`（需要 Arduino）：各核心 millis() 的返回类型不一样（unsigned long / uint32_t，ESP32 2.x 上两者还不是同一类型），函数指针不能混用，统一包一层
+- `inline ClockMsFn defaultLogClock()`
+
+### `enum class LogLevel : uint8_t`
+
+- `Error`
+- `Warn`
+- `Info`
+- `Debug`
+- `Off`
+
+- `inline char logLevelLetter(LogLevel l)`
+
+### `template <class Out, size_t N = 128> class Logger`
+
+分级日志。Out：输出对象类型（Arduino 上用 Print，Serial、WiFiClient 都是它的子类）；N：单条缓冲区字节数（栈上）
+
+- `explicit Logger(Out& out, LogLevel level = LogLevel::Info, ClockMsFn clock = defaultLogClock())`：clock：返回毫秒数的函数，用于时间戳。Arduino 下默认是 wyvern::clockMs（即 millis()），电脑上默认不打；传 nullptr 不打时间戳
+- `void setLevel(LogLevel level)`
+- `LogLevel level() const`
+- `bool enabled(LogLevel l) const`
+- `void error(const char* tag, const char* fmt, ...)`：按 printf 格式写一条日志，自动加时间戳、级别字母、tag 和换行；级别不够时直接返回，不做格式化
+- `void warn(const char* tag, const char* fmt, ...)`
+- `void info(const char* tag, const char* fmt, ...)`
+- `void debug(const char* tag, const char* fmt, ...)`
+- `void vlog(LogLevel l, const char* tag, const char* fmt, va_list ap)`：已有 va_list 时用它（例如自己再包一层可变参数函数）
+
+### `class RateLimiter`
+
+限频：同一类消息每 periodMs 最多放行一次
+
+- `explicit RateLimiter(uint32_t periodMs)`
+- `bool allow(uint32_t now)`：放行时返回 true；被压住的次数累计到 suppressed()，放行后清零前可以先读出来打印
+- `uint16_t suppressed() const`：上一次放行之前被压住了多少条
+
+## wyvern_cli.h
+
+串口命令行：一行一条命令，按空格拆成参数，查表调用处理函数。不依赖 Arduino，不分配堆内存。和 wyvern_text.h 的 LineReader 配合：
+
+```cpp
+void cmdLed(int argc, char** argv) { ... }      // argv[0] 是命令名本身
+const wyvern::Command kCommands[] = {
+  {"led", "led <0|1>  开关板载 LED", cmdLed},
+  {"speed", "speed <0..100>  设置速度", cmdSpeed},
+};
+wyvern::CommandLine cli(kCommands, sizeof(kCommands) / sizeof(kCommands[0]));
+wyvern::LineReader<64> reader;
+
+void loop() {
+  if (reader.poll(Serial) && cli.dispatch(reader.line()) == wyvern::CommandLine::Unknown) {
+    cli.printHelp(Serial);   // dispatch 就地拆分这一行；LineReader 下次读入前不再用它
+  }
+}
+```
+
+参数解析用 parseLongArg / parseFloatArg：格式不对、超出范围、带多余字符都返回 false，不做猜测式修正。
+
+### `struct Command`
+
+- `const char* name`
+- `const char* help`：一行用法说明，printHelp 原样打印
+- `void (*fn)(int argc, char** argv)`
+
+### `class CommandLine`
+
+- `static const uint8_t kMaxArgs = 8`
+- `CommandLine(const Command* table, uint8_t count)`
+- `Result dispatch(char* line)`：就地拆分 line（把分隔的空格改成 '\0'），找到命令就调用。命令名区分大小写
+- `const Command* find(const char* name) const`
+- `template <class Out> void printHelp(Out& out) const`：每条命令打印一行 help；Out 只要有 print(const char*)
+
+#### `enum Result : uint8_t`
+
+- `Ok`
+- `Empty`
+- `Unknown`
+- `TooManyArgs`
+
+- `inline bool parseLongArg(const char* s, long lo, long hi, long* out)`：严格解析十进制整数：可带正负号，整串都必须是数字（不接受空白），且在 [lo, hi] 内
+- `inline bool parseFloatArg(const char* s, float lo, float hi, float* out)`：严格解析小数（如 "1.5"、"-0.25"、"3"、"1e3"），在 [lo, hi] 内。不接受空白、十六进制、inf、nan，超出 float 表示范围（如 "1e999"）也算失败
+
+## wyvern_scheduler.h
+
+协作式定时任务：把“每 50ms 读传感器、每 1s 发状态”这类事情登记进来，loop() 里调用 run()。不依赖 Arduino、不用中断、不分配堆内存；任务函数要尽快返回（不要在里面 delay）。
+
+```cpp
+wyvern::Scheduler<4> tasks;
+void readSensors() { ... }
+void setup() { tasks.every(50, readSensors); tasks.every(1000, sendStatus); }
+void loop() { tasks.run(millis()); }
+```
+
+节拍与 Every 一致：落后不超过一个周期时按固定节拍补齐，落后更多时从当前时刻重新计时，不连发。maxLateMs() 记录任务实际执行比计划晚了多少，用来发现 loop() 里有阻塞的代码。
+
+### `template <uint8_t N> class Scheduler`
+
+- `typedef void (*TaskFn)()`
+- `int8_t every(uint32_t periodMs, TaskFn fn, bool runNow = true)`：登记周期任务，返回任务编号；没有空位返回 -1。runNow：第一次 run() 就执行，否则等一个周期
+- `void remove(int8_t id)`
+- `void setEnabled(int8_t id, bool on)`：停用后不执行；重新启用时从下一次 run() 起重新计时
+- `void setPeriod(int8_t id, uint32_t periodMs)`
+- `bool enabled(int8_t id) const`
+- `uint8_t run(uint32_t now)`：执行所有到期的任务，返回本次执行了几个
+- `uint32_t maxLateMs() const`
+- `void resetStats()`
+
+## wyvern_button.h
+
+按键：消抖后识别单击、双击、长按和长按连发。
+
+ButtonLogic 是纯逻辑（喂“是否按下”和时间，吐事件），可在电脑上测试；Button 在它外面包了一层引脚读取，默认按键接 GND、用内部上拉（按下为低电平）。
+
+```cpp
+wyvern::Button btn(4);
+void setup() { btn.begin(); }
+void loop() {
+  switch (btn.update(millis())) {
+    case wyvern::ButtonLogic::Click: ...; break;
+    case wyvern::ButtonLogic::LongPress: ...; break;
+    default: break;
+  }
+}
+```
+
+### `class ButtonLogic`
+
+- `explicit ButtonLogic(uint16_t debounceMs = 20, uint16_t doubleClickMs = 0, uint16_t longPressMs = 800, uint16_t repeatMs = 0)`：debounceMs：消抖时间；doubleClickMs：两次单击的最大间隔，0 = 不识别双击（单击无延迟）；longPressMs：长按门槛，0 = 不识别长按；repeatMs：长按后的连发间隔，0 = 不连发
+- `Event update(bool down, uint32_t now)`：每次 loop() 调用。一次最多返回一个事件
+- `bool pressed() const`
+- `uint32_t heldMs(uint32_t now) const`：当前这次按住了多久（没按住为 0）
+
+#### `enum Event : uint8_t`
+
+- `None`
+- `Pressed`：刚按下（消抖后）
+- `Released`：松开；识别双击时，单击要等双击窗口过去才报 Click
+- `Click`：单击。doubleClickMs 为 0 时在松开那一刻报，代替 Released
+- `DoubleClick`：第二次松开时报
+- `LongPress`：按住达到 longPressMs，只报一次；之后松开只报 Released，不再算单击
+- `Repeat`：长按后每隔 repeatMs 报一次（repeatMs 为 0 时不报），用来连续调数值
+
+### `class Button : public ButtonLogic`（需要 Arduino）
+
+- `explicit Button(uint8_t pin, bool activeLow = true, bool pullup = true, uint16_t debounceMs = 20, uint16_t doubleClickMs = 0, uint16_t longPressMs = 800, uint16_t repeatMs = 0)`：activeLow：按下时为低电平（按键接 GND，最常见）；pullup：用芯片内部上拉，外面不用接电阻
+- `void begin()`
+- `Event update(uint32_t now)`
+
+## wyvern_quadrature.h
+
+正交编码器：旋钮（EC11 等）、带 AB 相的电机编码器。
+
+QuadratureDecoder 是纯逻辑：查表把 A、B 两相的电平变化换成 +1 / -1，抖动产生的非法跳变不计数。RotaryEncoder 在 A、B 两个引脚上都挂 CHANGE 中断（引脚不支持中断时由 update() 轮询），带定位手感的旋钮每“咔哒”一格通常是 4 个跳变，用 detents() 读格数。
+
+```cpp
+wyvern::RotaryEncoder knob(32, 33);
+void setup() { knob.begin(); }
+void loop() {
+  knob.update();                       // 中断模式下什么也不做，可以一直调用
+  int d = knob.readDetentDelta();      // 自上次读取以来转了几格，顺时针为正
+}
+```
+
+### `class QuadratureDecoder`
+
+- `int8_t update(bool a, bool b)`：喂入当前 A、B 电平，返回这一步的方向：+1、-1 或 0（没变化或非法跳变）
+- `void reset(bool a, bool b)`
+- `uint16_t errors() const`：两相同时跳变的次数：偶尔有是抖动，持续增长说明转太快或接线有问题
+
+- `inline long countToDetents(long count, uint8_t stepsPerDetent)`：跳变数换成格数：向零取整，正反转对称
+
+### `class RotaryEncoder`（需要 Arduino）
+
+- `RotaryEncoder(uint8_t pinA, uint8_t pinB, uint8_t stepsPerDetent = 4)`：stepsPerDetent：每格跳变数，EC11 一般是 4；电机编码器按 1 用 count()。方向反了就把 A、B 引脚对调
+- `bool begin(bool pullup = true)`：pullup：EC11 旋钮公共端接 GND 时用内部上拉（默认）；模块自带上拉电阻时可传 false。返回 true 表示两个引脚都用中断
+- `void end()`：停用：解除中断、让出中断槽位，之后可以再 begin()
+- `void update()`：轮询模式下每次 loop() 调用；中断模式下直接返回
+- `long count() const`：累计跳变数（顺时针为正）
+- `long detents() const`
+- `int readDetentDelta()`：自上次调用以来转过的格数；不足一格的部分留到下次
+- `void reset()`
+- `bool interruptDriven() const`
+- `uint16_t errors() const`
+- `void handleInterrupt()`：中断入口（库内部使用）
+
+## wyvern_stepper.h
+
+步进电机：非阻塞，梯形加减速，走到目标位置正好停下。
+
+StepPlanner 是纯逻辑：给它目标位置、最高速度、加速度，反复调用 poll(micros())，它告诉你此刻要不要走一步、往哪边走。可在电脑上测试，也可以接任何驱动方式。Stepper 在它外面包了两种常见接法：
+
+- step/dir 驱动板（A4988、DRV8825、TMC2208 等）：Stepper::stepDir(STEP, DIR, EN)
+- 四线单极（28BYJ-48 + ULN2003）：Stepper::fourWire(IN1, IN2, IN3, IN4)，默认半步，一圈约 4096 步
+
+```cpp
+wyvern::Stepper motor = wyvern::Stepper::fourWire(8, 9, 10, 11);
+void setup() { motor.begin(); motor.setMaxSpeed(800); motor.setAcceleration(1500); motor.moveTo(4096); }
+void loop() { motor.run(micros()); }  // loop 里不要有 delay，否则步子会被拖慢
+```
+
+速度规划：每走一步，速度平方增减 2a（匀加速运动 v² = v0² + 2as，s 以步为单位），剩余步数不超过刹车距离 v²/2a 时开始减速。加速度为 0 表示不加减速，直接以最高速度起停。
+
+### `class StepPlanner`
+
+- `void setMaxSpeed(float stepsPerSec)`：最高速度（步/秒），必须大于 0
+- `void setAcceleration(float stepsPerSec2)`：加速度（步/秒²），0 = 不加减速
+- `void moveTo(long target)`
+- `void move(long delta)`
+- `void stop()`：按当前加速度减速停下（不是急停）；没设加速度时立即停
+- `void halt()`：急停：立刻停在当前位置，不减速（限位开关触发时用）。步进电机高速时急停可能丢步
+- `void setPosition(long position)`：重新定义当前位置（例如回零后设为 0），速度清零
+- `long position() const`
+- `long target() const`
+- `long distanceToGo() const`
+- `float speed() const`：当前速度（步/秒），正数表示位置增大的方向
+- `bool running() const`
+- `int8_t poll(uint32_t nowUs)`：每次 loop() 调用，传 micros()。需要走一步时返回 +1 或 -1（已计入 position()），否则返回 0
+
+### `class Stepper : public StepPlanner`（需要 Arduino）
+
+- `static Stepper stepDir(uint8_t stepPin, uint8_t dirPin, uint8_t enablePin = 0xFF, bool invertDir = false)`：enablePin：A4988 / DRV8825 的 EN 脚（低电平使能），没接写 0xFF；invertDir：方向反了改成 true
+- `static Stepper fourWire(uint8_t in1, uint8_t in2, uint8_t in3, uint8_t in4, bool halfStep = true)`：ULN2003 的 IN1~IN4 依次接这四个引脚；halfStep 为 false 时用双相整步（力矩大、步数减半）
+- `void begin()`
+- `bool run(uint32_t nowUs)`：走一步时返回 true。断电期间不走步、位置不变，重新上电后从静止加速继续走向目标
+- `void enable(bool on)`：断电：step/dir 拉高 EN（驱动板释放电机）；四线把四个线圈都关掉。不动时断电省电、电机不发烫，但不保持位置
+- `Mode mode() const`
+
+#### `enum Mode : uint8_t`（需要 Arduino）
+
+- `StepDir`
+- `FourWireHalf`
+- `FourWireFull`
+
+## wyvern_pwm.h
+
+跨平台 PWM 输出：同一套代码在 ESP32、STM32、ESP8266、RP2040、AVR 上都能设频率和分辨率。
+
+- ESP32（Arduino 核心 3.x）：ledcAttach()，通道由核心自动分配
+- ESP32（Arduino 核心 2.x）：ledcSetup() / ledcAttachPin()，通道由本库分配（0、2、4……），也可手动指定
+- STM32（STM32duino）：analogWriteFrequency() / analogWriteResolution()（全局设置）
+- ESP8266、RP2040（Earle Philhower 核心）：analogWriteFreq() / analogWriteRange()（全局设置）
+- 其他（AVR、SAMD、mbed……）：analogWrite()，频率由核心决定，固定 8 位
+
+2.x 核心下如果还用了其他占用 LEDC 通道的库（如 ESP32Servo），用 begin() 的 channel 参数错开。
+
+### `class PwmOut`
+
+- `bool begin(uint8_t pin, uint32_t freqHz = 20000, uint8_t bits = 8, int8_t channel = -1)`：freqHz：电机用 20000（超出人耳范围）；LED 用 1000 左右即可。bits：分辨率，1..16。channel：仅 ESP32 2.x 核心使用，-1 表示自动分配。返回 false 表示硬件资源不够。
+- `void write(uint32_t duty)`：duty：0..maxDuty()
+- `void write8(uint8_t duty)`：按 0..255 写入，内部换算到实际分辨率
+- `uint32_t maxDuty() const`
+- `uint32_t duty() const`
+- `uint8_t pin() const`
+- `bool ok() const`
+
+## wyvern_hbridge.h
+
+直流电机 H 桥驱动，两种常见接法：
+
+- PWM + 方向（pwmDir）：TB6612FNG、L298N、BTS7960 半桥组合等。PWM 脚调速，IN1/IN2 决定方向，两路 IN 同为高电平 = 短路刹车。
+- 双输入（inIn）：DRV8833、L9110S、MX1508、TB67H450、DRV8871 等。两个输入脚都接 PWM，一个调速、一个拉低决定方向，两路同为高 = 刹车。
+
+set(duty) 的 duty 为 -255..255，正数前进，0 为刹车（停得比滑行准）；coast() 为松开滑行。电机装反时把 invert 设为 true，不用重新接线。
+
+### `class HBridgeMotor`
+
+- `static HBridgeMotor pwmDir(uint8_t pwmPin, uint8_t in1, uint8_t in2, bool invert = false)`
+- `static HBridgeMotor inIn(uint8_t in1, uint8_t in2, bool invert = false)`
+- `bool begin(uint32_t freqHz = 20000)`：freqHz 默认 20 kHz：超出人耳范围，电机不啸叫。AVR 等不支持设频率的平台忽略此参数。
+- `void set(int duty)`
+- `void brake()`
+- `void coast()`：松开：两路都断开，电机靠惯性滑行
+- `int duty() const`：最近一次 set() 的值（未取反前）
+- `Mode mode() const`
+
+#### `enum Mode : uint8_t`
+
+- `PwmDir`
+- `InIn`
+
+## wyvern_hcsr04.h
+
+HC-SR04 / HC-SR04P / US-100（脉宽模式）超声波测距，非阻塞。
+
+常见写法 pulseIn() 会让 loop() 卡住最长约 25ms（前方空旷、等不到回波时），期间网页、WebSocket、控制周期都停摆。这里用 Echo 引脚的电平变化中断记录脉宽，update() 只做检查，几微秒就返回。Echo 引脚不支持中断时（如 Uno 的 2、3 以外的脚）自动退回 pulseIn()，超时按量程计算，不会比必要的更久。
+
+```cpp
+wyvern::HcSr04 sonar(PIN_TRIG, PIN_ECHO);
+void setup() { sonar.begin(); }
+void loop()  { if (sonar.update(millis())) Serial.println(sonar.cm()); }
+```
+
+5V 版模块的 Echo 是 5V 电平，接 ESP32、STM32、RP2040 这类 3.3V 芯片要先分压（1kΩ + 2kΩ）。
+
+### `class HcSr04`
+
+- `static const uint16_t kUsPerCm = 58`：声速往返：约 58 微秒/厘米
+- `HcSr04(uint8_t trigPin, uint8_t echoPin, uint16_t maxCm = 400, uint16_t periodMs = 60)`：maxCm：量程上限，超出视为没测到；periodMs：两次测距的最小间隔，太短会收到上一次的回波
+- `bool begin()`：返回 true 表示用中断方式，false 表示退回 pulseIn
+- `void end()`：停用：解除中断、让出中断槽位，之后可以再 begin()
+- `bool update(uint32_t nowMs)`：每次 loop() 都调用。到时间就发一次测距脉冲；有新读数（含“没测到”）时返回 true。
+- `float measureNow()`：立即测一次并等结果（阻塞最长约 maxCm × 58µs），舵机扫描这类“转到位就测”的场合用
+- `float cm() const`：最近一次距离（厘米）；-1 表示没测到（超出量程、没接、回波丢失）
+- `bool hasReading() const`
+- `uint32_t readingAtMs() const`：最近一次读数的时刻（millis）；还没测过时为 0
+- `bool interruptDriven() const`
+- `void handleInterrupt()`：内部使用：由 Echo 引脚的电平变化中断调用
+
+## wyvern_pulse_counter.h
+
+脉冲计数：测速码盘（HC-020K、光电对管）、霍尔传感器、流量计、雨量计等。中断里只计数（可选按最小间隔消抖），换算放在主循环。
+
+```cpp
+wyvern::PulseCounter left(PIN_ENC_LEFT, 300);   // 300µs 内的重复边沿视为抖动
+void setup() { left.begin(); }
+void loop()  { long n = left.count(); ... }
+```
+
+### `class PulseCounter`
+
+- `PulseCounter(uint8_t pin, uint16_t debounceUs = 0, int edge = CHANGE)`：edge：CHANGE（上下沿都计，分辨率翻倍）、RISING 或 FALLING
+- `bool begin(uint8_t inputMode = INPUT)`：inputMode：INPUT 或 INPUT_PULLUP（开漏输出的模块用上拉）。引脚不支持中断或槽位用完时返回 false
+- `void end()`
+- `long count() const`：累计脉冲数（只增不减，不分方向）。关中断读取，AVR 上也不会读到半个值。
+- `uint32_t lastPulseUs() const`：最近一次计数的时刻（micros）
+- `void reset()`
+- `bool ok() const`
+- `void handleInterrupt()`：内部使用：由中断调用
+
+## wyvern_servo.h
+
+舵机输出（50Hz 脉宽）。基于 PwmOut，适用于能设 PWM 频率的平台：ESP32、STM32、ESP8266、RP2040。AVR 等频率固定的平台 begin() 返回 false，请改用官方 Servo 库。
+
+```cpp
+wyvern::ServoOut pan;
+pan.begin(PIN_SERVO);
+pan.writeMicros(1500);          // 中位
+pan.writeAngle(90);             // 0..180 度，按 minUs..maxUs 线性换算
+```
+
+### `class ServoOut`
+
+- `static const uint32_t kFreqHz = 50`
+- `static const uint32_t kPeriodUs = 1000000ul / kFreqHz`
+- `bool begin(uint8_t pin, uint16_t minUs = 1000, uint16_t maxUs = 2000, int8_t channel = -1)`：minUs / maxUs：0° 和 180° 对应的脉宽，大多数舵机在 500..2500 之间，先用保守的 1000..2000 试
+- `void writeMicros(uint16_t us)`
+- `void writeAngle(int deg)`
+- `void detach()`：停止输出脉冲：舵机不再出力（省电、不抖），位置不保持
+- `uint16_t pulseUs() const`
+- `bool ok() const`

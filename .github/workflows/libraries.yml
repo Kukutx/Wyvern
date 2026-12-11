@@ -5,8 +5,10 @@ on:
     paths:
       - "libraries/**"
       - "tools/check_libraries.py"
+      - "tools/gen_lib_api.py"
       - "tools/link_arduino_libs.py"
       - "tools/tests/test_check_libraries.py"
+      - "tools/tests/test_gen_lib_api.py"
       - "tools/tests/test_link_arduino_libs.py"
       - "ruff.toml"
       - ".github/workflows/libraries.yml"
@@ -14,8 +16,10 @@ on:
     paths:
       - "libraries/**"
       - "tools/check_libraries.py"
+      - "tools/gen_lib_api.py"
       - "tools/link_arduino_libs.py"
       - "tools/tests/test_check_libraries.py"
+      - "tools/tests/test_gen_lib_api.py"
       - "tools/tests/test_link_arduino_libs.py"
       - "ruff.toml"
       - ".github/workflows/libraries.yml"
@@ -43,12 +47,16 @@ jobs:
       - run: python -m pip install --disable-pip-version-check pytest "ruff==0.17.7" "clang-format==18.1.8"
       - name: 共享库元数据（版本号、库名、示例、头文件）
         run: python tools/check_libraries.py
+      - name: 接口文档与头文件一致（API.md、主头文件的模块表和 include）
+        run: python tools/gen_lib_api.py --check
       - name: 仓库工具的测试
-        run: python -m pytest -q tools/tests/test_check_libraries.py tools/tests/test_link_arduino_libs.py
+        run: python -m pytest -q tools/tests/test_check_libraries.py tools/tests/test_gen_lib_api.py tools/tests/test_link_arduino_libs.py
       - name: ruff（仓库工具）
         run: |
-          ruff check tools/check_libraries.py tools/link_arduino_libs.py tools/tests/test_check_libraries.py tools/tests/test_link_arduino_libs.py
-          ruff format --check tools/check_libraries.py tools/link_arduino_libs.py tools/tests/test_check_libraries.py tools/tests/test_link_arduino_libs.py
+          files=(tools/check_libraries.py tools/gen_lib_api.py tools/link_arduino_libs.py
+                 tools/tests/test_check_libraries.py tools/tests/test_gen_lib_api.py tools/tests/test_link_arduino_libs.py)
+          ruff check "${files[@]}"
+          ruff format --check "${files[@]}"
       - name: clang-format（共享库）
         run: find libraries -name '*.h' -o -name '*.cpp' -o -name '*.ino' | xargs clang-format --dry-run --Werror
 

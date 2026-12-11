@@ -1,7 +1,7 @@
 #pragma once
 // 分级日志与限频。不依赖 Arduino：输出对象只要有 print(const char*)（Serial、WiFiClient、测试里的假对象都行）。
 //
-//   wyvern::Logger<HardwareSerial> logger(Serial, wyvern::LogLevel::Info);  // Arduino 下默认用 millis() 打时间戳
+//   wyvern::Logger<Print> logger(Serial, wyvern::LogLevel::Info);  // Arduino 下默认用 millis() 打时间戳
 //   logger.info("wifi", "已连接，IP %s", ip);       // [  12.345] I wifi: 已连接，IP 192.168.1.8
 //   logger.debug("pid", "err=%d", err);              // 级别低于 Info，不输出，也不做格式化
 //
@@ -19,6 +19,7 @@
 #include <Arduino.h>
 #endif
 
+// 让编译器检查 printf 格式串和参数是否匹配。用在成员函数上时隐含的 this 算第 1 个参数
 #if defined(__GNUC__)
 #define WYVERN_PRINTF_FMT(fmtIndex, firstArg) __attribute__((format(printf, fmtIndex, firstArg)))
 #else
@@ -50,6 +51,7 @@ inline char logLevelLetter(LogLevel l) {
   }
 }
 
+// 分级日志。Out：输出对象类型（Arduino 上用 Print，Serial、WiFiClient 都是它的子类）；N：单条缓冲区字节数（栈上）
 template <class Out, size_t N = 128>
 class Logger {
   static_assert(N >= 32, "日志缓冲区至少 32 字节");
@@ -64,7 +66,7 @@ class Logger {
   LogLevel level() const { return level_; }
   bool enabled(LogLevel l) const { return level_ != LogLevel::Off && l <= level_; }
 
-  // 成员函数的隐含 this 算第 1 个参数，所以格式串是第 3 个
+  // 按 printf 格式写一条日志，自动加时间戳、级别字母、tag 和换行；级别不够时直接返回，不做格式化
   WYVERN_PRINTF_FMT(3, 4) void error(const char* tag, const char* fmt, ...) {
     va_list ap;
     va_start(ap, fmt);
@@ -90,6 +92,7 @@ class Logger {
     va_end(ap);
   }
 
+  // 已有 va_list 时用它（例如自己再包一层可变参数函数）
   void vlog(LogLevel l, const char* tag, const char* fmt, va_list ap) {
     if (!enabled(l)) return;
     char buf[N];
@@ -118,6 +121,7 @@ class Logger {
   ClockMsFn clock_;
 };
 
+// 限频：同一类消息每 periodMs 最多放行一次
 class RateLimiter {
  public:
   explicit RateLimiter(uint32_t periodMs) : period_(periodMs) {}

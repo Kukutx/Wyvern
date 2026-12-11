@@ -1,11 +1,11 @@
 #pragma once
 // 跨平台 PWM 输出：同一套代码在 ESP32、STM32、ESP8266、RP2040、AVR 上都能设频率和分辨率。
 //
-//   ESP32（Arduino 核心 3.x）：ledcAttach()，通道由核心自动分配
-//   ESP32（Arduino 核心 2.x）：ledcSetup()/ledcAttachPin()，通道由本库分配（0、2、4……），也可手动指定
-//   STM32（STM32duino）       ：analogWriteFrequency()/analogWriteResolution()（全局设置）
-//   ESP8266、RP2040（Earle Philhower 核心）：analogWriteFreq()/analogWriteRange()（全局设置）
-//   其他（AVR、SAMD、mbed……）：analogWrite()，频率由核心决定，固定 8 位
+//   - ESP32（Arduino 核心 3.x）：ledcAttach()，通道由核心自动分配
+//   - ESP32（Arduino 核心 2.x）：ledcSetup() / ledcAttachPin()，通道由本库分配（0、2、4……），也可手动指定
+//   - STM32（STM32duino）：analogWriteFrequency() / analogWriteResolution()（全局设置）
+//   - ESP8266、RP2040（Earle Philhower 核心）：analogWriteFreq() / analogWriteRange()（全局设置）
+//   - 其他（AVR、SAMD、mbed……）：analogWrite()，频率由核心决定，固定 8 位
 //
 // 2.x 核心下如果还用了其他占用 LEDC 通道的库（如 ESP32Servo），用 begin() 的 channel 参数错开。
 
