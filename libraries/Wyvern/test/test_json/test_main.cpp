@@ -232,6 +232,13 @@ void test_json_reset_and_external_buffer() {
   TEST_ASSERT_EQUAL_STRING("", none.c_str());
 }
 
+void test_json_bool_and_null_values() {
+  JsonBuffer<48> j;
+  j.beginArray().value(true).value(false).null().end();
+  TEST_ASSERT_TRUE(j.ok());
+  TEST_ASSERT_EQUAL_STRING("[true,false,null]", j.c_str());
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_format_fixed_rounding_and_sign);
@@ -246,5 +253,6 @@ int main() {
   RUN_TEST(test_json_overflow_is_reported_and_terminated);
   RUN_TEST(test_json_misuse_is_reported);
   RUN_TEST(test_json_reset_and_external_buffer);
+  RUN_TEST(test_json_bool_and_null_values);
   return UNITY_END();
 }

@@ -178,6 +178,9 @@ void test_pid_basic_and_limits() {
   TEST_ASSERT_EQUAL_FLOAT(20.0f, p.update(10.0f, 0.0f, 0.01f));
   TEST_ASSERT_EQUAL_FLOAT(100.0f, p.update(1000.0f, 0.0f, 0.01f));  // 输出限幅
   TEST_ASSERT_EQUAL_FLOAT(100.0f, p.update(1000.0f, 0.0f, 0.0f));   // dt<=0 保持上次输出
+  p.setOutputLimits(50.0f, -50.0f);                                 // 上下限写反了也按小、大处理
+  TEST_ASSERT_EQUAL_FLOAT(50.0f, p.update(1000.0f, 0.0f, 0.01f));
+  TEST_ASSERT_EQUAL_FLOAT(-50.0f, p.update(-1000.0f, 0.0f, 0.01f));
 }
 
 void test_pid_integral_antiwindup() {
@@ -260,6 +263,9 @@ void test_battery() {
   TEST_ASSERT_EQUAL(BatteryLevel::Low, l);
   TEST_ASSERT_EQUAL(BatteryLevel::Unknown, classifyBattery(0.0f, l, 6.8f, 6.4f, 0.2f));
   TEST_ASSERT_EQUAL_STRING("critical", batteryLevelName(BatteryLevel::Critical));
+  TEST_ASSERT_EQUAL_STRING("ok", batteryLevelName(BatteryLevel::Ok));
+  TEST_ASSERT_EQUAL_STRING("low", batteryLevelName(BatteryLevel::Low));
+  TEST_ASSERT_EQUAL_STRING("unknown", batteryLevelName(BatteryLevel::Unknown));
   TEST_ASSERT_EQUAL(100, liIonPercent(8.4f, 2));
   TEST_ASSERT_EQUAL(0, liIonPercent(6.4f, 2));
   TEST_ASSERT_EQUAL(50, liIonPercent(3.85f));

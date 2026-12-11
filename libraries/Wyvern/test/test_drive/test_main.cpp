@@ -129,6 +129,12 @@ void test_goal_cancel_only_running() {
   g.cancel(DriveGoal::Cancelled);  // 已结束，不再改
   TEST_ASSERT_EQUAL(DriveGoal::Blocked, g.state());
   TEST_ASSERT_EQUAL_STRING("blocked", DriveGoal::stateName(g.state()));
+  const DriveGoal::State all[] = {DriveGoal::Idle,    DriveGoal::Running, DriveGoal::Done,     DriveGoal::Blocked,
+                                  DriveGoal::Timeout, DriveGoal::Stalled, DriveGoal::Cancelled};
+  const char* names[] = {"idle", "run", "done", "blocked", "timeout", "stalled", "cancel"};
+  for (unsigned i = 0; i < sizeof(all) / sizeof(all[0]); i++) {
+    TEST_ASSERT_EQUAL_STRING(names[i], DriveGoal::stateName(all[i]));
+  }
   g.start(DriveGoal::Spin, 1, 0, 150, 0, 0, 0, 1000);  // 0 脉冲：直接完成
   TEST_ASSERT_EQUAL(DriveGoal::Done, g.state());
 }

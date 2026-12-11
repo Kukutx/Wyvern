@@ -237,6 +237,27 @@ void test_stepper_reverses_after_stopping() {
   TEST_ASSERT_FALSE(p.running());
 }
 
+void test_stepper_lowered_max_speed_decelerates() {
+  StepPlanner p;
+  p.setMaxSpeed(2000);
+  p.setAcceleration(1000);
+  p.moveTo(100000);
+  uint32_t t = 0;
+  for (; t < 2000000; t += 50) p.poll(t);  // 2 秒加到 2000 步/秒
+  TEST_ASSERT_FLOAT_WITHIN(20.0f, 2000.0f, p.speed());
+  p.setMaxSpeed(500);  // 中途调低：按加速度降下来，不是一下跳到 500
+  for (uint32_t end = t + 100000; t < end; t += 50) p.poll(t);
+  TEST_ASSERT_FLOAT_WITHIN(30.0f, 1900.0f, p.speed());
+  for (uint32_t end = t + 2000000; t < end; t += 50) p.poll(t);
+  TEST_ASSERT_FLOAT_WITHIN(1.0f, 500.0f, p.speed());
+
+  StepPlanner idle;
+  idle.moveTo(5);
+  idle.stop();  // 还没动：目标收回到当前位置
+  TEST_ASSERT_EQUAL(0, idle.target());
+  TEST_ASSERT_FALSE(idle.running());
+}
+
 // ---------- 热敏电阻 ----------
 void test_thermistor() {
   TEST_ASSERT_FLOAT_WITHIN(0.01f, 10000.0f, ntcResistance(2000, 4000, 10000.0f));
@@ -420,6 +441,12 @@ void test_settings_codec() {
   rec[0] = 'X';
   TEST_ASSERT_EQUAL((int)SettingsStatus::BadMagic, (int)decodeSettings(rec, sizeof(rec), 3, &out, sizeof(P)));
   TEST_ASSERT_EQUAL_STRING("bad-crc", settingsStatusName(SettingsStatus::BadCrc));
+  TEST_ASSERT_EQUAL_STRING("ok", settingsStatusName(SettingsStatus::Ok));
+  TEST_ASSERT_EQUAL_STRING("empty", settingsStatusName(SettingsStatus::Empty));
+  TEST_ASSERT_EQUAL_STRING("bad-magic", settingsStatusName(SettingsStatus::BadMagic));
+  TEST_ASSERT_EQUAL_STRING("bad-version", settingsStatusName(SettingsStatus::BadVersion));
+  TEST_ASSERT_EQUAL_STRING("bad-size", settingsStatusName(SettingsStatus::BadSize));
+  TEST_ASSERT_EQUAL_STRING("no-storage", settingsStatusName(SettingsStatus::NoStorage));
 }
 
 int main() {
@@ -434,6 +461,7 @@ int main() {
   RUN_TEST(test_stepper_constant_speed_and_stop);
   RUN_TEST(test_stepper_extreme_parameters_stay_defined);
   RUN_TEST(test_stepper_reverses_after_stopping);
+  RUN_TEST(test_stepper_lowered_max_speed_decelerates);
   RUN_TEST(test_thermistor);
   RUN_TEST(test_logger_levels_and_format);
   RUN_TEST(test_logger_truncates_long_lines);
