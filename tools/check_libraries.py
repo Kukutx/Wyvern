@@ -2,7 +2,7 @@
 """检查 libraries/ 下每个共享库的元数据是否自洽，CI 里运行，失败即报错。
 
 检查项：
-  - 有 library.properties、library.json、README.md、src/
+  - 有 library.properties、library.json、README.md、LICENSE、src/（Arduino 库规范要求库目录里带许可证）
   - 两份清单里的库名与目录名一致，版本号一致且是 x.y.z 格式
   - 主头文件里的 <库名大写>_VERSION 宏（如果有）与版本号一致
   - library.properties 的 includes= 列出的头文件存在
@@ -49,7 +49,7 @@ def check_library(lib: Path) -> list[str]:
     def err(msg: str) -> None:
         errors.append(f"{name}: {msg}")
 
-    for required in ("library.properties", "library.json", "README.md", "src"):
+    for required in ("library.properties", "library.json", "README.md", "LICENSE", "src"):
         if not (lib / required).exists():
             err(f"缺少 {required}")
     if errors:

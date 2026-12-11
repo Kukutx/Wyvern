@@ -1,6 +1,6 @@
 # Wyvern 共享库
 
-Wyvern 各项目共用的固件基础件：非阻塞定时与多任务调度、传感器滤波、PID、日志与串口命令行、掉电保存的设置、两轮差速底盘、直流电机和步进电机驱动、按键与旋钮、超声波、码盘、舵机、热敏电阻。全部是头文件，不分配堆内存；纯逻辑部分在电脑上有单元测试，硬件部分支持 AVR、ESP32（Arduino 核心 2.x 和 3.x）、STM32、ESP8266、RP2040。
+Wyvern 各项目共用的固件基础件：非阻塞定时与多任务调度、传感器滤波、PID、日志与串口命令行、JSON 输出、掉电保存的设置、两轮差速底盘、直流电机和步进电机驱动、按键与旋钮、超声波、码盘、舵机、热敏电阻。全部是头文件，不分配堆内存；纯逻辑部分在电脑上有单元测试和模糊测试，硬件部分支持 AVR、Arduino Uno R4、ESP32（Arduino 核心 2.x 和 3.x）、STM32、ESP8266、RP2040 和其他 Arduino mbed 板。
 
 ## 引用
 
@@ -91,9 +91,9 @@ cd libraries/Wyvern
 pio test                 # 纯逻辑 + 硬件层（模拟 Arduino），6 种模拟平台各跑一遍
 ```
 
-模糊测试在 `fuzz/` 下（libFuzzer + ASan/UBSan，CI 自动发现）：`python tools/native_fuzz.py libraries/Wyvern --time 60`。解析器对照一份按文法逐字符写的参考实现；运动控制检查输出有限、在限幅内，步进规划无论中途怎么改指令最后都停在目标上。
+模糊测试在 `fuzz/` 下（libFuzzer + ASan/UBSan，CI 自动发现）：`python tools/native_fuzz.py libraries/Wyvern --time 60`。解析器对照一份按文法逐字符写的参考实现；JSON 输出用严格的解析器读回；运动控制检查输出有限、在限幅内，步进规划无论中途怎么改指令最后都停在目标上。
 
-硬件层的测试用 `test/mock/Arduino.h` 模拟引脚、PWM 和中断，同一份 `test_hw` 分别按 AVR、ESP32 2.x、ESP32 3.x、STM32、ESP8266、Arduino mbed 编译运行，覆盖各平台的条件编译分支。真板交叉编译由 CI 完成：`ci/platformio.ini` 列出的每块开发板都会编译一遍全部示例。
+硬件层的测试用 `test/mock/Arduino.h` 模拟引脚、PWM 和中断，同一份 `test_hw` 分别按 AVR、ESP32 2.x、ESP32 3.x、STM32、ESP8266、Arduino mbed 编译运行，覆盖各平台的条件编译分支。真板交叉编译由 CI 完成：`ci/platformio.ini` 列出的每块开发板都会编译一遍全部示例，各示例的 RAM / Flash 占用写在运行摘要里。
 
 ## 版本
 

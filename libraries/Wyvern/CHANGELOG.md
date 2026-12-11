@@ -16,10 +16,11 @@
 - `wyvern_json.h`：`JsonWriter` / `JsonBuffer` 在定长缓冲区里拼 JSON，`formatFixed` 不用 printf 格式化小数。
 - `Settings` 支持 Arduino Uno R4（Renesas 核心的 EEPROM 库）；示例在 CI 里加上 Uno R4 Minima 交叉编译。
 - `PwmOut`、`ServoOut` 支持 Arduino mbed 核心（Pico、Nano RP2040 Connect、Nano 33 BLE、Portenta）：每个引脚单独设频率。
-- `HcSr04::end()`：解除中断、释放中断槽位。
+- `HcSr04::end()`：解除中断、释放中断槽位；`HcSr04::setTemperature()` 按气温校正声速（0°C 时不校正会多读约 3.5%）。
 - `LineReader::line()` 增加可写版本，可直接交给 `CommandLine::dispatch` 就地拆分。
 - 示例 `KnobDimmer`、`StepperCommands`、`NtcThermometer`、`PersistentConfig`、`JsonTelemetry`。
 - `API.md`：从头文件注释生成的接口文档。
+- 本机单测加 `-Wdouble-promotion`：ESP32、Cortex-M4F 的 FPU 只有单精度，float 被隐式提升成 double 会走软件浮点。
 - 模糊测试 `fuzz/fuzz_text.cpp`（解析、命令行、按行读、设置记录、JSON 输出）、`fuzz/fuzz_motion.cpp`（步进规划、PID、滤波、混控、闭环、解码、按键），CI 自动发现。
 
 修复

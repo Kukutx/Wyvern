@@ -717,12 +717,16 @@ void setup() { sonar.begin(); }
 void loop()  { if (sonar.update(millis())) Serial.println(sonar.cm()); }
 ```
 
+声速随气温变化（0°C 比 20°C 慢约 3.5%），有温度传感器时用 setTemperature() 校正。
+
 5V 版模块的 Echo 是 5V 电平，接 ESP32、STM32、RP2040 这类 3.3V 芯片要先分压（1kΩ + 2kΩ）。
 
 ### `class HcSr04`
 
-- `static const uint16_t kUsPerCm = 58`：声速往返：约 58 微秒/厘米
+- `static const uint16_t kUsPerCm = 58`：声速往返：约 58 微秒/厘米（约 20°C），没设温度时用它
 - `HcSr04(uint8_t trigPin, uint8_t echoPin, uint16_t maxCm = 400, uint16_t periodMs = 60)`：maxCm：量程上限，超出视为没测到；periodMs：两次测距的最小间隔，太短会收到上一次的回波
+- `void setTemperature(float celsius)`：按气温（°C，限制在 -40~85）校正声速：v = 331.3 + 0.606 × T 米/秒。之后的读数按新声速换算
+- `float usPerCm() const`：当前换算系数：回波每厘米距离对应的微秒数（往返）
 - `bool begin()`：返回 true 表示用中断方式，false 表示退回 pulseIn
 - `void end()`：停用：解除中断、让出中断槽位，之后可以再 begin()
 - `bool update(uint32_t nowMs)`：每次 loop() 都调用。到时间就发一次测距脉冲；有新读数（含“没测到”）时返回 true。

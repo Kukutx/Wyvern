@@ -209,6 +209,32 @@ void test_sonar_falls_back_to_pulse_in() {
   TEST_ASSERT_FALSE(s.hasReading());
 }
 
+void test_sonar_temperature_compensation() {
+  HcSr04 s(18, 19, 100);
+  s.begin();
+  TEST_ASSERT_EQUAL_FLOAT(58.0f, s.usPerCm());  // 默认值不变
+  s.setTemperature(0.0f);                       // 331.3 m/s：往返约 60.37 µs/cm
+  TEST_ASSERT_FLOAT_WITHIN(0.01f, 60.37f, s.usPerCm());
+  s.update(millis());
+  mock::setInput(19, HIGH);
+  mock::advanceUs(6037);
+  mock::setInput(19, LOW);
+  TEST_ASSERT_TRUE(s.update(millis()));
+  TEST_ASSERT_FLOAT_WITHIN(0.05f, 100.0f, s.cm());  // 按 58 换算会读成 104cm
+  s.setTemperature(NAN);                            // 读失败不改
+  TEST_ASSERT_FLOAT_WITHIN(0.01f, 60.37f, s.usPerCm());
+  s.setTemperature(500.0f);  // 限制在 85°C
+  TEST_ASSERT_FLOAT_WITHIN(0.01f, 20000.0f / (331.3f + 0.606f * 85.0f), s.usPerCm());
+  // 量程上限和超时也跟着声速变：100cm 在 85°C 约 5228µs
+  mock::advanceMs(60);
+  s.update(millis());
+  mock::setInput(19, HIGH);
+  mock::advanceUs(5300);
+  mock::setInput(19, LOW);
+  TEST_ASSERT_TRUE(s.update(millis()));
+  TEST_ASSERT_FALSE(s.hasReading());
+}
+
 void test_sonar_measure_now_blocks_until_timeout_without_echo() {
   HcSr04 s(18, 19, 100);
   s.begin();
@@ -555,6 +581,7 @@ int main() {
   RUN_TEST(test_sonar_timeout_means_no_reading);
   RUN_TEST(test_sonar_ignores_stale_echo);
   RUN_TEST(test_sonar_falls_back_to_pulse_in);
+  RUN_TEST(test_sonar_temperature_compensation);
   RUN_TEST(test_sonar_measure_now_blocks_until_timeout_without_echo);
   RUN_TEST(test_pulse_counter_with_debounce);
   RUN_TEST(test_pulse_counter_rising_only_and_slots);

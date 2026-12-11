@@ -19,6 +19,7 @@ def make_lib(root: Path, name: str = "Demo", version: str = "1.2.3") -> Path:
     (lib / "library.properties").write_text(f"name={name}\nversion={version}\nincludes={name}.h\n", encoding="utf-8")
     (lib / "library.json").write_text(json.dumps({"name": name, "version": version}), encoding="utf-8")
     (lib / "README.md").write_text("# demo\n", encoding="utf-8")
+    (lib / "LICENSE").write_text("MIT License\n", encoding="utf-8")
     (lib / "src" / f"{name}.h").write_text(
         f'#pragma once\n#define {name.upper()}_VERSION "{version}"\n', encoding="utf-8"
     )
@@ -62,5 +63,6 @@ def test_missing_files_and_bad_semver(tmp_path):
     lib = tmp_path / "Empty"
     lib.mkdir()
     assert any("缺少 library.properties" in e for e in check.check_library(lib))
+    assert any("缺少 LICENSE" in e for e in check.check_library(lib))
     lib2 = make_lib(tmp_path, "Ver", "1.0")
     assert any("x.y.z" in e for e in check.check_library(lib2))

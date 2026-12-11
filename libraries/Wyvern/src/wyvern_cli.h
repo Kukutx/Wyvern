@@ -97,7 +97,8 @@ inline bool parseFloatArg(const char* s, float lo, float hi, float* out) {
   double v = strtod(s, nullptr);
   float f = static_cast<float>(v);
   if (f - f != 0.0f) return false;  // 溢出成 inf
-  if (!(v >= lo) || !(v <= hi)) return false;
+  // 按 double 比较："100.0000001" 转成 float 会舍入成 100，不能因此混进 [lo, 100]
+  if (!(v >= static_cast<double>(lo)) || !(v <= static_cast<double>(hi))) return false;
   *out = f;
   return true;
 }
