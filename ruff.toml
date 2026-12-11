@@ -1,0 +1,33 @@
+# 全仓库 Python 代码的静态检查与格式（ruff），各子项目共用这一份，不再单独配置。
+# 需要例外时优先在代码行尾写 noqa 并注明原因；整类例外加到下面，同样写明原因。
+target-version = "py310"
+line-length = 120
+extend-exclude = [".pio"]
+
+[lint]
+select = [
+  "E", "W", "F",  # pycodestyle、pyflakes
+  "I",            # import 排序
+  "UP",           # 用新语法（目标 3.10）
+  "B",            # 常见陷阱
+  "BLE",          # 不加说明的 except Exception
+  "S",            # 安全（bandit）
+  "SIM", "C4", "PIE", "PERF",
+  "PT",           # pytest 写法
+  "RUF",
+]
+ignore = [
+  "RUF001", "RUF002", "RUF003",  # 中文注释和字符串里的全角标点（，：）是正常写法
+  "PT018",    # 测试里允许 assert a and b
+  "SIM105",   # 停车兜底这类 try/except/pass 保持显式，比 contextlib.suppress 直白
+  "PERF203",  # 循环里的 try/except：3.11 起几乎零开销，交互式命令行这样写更清楚
+]
+
+[lint.per-file-ignores]
+"**/tests/**" = ["S101", "S108"]  # 测试里用 assert、临时路径
+
+[lint.isort]
+known-first-party = ["wyvern_ai"]
+
+[format]
+line-ending = "lf"

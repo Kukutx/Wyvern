@@ -187,7 +187,7 @@ def test_claude_unexpected_api_error_rolls_back(toolbox):
         beta = NS(messages=NS(create=lambda **k: (_ for _ in ()).throw(ValueError("bad"))))
 
     p = ClaudeProvider(toolbox, client=Boom())
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="bad"):
         p.chat("x")
     assert p.messages == []
 

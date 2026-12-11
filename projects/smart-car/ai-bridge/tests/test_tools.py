@@ -46,19 +46,62 @@ def test_move_and_status(toolbox):
     assert s["car"]["battery"] == "ok"
 
 
-def test_move_is_clamped(toolbox):
+def test_out_of_range_is_rejected_not_clamped(toolbox, sim):
+    """超范围直接拒绝并说明范围，不悄悄改成 300cm 去执行。"""
     r = call(toolbox, "move", distance_cm=99999, speed=60)
-    assert r["requested_cm"] == tools.MAX_MOVE_CM
+    assert r["ok"] is False and "-300..300" in r["error"]
+    assert (sim.x, sim.y) == (0, 0)
+
+
+@pytest.mark.parametrize("bad", [float("nan"), float("inf"), "nan", "-inf", True, None, [], {}, "abc", 10**400])
+def test_non_finite_or_wrong_type_is_rejected(toolbox, sim, bad):
+    for name, key, args in [("move", "distance_cm", {"speed": 60}), ("turn", "degrees", {"speed": 60}),
+                            ("go_to", "x", {"y": 0, "speed": 60}), ("wait", "seconds", {})]:
+        r = call(toolbox, name, **{key: bad}, **args)
+        assert r["ok"] is False and "参数错误" in r["error"], (name, bad, r)
+    assert (sim.x, sim.y) == (0, 0)
+
+
+def test_numeric_strings_are_accepted(basic_toolbox):
+    """本地小模型常把数字写成字符串，能解析就照常执行。"""
+    assert call(basic_toolbox, "move", distance_cm="10", speed="60")["ok"]
 
 
 def test_speed_is_optional_for_lenient_models(basic_toolbox):
     assert call(basic_toolbox, "move", distance_cm=10)["ok"]
 
 
-def test_drive_clamps_args(basic_toolbox):
-    r = call(basic_toolbox, "drive", x=0, y=500, speed=5, duration_ms=50)
-    assert r["ok"]
-    assert r["elapsed_ms"] == 100     # 最短 100ms
+def test_drive_validates_args(basic_toolbox):
+    r = call(basic_toolbox, "drive", x=0, y=500, speed=60, duration_ms=500)
+    assert r["ok"] is False and "y=500" in r["error"]
+    r = call(basic_toolbox, "drive", x=0, y=50, speed=60, duration_ms=50)
+    assert r["ok"] is False and "100..5000" in r["error"]
+    r = call(basic_toolbox, "drive", x=0, y=50, speed=5, duration_ms=100)   # 速度档只取最近的边界
+    assert r["ok"] and r["elapsed_ms"] == 100
+
+
+def test_scan_rejects_nan_but_clamps_range(toolbox):
+    """扫描时车不动，角度超出舵机范围就收紧；但 NaN 和错误类型照样拒绝。"""
+    r = call(toolbox, "scan", from_deg=-60, to_deg=float("nan"), step_deg=20)
+    assert r["ok"] is False and "to_deg" in r["error"]
+    r = call(toolbox, "scan", from_deg=-60, to_deg=60, step_deg=None)
+    assert r["ok"] is False and "step_deg" in r["error"]
+    assert call(toolbox, "scan", from_deg=-60, to_deg=60, step_deg=-20)["ok"]
+
+
+def test_args_must_be_object(toolbox):
+    r = json.loads(toolbox.call("move", ["distance_cm", 10]).text)
+    assert r["ok"] is False and "JSON 对象" in r["error"]
+
+
+def test_unexpected_error_stops_car_and_reports(toolbox, monkeypatch):
+    stops = []
+    monkeypatch.setattr(toolbox.motion, "move", lambda *a, **k: 1 / 0)
+    real_stop = toolbox.motion.car.stop
+    monkeypatch.setattr(toolbox.motion.car, "stop", lambda: stops.append(1) or real_stop())
+    r = call(toolbox, "move", distance_cm=10, speed=60)
+    assert r["ok"] is False and "内部错误" in r["error"] and "ZeroDivisionError" in r["error"]
+    assert stops
 
 
 def test_bad_args_return_error(toolbox):

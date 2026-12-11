@@ -5,11 +5,13 @@ on:
     paths:
       - "projects/smart-car/**"
       - "tools/native_test.py"
+      - "ruff.toml"
       - ".github/workflows/smart-car.yml"
   pull_request:
     paths:
       - "projects/smart-car/**"
       - "tools/native_test.py"
+      - "ruff.toml"
       - ".github/workflows/smart-car.yml"
   workflow_dispatch:
 
@@ -48,6 +50,7 @@ jobs:
         run: |
           cp SmartCar/secrets.example.h SmartCar/secrets.h
           sed -i 's/#define API_TOKEN ""/#define API_TOKEN "ci-only-token_0123"/' SmartCar/secrets.h
+          grep -q 'ci-only-token_0123' SmartCar/secrets.h
           pio run -e esp32dev
           rm SmartCar/secrets.h
       - name: 编译全部可选模块（码盘、电池、舵机、循迹）
@@ -59,24 +62,29 @@ jobs:
 
   camera:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: projects/smart-car/camera
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
-      - uses: actions/cache@v4
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.platformio
           key: pio-cam-${{ runner.os }}-${{ hashFiles('projects/smart-car/camera/platformio.ini') }}
       - run: pip install platformio
       - name: 编译摄像头固件（ESP32-CAM）
         run: pio run -e esp32cam
-      - name: 编译摄像头固件（带 secrets.h）
+      - name: 编译摄像头固件（带 secrets.h 和口令，覆盖家庭 WiFi 与鉴权分支）
         run: |
           cp WyvernCam/secrets.example.h WyvernCam/secrets.h
+          sed -i 's/#define CAM_TOKEN      ""/#define CAM_TOKEN      "ci-only-token_0123"/' WyvernCam/secrets.h
+          grep -q 'ci-only-token_0123' WyvernCam/secrets.h
           pio run -e esp32cam
           rm WyvernCam/secrets.h
 
@@ -98,8 +106,12 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
       - run: pip install -e ".[all,dev]"
-      - name: 单元测试
-        run: pytest -q
+      - name: 静态检查（ruff 用仓库根目录的 ruff.toml；mypy 查类型）
+        run: |
+          ruff check .
+          mypy wyvern_ai
+      - name: 单元测试（覆盖率低于 85% 即失败）
+        run: pytest -q --cov=wyvern_ai --cov-report=term-missing:skip-covered --cov-fail-under=85
       - name: 命令行可用（模拟器）
         run: |
           wyvern-ai status --car sim

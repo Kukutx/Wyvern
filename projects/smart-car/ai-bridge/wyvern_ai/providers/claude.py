@@ -12,7 +12,7 @@ import anthropic
 
 from ..guard import RateLimiter
 from ..prompts import build_system_prompt
-from ..tools import ToolResult, Toolbox
+from ..tools import Toolbox, ToolResult
 
 log = logging.getLogger(__name__)
 
@@ -43,11 +43,13 @@ def tool_result_block(tool_use_id: str, result: ToolResult) -> dict:
     if not result.images:
         return {"type": "tool_result", "tool_use_id": tool_use_id, "content": result.text}
     content: list[dict] = [{"type": "text", "text": result.text}]
-    for img in result.images:
-        content.append({
+    content.extend(
+        {
             "type": "image",
             "source": {"type": "base64", "media_type": img.media_type, "data": base64.b64encode(img.data).decode()},
-        })
+        }
+        for img in result.images
+    )
     return {"type": "tool_result", "tool_use_id": tool_use_id, "content": content}
 
 

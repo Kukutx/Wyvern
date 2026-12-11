@@ -31,9 +31,9 @@ def test_burst_then_refill():
 def test_default_burst_and_validation():
     rl = RateLimiter(per_minute=5, clock=Clock())
     assert sum(rl.try_acquire() for _ in range(10)) == 5
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="per_minute"):
         RateLimiter(per_minute=0)
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="burst"):
         RateLimiter(per_minute=10, burst=0)
 
 
@@ -50,8 +50,7 @@ def test_thread_safety():
     got = []
 
     def worker():
-        for _ in range(50):
-            got.append(rl.try_acquire())
+        got.extend(rl.try_acquire() for _ in range(50))
 
     threads = [threading.Thread(target=worker) for _ in range(8)]
     for t in threads:

@@ -17,8 +17,13 @@
 #define CAM_TOKEN ""          // 留空 = 不校验；设置后需带 X-Token 头或 ?token=（浏览器 <img> 只能用后者）
 #endif
 
-#define CAR_AP_SSID     "Wyvern-Car"   // 与小车固件 config.h 的 AP_SSID / AP_PASSWORD 保持一致
+// 与小车固件的 AP_SSID / AP_PASSWORD 保持一致；小车改了热点密码，这里也要在 secrets.h 里改成一样
+#ifndef CAR_AP_SSID
+#define CAR_AP_SSID     "Wyvern-Car"
+#endif
+#ifndef CAR_AP_PASSWORD
 #define CAR_AP_PASSWORD "wyvern123"
+#endif
 #define MDNS_NAME       "wyvern-cam"   // http://wyvern-cam.local
 #define HTTP_PORT       80             // /capture /status /control
 #define STREAM_PORT     81             // /stream（独立端口，看视频流时不影响拍照）
