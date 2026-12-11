@@ -9,8 +9,10 @@ import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .car import Car, HttpCar, SimCar
+from .camera import Camera, HttpCamera, SimCamera
+from .car import Car, HttpCar
 from .motion import Calibration, Motion
+from .sim import SimCar
 from .tools import Toolbox, ToolEvent
 
 
@@ -23,6 +25,8 @@ class Settings:
     base_url: str = field(default_factory=lambda: os.environ.get("WYVERN_AI_BASE_URL", ""))
     api_key: str = field(default_factory=lambda: os.environ.get("WYVERN_AI_API_KEY", ""))
     effort: str = field(default_factory=lambda: os.environ.get("WYVERN_AI_EFFORT", "low"))
+    # 摄像头地址（ESP32-CAM，如 http://wyvern-cam.local）；模拟器默认自带摄像头，填 none 关闭
+    camera: str = field(default_factory=lambda: os.environ.get("WYVERN_CAMERA_URL", ""))
     calibration: Path = field(
         default_factory=lambda: Path(os.environ.get("WYVERN_CALIBRATION", "calibration.json"))
     )
@@ -45,6 +49,16 @@ def make_car(settings: Settings) -> Car:
     if settings.car == "sim":
         return SimCar()
     return HttpCar(settings.car, settings.token)
+
+
+def make_camera(settings: Settings, car: Car) -> Camera | None:
+    if settings.camera == "none":
+        return None
+    if settings.camera in ("", "sim") and isinstance(car, SimCar):
+        return SimCamera(car)
+    if settings.camera and settings.camera != "sim":
+        return HttpCamera(settings.camera)
+    return None
 
 
 def make_provider(settings: Settings, toolbox: Toolbox):
@@ -76,7 +90,7 @@ def build(settings: Settings, with_provider: bool = True, on_event=None) -> Runt
             deg_per_s=car.max_deg_per_s * calib.speed / 100,
         )
     motion = Motion(car, calib)
-    toolbox = Toolbox(motion, on_event=on_event)
+    toolbox = Toolbox(motion, on_event=on_event, camera=make_camera(settings, car))
     rt = Runtime(settings, car, motion, toolbox)
     if with_provider:
         rt.provider = make_provider(settings, toolbox)
@@ -91,6 +105,8 @@ def describe_event(e: ToolEvent) -> str:
         tail = "（前方有障碍，已停）"
     elif r.get("result") == "aborted":
         tail = "（已手动停车）"
+    elif r.get("result") == "lost":
+        tail = "（丢线，已停）"
     elif not r.get("ok", True):
         tail = f"（失败：{r.get('error') or r.get('detail', '')}）"
     a = e.args
@@ -99,14 +115,27 @@ def describe_event(e: ToolEvent) -> str:
     if e.name == "turn":
         d = float(a.get("degrees", 0))
         return f"{'右' if d >= 0 else '左'}转 {abs(d):g}°{tail}"
+    if e.name == "go_to":
+        return f"前往 ({a.get('x')}, {a.get('y')}){tail}"
     if e.name == "drive":
         return f"摇杆 x={a.get('x')} y={a.get('y')} 速度 {a.get('speed')} 持续 {a.get('duration_ms')}ms{tail}"
+    if e.name == "follow_line":
+        return f"循迹 {a.get('seconds')} 秒{tail}"
+    if e.name == "scan":
+        best = r.get("most_open_angle")
+        best_text = f"，最空旷 {best}°" if best is not None else ""
+        return f"扫描 {a.get('from_deg')}°~{a.get('to_deg')}°{best_text}{tail}"
+    if e.name == "look":
+        return f"拍照{tail}"
     if e.name == "stop":
         return "停车"
     if e.name == "get_status":
         car = r.get("car", {})
         d = car.get("distance_cm")
         return f"读取状态：前方 {'--' if d is None else f'{d} cm'}"
+    if e.name in ("get_pose", "reset_pose"):
+        prefix = "位置已归零" if e.name == "reset_pose" else "读取位置"
+        return f"{prefix}：({r.get('x_cm')}, {r.get('y_cm')}) 朝向 {r.get('heading_deg')}°{tail}"
     if e.name == "wait":
         return f"等待 {a.get('seconds')} 秒{tail}"
     return f"{e.name} {a}{tail}"
