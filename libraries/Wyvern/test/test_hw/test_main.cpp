@@ -4,6 +4,7 @@
 
 #include <Arduino.h>
 #include <Wyvern.h>
+#include <Wire.h>
 #include <mock_watchdog.h>
 
 using namespace wyvern;
@@ -700,6 +701,84 @@ void test_analog_defaults_and_millivolts() {
 #endif
 }
 
+// ---------- I2C ----------
+// 假从机：SDA 被它拉低，直到收到 releaseAfter 个 SCL 上升沿；sclStuck 时 SCL 一直是低
+namespace fake_i2c {
+const uint8_t kSda = 20, kScl = 21;
+int releaseAfter = 0;
+int clocks = 0;
+bool sclStuck = false;
+bool stopSeen = false;
+uint8_t lastMode[mock::kPins];
+
+int read(uint8_t pin) {
+  const mock::State& s = mock::state();
+  bool drivenLow = s.mode[pin] == OUTPUT && s.level[pin] == LOW;
+  if (pin == kScl) return drivenLow || sclStuck ? LOW : HIGH;
+  if (pin == kSda) return drivenLow || clocks < releaseAfter ? LOW : HIGH;
+  return s.level[pin];
+}
+
+void mode(uint8_t pin, uint8_t m) {
+  bool released = m == INPUT_PULLUP && lastMode[pin] == OUTPUT;
+  if (pin == kScl && released) clocks++;
+  if (pin == kSda && released && read(kScl) == HIGH) stopSeen = true;  // SCL 高时 SDA 上升 = STOP
+  lastMode[pin] = m;
+}
+
+void install(int release, bool stuck) {
+  releaseAfter = release;
+  clocks = 0;
+  sclStuck = stuck;
+  stopSeen = false;
+  memset(lastMode, 0xFF, sizeof(lastMode));
+  mock::state().readHook = read;
+  mock::state().modeHook = mode;
+}
+}  // namespace fake_i2c
+
+void test_i2c_recover_bus() {
+  using namespace fake_i2c;
+  install(0, false);  // 总线空闲：不打时钟
+  TEST_ASSERT_TRUE(i2cRecoverBus(kSda, kScl));
+  TEST_ASSERT_EQUAL(0, clocks);
+  TEST_ASSERT_EQUAL(INPUT_PULLUP, mock::state().mode[kSda]);  // 结束时两根线都释放
+  TEST_ASSERT_EQUAL(INPUT_PULLUP, mock::state().mode[kScl]);
+
+  install(3, false);  // 从机还差 3 位
+  TEST_ASSERT_TRUE(i2cRecoverBus(kSda, kScl));
+  TEST_ASSERT_EQUAL(3 + 1, clocks);  // 3 个时钟 + STOP 里的一次
+  TEST_ASSERT_TRUE(stopSeen);
+  TEST_ASSERT_EQUAL(INPUT_PULLUP, mock::state().mode[kSda]);
+  TEST_ASSERT_EQUAL(INPUT_PULLUP, mock::state().mode[kScl]);
+
+  install(100, false);  // 一直不放：最多 9 个时钟，然后报告失败
+  TEST_ASSERT_FALSE(i2cRecoverBus(kSda, kScl));
+  TEST_ASSERT_EQUAL(9 + 1, clocks);
+
+  install(0, true);  // SCL 一直低：等满 2 ms 后放弃，不打时钟
+  uint32_t before = micros();
+  TEST_ASSERT_FALSE(i2cRecoverBus(kSda, kScl));
+  TEST_ASSERT_TRUE(micros() - before >= 2000u);
+  TEST_ASSERT_EQUAL(0, clocks);
+}
+
+void test_i2c_scan() {
+  TwoWire bus;
+  bus.present[0x03] = true;  // 保留地址，不扫
+  bus.present[0x3C] = true;
+  bus.present[0x76] = true;
+  uint8_t found[4] = {};
+  TEST_ASSERT_EQUAL(2, i2cScan(bus, found, sizeof(found)));
+  TEST_ASSERT_EQUAL_HEX8(0x3C, found[0]);
+  TEST_ASSERT_EQUAL_HEX8(0x76, found[1]);
+  TEST_ASSERT_EQUAL(0x77 - 0x08 + 1, bus.transmissions);
+  uint8_t one[1] = {};
+  TEST_ASSERT_EQUAL(2, i2cScan(bus, one, 1));  // 只写得下一个，但如实报告总数
+  TEST_ASSERT_EQUAL_HEX8(0x3C, one[0]);
+  TEST_ASSERT_EQUAL(2, i2cScan(bus));
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_pwm_begin_and_write);
@@ -740,6 +819,8 @@ int main() {
   RUN_TEST(test_settings_avr_updates_only_changed_bytes);
 #endif
   RUN_TEST(test_analog_defaults_and_millivolts);
+  RUN_TEST(test_i2c_recover_bus);
+  RUN_TEST(test_i2c_scan);
   RUN_TEST(test_watchdog_begin_feed_and_platform_timeouts);
   RUN_TEST(test_watchdog_end_and_reset_reason);
 #if defined(MOCK_ESP32_CORE)

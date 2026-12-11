@@ -37,6 +37,7 @@
 //     wyvern_pulse_counter.h PulseCounter：码盘、霍尔、流量计脉冲计数
 //     wyvern_servo.h         ServoOut：50Hz 舵机输出
 //     wyvern_watchdog.h      Watchdog：跨平台硬件看门狗（AVR、ESP32、ESP8266、STM32、RP2040、mbed、Uno R4）
+//     wyvern_i2c.h           i2cRecoverBus 卡死的 I2C 总线恢复、i2cScan 扫描设备地址
 
 #define WYVERN_VERSION "0.2.0"
 #define WYVERN_VERSION_MAJOR 0
@@ -70,6 +71,7 @@
 #if defined(ARDUINO)
 #include "wyvern_hbridge.h"
 #include "wyvern_hcsr04.h"
+#include "wyvern_i2c.h"
 #include "wyvern_pulse_counter.h"
 #include "wyvern_pwm.h"
 #include "wyvern_servo.h"

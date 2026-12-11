@@ -63,6 +63,8 @@ typedef PinStatus MockIrqMode;
 typedef int MockIrqMode;
 #endif
 #define NOT_AN_INTERRUPT -1
+static const uint8_t SDA = 18;  // I2C 默认引脚（Uno 的 A4 / A5）
+static const uint8_t SCL = 19;
 
 namespace mock {
 
@@ -91,6 +93,9 @@ struct State {
   // 全局 PWM 设置（STM32 / ESP8266 / 通用）
   uint8_t globalBits;
   uint32_t globalFreq;
+  // 测试可以接管引脚：模拟外部器件（比如拉住 SDA 的 I2C 从机）
+  int (*readHook)(uint8_t pin);                 // 非空时 digitalRead 返回它的结果
+  void (*modeHook)(uint8_t pin, uint8_t mode);  // 非空时 pinMode 之后调用
 };
 
 inline State& state() {
@@ -132,14 +137,19 @@ inline float dutyFraction(int pin) {
 
 }  // namespace mock
 
-inline void pinMode(uint8_t pin, uint8_t mode) { mock::state().mode[pin] = mode; }
+inline void pinMode(uint8_t pin, uint8_t mode) {
+  mock::state().mode[pin] = mode;
+  if (mock::state().modeHook) mock::state().modeHook(pin, mode);
+}
 inline void digitalWrite(uint8_t pin, uint8_t v) {
   mock::State& s = mock::state();
   if (v && s.level[pin] == LOW) s.rises[pin]++;
   s.level[pin] = v ? HIGH : LOW;
   s.pwmAttached[pin] = false;
 }
-inline int digitalRead(uint8_t pin) { return mock::state().level[pin]; }
+inline int digitalRead(uint8_t pin) {
+  return mock::state().readHook ? mock::state().readHook(pin) : mock::state().level[pin];
+}
 
 // 真实平台上 unsigned long 是 32 位；电脑上是 64 位，这里直接返回 uint32_t，行为与板子一致
 inline uint32_t micros() { return static_cast<uint32_t>(mock::state().nowUs); }
@@ -292,6 +302,11 @@ class String {
 };
 
 // Arduino 的 Print 基类：Serial、WiFiClient 等都继承它，Logger<Print> 靠它接任何输出
+#define DEC 10
+#define HEX 16
+#define OCT 8
+#define BIN 2
+
 class Print {
  public:
   size_t print(const char*) { return 0; }

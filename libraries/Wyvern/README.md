@@ -58,6 +58,7 @@ Arduino IDE 靠这一行找到本库，所以即使只用其中一部分，也�
 | `wyvern_pulse_counter.h` | `PulseCounter`：码盘、霍尔、流量计计数，可消抖 | 是 |
 | `wyvern_servo.h` | `ServoOut`：50Hz 舵机输出（ESP32、STM32、ESP8266、RP2040、Arduino mbed） | 是 |
 | `wyvern_watchdog.h` | `Watchdog`：硬件看门狗，各平台统一 `begin` / `feed`，可查上次是否看门狗复位 | 是 |
+| `wyvern_i2c.h` | `i2cRecoverBus` 让卡死的 I2C 总线恢复（从机拉住 SDA 时打时钟、发 STOP），`i2cScan` 列出应答的设备地址 | 是 |
 
 完整接口见 [API.md](API.md)（由 `python tools/gen_lib_api.py` 从头文件注释生成，CI 检查它和代码一致）。
 
@@ -78,6 +79,7 @@ Arduino IDE 靠这一行找到本库，所以即使只用其中一部分，也�
 - `PersistentConfig`：串口命令修改设置，掉电保存
 - `JsonTelemetry`：每秒从串口输出一行 JSON，电脑端直接解析
 - `DoorMonitor`：门磁报警，中断把跳变放进队列，主循环消抖、用状态机计时
+- `I2cScanner`：开机恢复 I2C 总线，每 5 秒列出总线上的设备地址
 
 ## 各平台说明
 
