@@ -1,0 +1,55 @@
+name: native-tests
+
+# 所有固件和共享库的 native 单元测试，不经 PlatformIO 直接编译：
+# gcc 开 AddressSanitizer / UndefinedBehaviorSanitizer 和 -Werror，clang 再编一遍查警告。
+# 自动发现：仓库里每个带 [env:native] 的 platformio.ini 且旁边有 test/test_* 的目录。
+on:
+  push:
+    paths:
+      - "projects/**"
+      - "libraries/**"
+      - "templates/**"
+      - "tools/native_test.py"
+      - ".github/workflows/native-tests.yml"
+  pull_request:
+    paths:
+      - "projects/**"
+      - "libraries/**"
+      - "templates/**"
+      - "tools/native_test.py"
+      - ".github/workflows/native-tests.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  sanitizers:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: 发现并运行
+        run: |
+          status=0
+          found=0
+          for ini in $(git ls-files '*platformio.ini' | grep -v '^templates/project/'); do
+            dir=$(dirname "$ini")
+            grep -q '^\[env:native\]' "$ini" || continue
+            ls -d "$dir"/test/test_*/ >/dev/null 2>&1 || continue
+            found=$((found + 1))
+            echo "::group::$dir（gcc + ASan/UBSan）"
+            python3 tools/native_test.py "$dir" || status=1
+            echo "::endgroup::"
+            echo "::group::$dir（clang）"
+            python3 tools/native_test.py "$dir" --cxx clang++ --no-sanitize || status=1
+            echo "::endgroup::"
+          done
+          echo "共 $found 个目录"
+          exit $status

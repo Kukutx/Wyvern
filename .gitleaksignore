@@ -1,0 +1,3 @@
+# gitleaks 误报的指纹（提交:文件:规则:行）。只放确认过的假口令，真泄露必须轮换密钥并清理历史。
+# 测试用的假口令，后续提交已在该行加 gitleaks:allow
+6db283f24f288050208dce7bb6a194a5fc98cbe8:projects/smart-car/firmware/test/test_protocol/test_main.cpp:generic-api-key:117

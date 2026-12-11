@@ -1,0 +1,70 @@
+"""限速器与脱敏。"""
+
+import threading
+
+import pytest
+
+from wyvern_ai.guard import RateLimiter, redact
+
+
+class Clock:
+    def __init__(self):
+        self.t = 100.0
+
+    def __call__(self):
+        return self.t
+
+
+def test_burst_then_refill():
+    clock = Clock()
+    rl = RateLimiter(per_minute=60, burst=3, clock=clock)
+    assert [rl.try_acquire() for _ in range(4)] == [True, True, True, False]
+    assert rl.retry_after() == pytest.approx(1.0)
+    clock.t += 0.5
+    assert not rl.try_acquire()
+    clock.t += 0.5
+    assert rl.try_acquire()
+    clock.t += 3600                      # 长时间空闲也不会超过 burst
+    assert [rl.try_acquire() for _ in range(4)] == [True, True, True, False]
+
+
+def test_default_burst_and_validation():
+    rl = RateLimiter(per_minute=5, clock=Clock())
+    assert sum(rl.try_acquire() for _ in range(10)) == 5
+    with pytest.raises(ValueError):
+        RateLimiter(per_minute=0)
+    with pytest.raises(ValueError):
+        RateLimiter(per_minute=10, burst=0)
+
+
+def test_clock_going_backwards_is_harmless():
+    clock = Clock()
+    rl = RateLimiter(per_minute=60, burst=1, clock=clock)
+    assert rl.try_acquire()
+    clock.t -= 50
+    assert not rl.try_acquire()
+
+
+def test_thread_safety():
+    rl = RateLimiter(per_minute=1, burst=100, clock=Clock())
+    got = []
+
+    def worker():
+        for _ in range(50):
+            got.append(rl.try_acquire())
+
+    threads = [threading.Thread(target=worker) for _ in range(8)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert sum(got) == 100
+
+
+def test_redact_known_secret_and_params():
+    s = "小车返回 HTTP 401：http://car.local/api/drive?x=1&token=Abc123secret&y=2"
+    out = redact(s, ["Abc123secret"])
+    assert "Abc123secret" not in out and "token=***" in out
+    assert redact("X-Token: hunter2-long-value") == "X-Token: ***"
+    assert redact("api_key=sk-123 password = p@ss") == "api_key=*** password = ***"
+    assert redact("没有敏感信息", ["", "ab"]) == "没有敏感信息"   # 太短的口令不替换，免得误伤
