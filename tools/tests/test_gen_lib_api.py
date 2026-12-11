@@ -43,6 +43,12 @@ MATH = """#pragma once
 namespace demo {
 
 // 累加器
+// 第二行
+//
+//   demo::Adder a(1);
+//   a.add(2);
+//
+// 示例后面的说明。
 class Adder {
  public:
   explicit Adder(int start = 0) : sum_(start) {}
@@ -124,7 +130,8 @@ def test_renders_public_api_with_comments(tmp_path):
     assert "数学小工具。第二行接着第一行。" in text
     assert "```cpp\ndemo::Adder a;\na.add(1);\n```" in text
     assert "- 第一项第一项的续行" in text
-    assert "### `class Adder`\n\n累加器" in text
+    adder_doc = "累加器第二行\n\n```cpp\ndemo::Adder a(1);\na.add(2);\n```\n\n示例后面的说明。"
+    assert f"### `class Adder`\n\n{adder_doc}\n\n" in text  # 类的说明可以带示例代码
     assert "- `explicit Adder(int start = 0)`" in text  # 初始化列表去掉
     assert "- `int add(int x)`：加上 x，返回新的和" in text
     assert "- `int sum() const`：当前的和" in text

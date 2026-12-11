@@ -198,6 +198,11 @@ def intro_markdown(comment: list[str]) -> list[str]:
     return out
 
 
+def block_doc(lines: list[str]) -> str:
+    """类和枚举的说明单独成段，按开头注释的规则排版：可以有示例代码和列表。函数、成员的说明接成一行。"""
+    return "\n".join(intro_markdown(["//" + s for s in lines]))
+
+
 # ---------- 声明的整理 ----------
 
 
@@ -324,7 +329,7 @@ def parse_header(path: Path) -> Module:
         code, trailing = split_code_comment(line)
         if not code:
             if line.startswith("//"):
-                pending_doc.append(trailing)
+                pending_doc.append(line[2:].rstrip())  # 保留“//”后的缩进：类和枚举的说明里缩进行是示例代码
             else:
                 pending_doc = []
             continue
@@ -353,7 +358,8 @@ def parse_header(path: Path) -> Module:
             if statement_complete(stmt):
                 text = stmt
                 stmt = ""
-                doc = join_text(stmt_doc + ([trailing] if trailing else []))
+                doc_lines = stmt_doc + ([" " + trailing] if trailing else [])
+                doc = join_text(doc_lines)
                 ns = NAMESPACE_HEAD.match(text)
                 arduino = is_arduino(pp)
                 if ns:
@@ -362,12 +368,12 @@ def parse_header(path: Path) -> Module:
                     new_scope = Scope("namespace", depth + 1, documented=ns.group(1) != "detail", name=full)
                 elif CLASS_HEAD.match(text) and not text.rstrip().endswith(";"):
                     sig = (template_prefix + " " if template_prefix else "") + clean_signature(text)
-                    item = Item("class", sig, doc, arduino)
+                    item = Item("class", sig, block_doc(doc_lines), arduino)
                     add(item)
                     access = "public" if text.startswith("struct") else "private"
                     new_scope = Scope("class", depth + 1, documented=True, access=access, item=item)
                 elif ENUM_HEAD.match(text):
-                    item = Item("enum", clean_signature(text), doc, arduino)
+                    item = Item("enum", clean_signature(text), block_doc(doc_lines), arduino)
                     add(item)
                     new_scope = Scope("enum", depth + 1, documented=False, item=item)
                     inner = text[text.find("{") + 1 :] if "{" in text else ""
