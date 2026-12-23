@@ -130,6 +130,7 @@ pio test -e native
 
 ```bash
 python tools/native_fuzz.py                                              # 发现所有目标，各跑 30 秒
+python tools/native_fuzz.py --jobs 4                                     # 同时跑 4 个目标
 python tools/native_fuzz.py projects/<项目>/firmware -k <名字> --time 300   # 只跑一个，跑久一点
 ```
 
