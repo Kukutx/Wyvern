@@ -5,6 +5,7 @@
 // 仿真测试和自动化脚本以它为准，改动时请保留。
 
 #include <Arduino.h>
+#include <Wyvern.h>  // 共享库 libraries/Wyvern，Arduino IDE 靠这一行找到它
 
 #include "app.h"
 #include "config.h"
@@ -12,10 +13,10 @@
 #include "net.h"
 {{/wifi}}
 
-static app::LineBuffer<SERIAL_LINE_MAX> g_line;
+static wyvern::LineReader<SERIAL_LINE_MAX> g_line;
 static app::LedMode g_ledMode = app::LedMode::Auto;
 static bool g_ledLevel = false;
-static app::Uptime g_uptime;
+static wyvern::Uptime g_uptime;
 
 static void writeLed(bool on) {
   g_ledLevel = on;
@@ -110,7 +111,16 @@ void loop() {
   g_uptime.update(now);
 
   while (Serial.available() > 0) {
-    if (g_line.feed(static_cast<char>(Serial.read()))) handleLine(g_line.line());
+    switch (g_line.push(static_cast<char>(Serial.read()))) {
+      case wyvern::LineResult::Line:
+        handleLine(g_line.line());
+        break;
+      case wyvern::LineResult::TooLong:
+        Serial.println(F("命令太长，已忽略"));
+        break;
+      default:
+        break;
+    }
   }
 
   const bool level = app::ledLevel(g_ledMode, now, HEARTBEAT_PERIOD_MS, HEARTBEAT_ON_MS);

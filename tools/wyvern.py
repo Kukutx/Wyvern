@@ -59,6 +59,8 @@ BOM_NOTE = "<!-- 本表由 hardware/bom.csv 生成，改表请改 CSV 后运行 
 BOM_COLUMNS = ("ref", "name", "qty", "spec", "optional", "note", "link")
 BOM_REQUIRED = ("name", "qty")
 TEMPLATE_TODO = "TODO(new-project)"
+DEFAULT_LIB = "Wyvern"  # 新项目默认引用的共享库，模板固件依赖它
+LOCAL_INCLUDE_RE = re.compile(r"^([ \t]*#[ \t]*include[ \t]*)<([^<>\n]+)>", re.MULTILINE)
 
 BOARD_KEYS = {
     "label": str,
@@ -222,6 +224,7 @@ def build_context(name: str, title: str, board_key: str, preset: dict, libs: lis
         "libs": bool(libs),
         "lib_deps": _ini_list(lib_lines),
         "lib_list": ", ".join(libs),
+        "lib_paths": "\n".join(f'      - "libraries/{lib}/**"' for lib in libs),
         "year": _dt.date.today().year,
         "date": _dt.date.today().isoformat(),
         "todo": TEMPLATE_TODO,
@@ -286,7 +289,8 @@ def cmd_new(args, root: Path = ROOT) -> int:
     if args.board not in boards:
         raise WyvernError(f"没有开发板预设 {args.board!r}，可选：{', '.join(boards)}")
     preset = boards[args.board]
-    libs = args.lib or []
+    # 模板固件本身就用共享库 Wyvern（按行读串口、开机秒数等），所以总是引用；--lib 再加别的
+    libs = [DEFAULT_LIB, *(lib for lib in dict.fromkeys(args.lib or []) if lib != DEFAULT_LIB)]
     for lib in libs:
         if not (root / "libraries" / lib).is_dir():
             raise WyvernError(f"共享库 libraries/{lib} 不存在")
@@ -609,6 +613,14 @@ def sim_pack(project: Path, out: Path | None = None) -> Path:
             if sub.is_dir():
                 add_sources(sub, lib_dir.name)
                 break
+
+    # 网页版工程是平铺的：#include <Wyvern.h> 这类指向已打包文件的尖括号写法改成引号。
+    # Arduino 编译时不把草图目录加进 -I，尖括号只在库目录里找，平铺后就找不到了
+    def quote_local(m: re.Match) -> str:
+        return f'{m.group(1)}"{m.group(2)}"' if m.group(2) in files else m.group(0)
+
+    for name, text in files.items():
+        files[name] = LOCAL_INCLUDE_RE.sub(quote_local, text)
 
     inos = [name for name in files if name.endswith(".ino")]
     if len(inos) != 1:
@@ -1006,7 +1018,12 @@ def build_parser() -> argparse.ArgumentParser:
     new.add_argument("name", help="项目名，小写加连字符，如 weather-node")
     new.add_argument("--board", required=True, help="开发板预设，见 boards 子命令")
     new.add_argument("--title", help="一句话说明，写进 README 标题和根项目表")
-    new.add_argument("--lib", action="append", metavar="库名", help="引用 libraries/ 下的共享库，可重复")
+    new.add_argument(
+        "--lib",
+        action="append",
+        metavar="库名",
+        help=f"另外引用 libraries/ 下的共享库，可重复（{DEFAULT_LIB} 总会引用）",
+    )
     new.add_argument("--no-readme", action="store_true", help="不改根 README 的项目表")
     new.set_defaults(func=cmd_new)
 

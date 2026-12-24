@@ -309,6 +309,87 @@ void test_servo() {
 #endif
 }
 
+// ---------- Relay ----------
+namespace fake_relay {
+int levelWhenOutput = -1;
+void onMode(uint8_t pin, uint8_t mode) {
+  if (pin == 12 && mode == OUTPUT) levelWhenOutput = mock::state().level[12];
+}
+}  // namespace fake_relay
+
+void test_relay_active_low_and_high() {
+  mock::state().level[12] = LOW;
+  mock::state().modeHook = fake_relay::onMode;
+  Relay low(12, true);  // 低电平触发
+  low.begin();
+  mock::state().modeHook = nullptr;
+  TEST_ASSERT_EQUAL(OUTPUT, mock::state().mode[12]);
+  TEST_ASSERT_EQUAL(HIGH, mock::state().level[12]);  // 关 = 高电平
+#if !defined(MOCK_ESP32_CORE)
+  TEST_ASSERT_EQUAL(HIGH, fake_relay::levelWhenOutput);  // 切成输出的瞬间已经是“关”
+#endif
+  TEST_ASSERT_FALSE(low.isOn());
+  low.set(true);
+  TEST_ASSERT_EQUAL(LOW, mock::state().level[12]);
+  TEST_ASSERT_TRUE(low.isOn());
+
+  Relay high(13);
+  high.begin();
+  TEST_ASSERT_EQUAL(LOW, mock::state().level[13]);
+  high.set(true);
+  TEST_ASSERT_EQUAL(HIGH, mock::state().level[13]);
+  high.set(false);
+  TEST_ASSERT_EQUAL(LOW, mock::state().level[13]);
+  TEST_ASSERT_EQUAL(13, high.pin());
+}
+
+// ---------- Buzzer ----------
+void test_buzzer_passive_beep_and_tune() {
+#if defined(MOCK_ESP32_CORE) && MOCK_ESP32_CORE == 2
+  PwmOut motor;
+  motor.begin(5, 20000, 8);  // 先占了 LEDC 通道 0
+#endif
+  Buzzer b(9);
+  b.begin();
+  TEST_ASSERT_EQUAL(OUTPUT, mock::state().mode[9]);
+#if defined(MOCK_ESP32_CORE) && MOCK_ESP32_CORE == 2
+  TEST_ASSERT_EQUAL(2, mock::state().toneChannel);  // tone() 改用另一个通道，不和电机抢
+#endif
+  TEST_ASSERT_EQUAL(0, mock::state().noToneIdle);
+  b.beep(2000, 30, 0);
+  TEST_ASSERT_EQUAL_UINT32(2000, mock::state().toneHz[9]);
+  TEST_ASSERT_TRUE(b.playing());
+  b.update(29);
+  TEST_ASSERT_EQUAL_UINT32(2000, mock::state().toneHz[9]);
+  b.update(30);
+  TEST_ASSERT_EQUAL_UINT32(0, mock::state().toneHz[9]);
+  TEST_ASSERT_FALSE(b.playing());
+  b.update(40);
+  TEST_ASSERT_EQUAL(1, mock::state().noToneCalls);  // 静音后不再重复调用
+  TEST_ASSERT_EQUAL(0, mock::state().noToneIdle);
+
+  static const Note kTune[] = {{0, 20}, {1500, 20}};
+  b.play(kTune, 2, 100);  // 开头是停顿：不发 tone，也不对空闲引脚调用 noTone
+  TEST_ASSERT_EQUAL_UINT32(0, mock::state().toneHz[9]);
+  TEST_ASSERT_EQUAL(0, mock::state().noToneIdle);
+  b.update(120);
+  TEST_ASSERT_EQUAL_UINT32(1500, mock::state().toneHz[9]);
+  b.stop();
+  TEST_ASSERT_EQUAL_UINT32(0, mock::state().toneHz[9]);
+  TEST_ASSERT_EQUAL(0, mock::state().noToneIdle);
+}
+
+void test_buzzer_active_low() {
+  Buzzer b(10, false, true);  // 有源蜂鸣器，低电平响
+  b.begin();
+  TEST_ASSERT_EQUAL(HIGH, mock::state().level[10]);
+  b.beep(4000, 50, 0);
+  TEST_ASSERT_EQUAL(LOW, mock::state().level[10]);
+  TEST_ASSERT_EQUAL(0, mock::state().toneCalls);  // 有源蜂鸣器不用 tone()
+  b.update(50);
+  TEST_ASSERT_EQUAL(HIGH, mock::state().level[10]);
+}
+
 // ---------- Button ----------
 void test_button_active_low_with_pullup() {
   Button b(4, true, true, 10);
@@ -487,7 +568,7 @@ static const Cfg kDefaults = {0, 25, "car"};
 static int storageWrites() {
 #if defined(MOCK_ESP32_CORE)
   return mock::nvsWrites();
-#elif defined(MOCK_ARCH_STM32) || defined(MOCK_ARCH_ESP8266)
+#elif defined(MOCK_ARCH_STM32) || defined(MOCK_ARCH_ESP8266) || defined(MOCK_ARCH_RP2040)
   return mock::eeprom().commits;
 #else
   return mock::eeprom().byteWrites;
@@ -508,7 +589,7 @@ void test_settings_no_storage_on_mbed() {
 void test_settings_roundtrip_and_no_redundant_writes() {
   Settings<Cfg> s(1, 16);
   TEST_ASSERT_TRUE(s.begin());
-#if defined(MOCK_ARCH_ESP8266)
+#if defined(MOCK_ARCH_ESP8266) || defined(MOCK_ARCH_RP2040)
   TEST_ASSERT_EQUAL(16 + Settings<Cfg>::kRecordSize, mock::eeprom().length);  // 按需申请模拟 EEPROM
 #endif
   Cfg c;
@@ -558,7 +639,7 @@ void test_settings_detects_corruption_and_fits_eeprom() {
   mock::eeprom().data[9] ^= 0x01;  // 数据区翻转一位：比如写到一半断电
   Cfg out;
   TEST_ASSERT_EQUAL((int)SettingsStatus::BadCrc, (int)s.load(out, kDefaults));
-#if !defined(MOCK_ARCH_ESP8266)
+#if !defined(MOCK_ARCH_ESP8266) && !defined(MOCK_ARCH_RP2040)
   Settings<Cfg> tooFar(1, 1020);  // 超出 1KB 的 EEPROM
   TEST_ASSERT_FALSE(tooFar.begin());
   TEST_ASSERT_FALSE(tooFar.save(c));
@@ -617,9 +698,10 @@ void test_watchdog_begin_feed_and_platform_timeouts() {
   TEST_ASSERT_EQUAL_UINT32(IWDG_TIMEOUT_MAX / 1000u, wdt.timeoutMs());
   TEST_ASSERT_TRUE(wdt.begin(4294967u));  // ms 换成 µs 会超出 32 位
   TEST_ASSERT_EQUAL_UINT32(IWDG_TIMEOUT_MAX / 1000u, wdt.timeoutMs());
-#elif defined(MOCK_ARCH_MBED)
+#elif defined(MOCK_ARCH_MBED) || defined(MOCK_ARCH_RP2040)
   TEST_ASSERT_TRUE(wdt.begin(20000));
   TEST_ASSERT_EQUAL_UINT32(8388, wdt.timeoutMs());
+  TEST_ASSERT_EQUAL_UINT32(8388, mock::watchdog().timeoutMs);
 #endif
 }
 
@@ -779,6 +861,46 @@ void test_i2c_scan() {
   TEST_ASSERT_EQUAL(2, i2cScan(bus));
 }
 
+// SHT4x：收到测量命令后过 conversionMs 才有数据，提前读不应答（按模拟的 millis() 计时）
+struct TimedSht4x : MockI2cDevice {
+  uint32_t readyAt = 0;
+  bool measuring = false;
+  bool onWrite(const uint8_t* data, size_t len) override {
+    if (len == 1 && data[0] == 0xFD) {
+      measuring = true;
+      readyAt = millis() + 9;  // 高精度档最长 8.3 ms
+    }
+    return true;
+  }
+  size_t onRead(uint8_t* out, size_t len) override {
+    if (!measuring || len != 6 || static_cast<int32_t>(millis() - readyAt) < 0) return 0;
+    measuring = false;
+    const uint8_t words[6] = {0x66, 0x66, 0, 0x80, 0x00, 0};  // 25 °C 左右、56.5 %RH
+    memcpy(out, words, 6);
+    out[2] = crc8Sensirion(out, 2);
+    out[5] = crc8Sensirion(out + 3, 2);
+    return 6;
+  }
+};
+
+void test_measure_now() {
+  TwoWire bus;
+  TimedSht4x dev;
+  bus.devices[0x44] = &dev;
+  Sht4x sht(0x44, HumidityPrecision::High, 60000);
+  TEST_ASSERT_TRUE(sht.begin(bus, millis()));
+  const uint32_t t0 = millis();
+  TEST_ASSERT_TRUE(measureNow(sht, bus));  // 不等 60 秒的周期
+  TEST_ASSERT_TRUE(millis() - t0 >= 9 && millis() - t0 <= 12);
+  TEST_ASSERT_FLOAT_WITHIN(0.1f, 25.0f, sht.celsius());
+  TEST_ASSERT_TRUE(measureNow(sht, bus));  // 马上再测一次也行
+
+  bus.devices[0x44] = nullptr;  // 拔掉：发命令失败，立刻返回 false，不等超时
+  const uint32_t t1 = millis();
+  TEST_ASSERT_FALSE(measureNow(sht, bus));
+  TEST_ASSERT_TRUE(millis() - t1 < 5);
+}
+
 // 4×3 键盘：按下的键把所在列接到所在行；只有输出低电平的行能把列拉低
 namespace fake_keypad {
 const uint8_t kRows[] = {30, 31, 32, 33};
@@ -881,6 +1003,142 @@ void test_logger_flash_format_strings() {
   TEST_ASSERT_EQUAL_STRING(expect, out.text);
 }
 
+// ---------- Modbus ----------
+namespace {
+// 假的 RS485 串口：记下发出的字节和发送时 DE 脚的电平，测试往里塞回复
+struct FakeRs485 : Stream {
+  uint8_t rx[32];
+  size_t rxHead = 0, rxTail = 0;
+  uint8_t tx[64];
+  size_t txLen = 0;
+  int dePin = -1;
+  int deLowWrites = 0;  // DE 为低时发出的字节数（应为 0）
+  int flushes = 0;
+  int deAtFlush = -1;
+  int available() override { return static_cast<int>(rxTail - rxHead); }
+  int read() override { return rxHead < rxTail ? rx[rxHead++] : -1; }
+  using Stream::write;
+  size_t write(uint8_t b) override {
+    if (txLen < sizeof(tx)) tx[txLen++] = b;
+    if (dePin >= 0 && mock::state().level[dePin] != HIGH) deLowWrites++;
+    return 1;
+  }
+  void flush() override {
+    flushes++;
+    if (dePin >= 0) deAtFlush = mock::state().level[dePin];
+  }
+  void inject(const uint8_t* b, size_t n) {
+    if (rxHead == rxTail) rxHead = rxTail = 0;
+    for (size_t i = 0; i < n && rxTail < sizeof(rx); i++) rx[rxTail++] = b[i];
+  }
+};
+}  // namespace
+
+void test_modbus_master_de_pin_gap_and_reply() {
+  FakeRs485 io;
+  io.dePin = 5;
+  ModbusMaster<4> bus(io, 9600, 5, 100);
+  bus.begin();
+  TEST_ASSERT_EQUAL(OUTPUT, mock::state().mode[5]);
+  TEST_ASSERT_EQUAL(LOW, level(5));
+
+  const uint8_t req[] = {0x01, 0x04, 0x00, 0x01, 0x00, 0x02, 0x20, 0x0B};
+  TEST_ASSERT_TRUE(bus.readInput(1, 1, 2));
+  TEST_ASSERT_FALSE(bus.poll());  // 刚 begin()，帧间隔（9600 波特 5 + 1 ms）没到
+  TEST_ASSERT_EQUAL(0, io.txLen);
+  mock::advanceMs(6);
+  const uint8_t stale = 0x99;
+  io.inject(&stale, 1);  // 上一轮迟到的字节
+  TEST_ASSERT_FALSE(bus.poll());
+  TEST_ASSERT_EQUAL(sizeof(req), io.txLen);
+  TEST_ASSERT_EQUAL_HEX8_ARRAY(req, io.tx, sizeof(req));
+  TEST_ASSERT_EQUAL(0, io.deLowWrites);   // 发送期间 DE 为高
+  TEST_ASSERT_EQUAL(1, io.flushes);       // 等最后一个字节发完
+  TEST_ASSERT_EQUAL(HIGH, io.deAtFlush);  // 之后才松开
+  TEST_ASSERT_EQUAL(LOW, level(5));       // 切回接收
+  TEST_ASSERT_EQUAL(0, io.available());   // 旧字节在发送前清掉了
+  TEST_ASSERT_TRUE(bus.busy());
+
+  const uint8_t reply[] = {0x01, 0x04, 0x04, 0x01, 0x31, 0x02, 0x22, 0x2A, 0xCE};
+  mock::advanceMs(30);
+  io.inject(reply, sizeof(reply));
+  TEST_ASSERT_TRUE(bus.poll());
+  TEST_ASSERT_TRUE(bus.ok());
+  TEST_ASSERT_EQUAL_UINT16(305, bus.reg(0));
+  TEST_ASSERT_EQUAL_UINT16(546, bus.reg(1));
+  TEST_ASSERT_FALSE(bus.poll());
+
+  // 下一个请求要等回复之后安静满一个帧间隔
+  io.txLen = 0;
+  TEST_ASSERT_TRUE(bus.readInput(1, 1, 2));
+  mock::advanceMs(5);
+  TEST_ASSERT_FALSE(bus.poll());
+  TEST_ASSERT_EQUAL(0, io.txLen);
+  mock::advanceMs(1);
+  TEST_ASSERT_FALSE(bus.poll());
+  TEST_ASSERT_EQUAL(sizeof(req), io.txLen);
+
+  // 没有回复：发完 100 ms 超时
+  mock::advanceMs(99);
+  TEST_ASSERT_FALSE(bus.poll());
+  mock::advanceMs(1);
+  TEST_ASSERT_TRUE(bus.poll());
+  TEST_ASSERT_EQUAL(ModbusRtu::Timeout, bus.status());
+}
+
+void test_modbus_master_without_de_pin_and_broadcast() {
+  FakeRs485 io;
+  ModbusMaster<> bus(io, 9600, -1, 100);
+  bus.begin();
+  mock::advanceMs(10);
+  TEST_ASSERT_TRUE(bus.writeRegister(ModbusRtu::kBroadcast, 2, 1));
+  TEST_ASSERT_TRUE(bus.poll());  // 广播发完就算成功
+  TEST_ASSERT_TRUE(bus.ok());
+  TEST_ASSERT_EQUAL(8, io.txLen);
+  TEST_ASSERT_EQUAL(0, io.flushes);  // 不接 DE 脚就不等发送完毕
+
+  // 广播之后留 100 ms 给从站处理，再加上 8 字节的发送时间（9600 波特约 11 ms）
+  io.txLen = 0;
+  TEST_ASSERT_TRUE(bus.readHolding(1, 0, 1));
+  mock::advanceMs(110);
+  TEST_ASSERT_FALSE(bus.poll());
+  TEST_ASSERT_EQUAL(0, io.txLen);
+  mock::advanceMs(1);
+  TEST_ASSERT_FALSE(bus.poll());
+  TEST_ASSERT_EQUAL(8, io.txLen);
+
+  // 超时也把发送时间算进去：100 + 11 ms
+  mock::advanceMs(110);
+  TEST_ASSERT_FALSE(bus.poll());
+  mock::advanceMs(1);
+  TEST_ASSERT_TRUE(bus.poll());
+  TEST_ASSERT_EQUAL(ModbusRtu::Timeout, bus.status());
+}
+
+void test_modbus_master_waits_for_quiet_bus_but_not_forever() {
+  FakeRs485 io;
+  ModbusMaster<> bus(io, 9600, -1, 50);
+  bus.begin();
+  const uint8_t noise = 0x00;
+  // 每毫秒一个杂波字节，总线一直不安静（比如没接偏置电阻的空线）
+  for (int i = 0; i < 10; i++) {
+    io.inject(&noise, 1);
+    bus.poll();
+    mock::advanceMs(1);
+  }
+  TEST_ASSERT_TRUE(bus.readHolding(1, 0, 1));
+  for (int i = 0; i < 56; i++) {
+    io.inject(&noise, 1);
+    bus.poll();
+    TEST_ASSERT_EQUAL(0, io.txLen);
+    mock::advanceMs(1);
+  }
+  io.inject(&noise, 1);
+  bus.poll();  // 等满超时 50 ms + 帧间隔 6 ms，照发
+  TEST_ASSERT_EQUAL(8, io.txLen);
+  TEST_ASSERT_EQUAL(ModbusRtu::Waiting, bus.status());
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_pwm_begin_and_write);
@@ -900,6 +1158,9 @@ int main() {
   RUN_TEST(test_pulse_counter_with_debounce);
   RUN_TEST(test_pulse_counter_rising_only_and_slots);
   RUN_TEST(test_servo);
+  RUN_TEST(test_relay_active_low_and_high);
+  RUN_TEST(test_buzzer_passive_beep_and_tune);
+  RUN_TEST(test_buzzer_active_low);
   RUN_TEST(test_button_active_low_with_pullup);
   RUN_TEST(test_button_active_high_without_pullup);
   RUN_TEST(test_rotary_encoder_interrupts);
@@ -923,8 +1184,12 @@ int main() {
   RUN_TEST(test_analog_defaults_and_millivolts);
   RUN_TEST(test_i2c_recover_bus);
   RUN_TEST(test_i2c_scan);
+  RUN_TEST(test_measure_now);
   RUN_TEST(test_keypad_scan_and_keys);
   RUN_TEST(test_logger_flash_format_strings);
+  RUN_TEST(test_modbus_master_de_pin_gap_and_reply);
+  RUN_TEST(test_modbus_master_without_de_pin_and_broadcast);
+  RUN_TEST(test_modbus_master_waits_for_quiet_bus_but_not_forever);
   RUN_TEST(test_watchdog_begin_feed_and_platform_timeouts);
   RUN_TEST(test_watchdog_end_and_reset_reason);
 #if defined(MOCK_ESP32_CORE)

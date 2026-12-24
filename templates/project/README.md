@@ -39,7 +39,7 @@
 
 也可以用 Arduino IDE 打开 `firmware/{{sketch}}/{{sketch}}.ino`，开发板选 {{board_label}}。
 {{#libs}}
-共享库 {{lib_list}} 需要先链接进 Arduino 的库目录，见仓库根目录的 [tools/](../../tools/)。
+固件用到仓库里的共享库 {{lib_list}}，Arduino IDE 要先把它们链接进库目录：在仓库根目录运行一次 `python tools/link_arduino_libs.py`（PlatformIO 不需要）。
 {{/libs}}
 
 ## 使用

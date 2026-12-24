@@ -53,7 +53,7 @@
 2. 第一次上传：按住 Pico 上的 BOOTSEL 键再插 USB，电脑上会出现一个 U 盘，然后运行 `pio run -t upload`。之后插着线就能直接上传。
 3. `pio device monitor` 打开串口，看到 `READY` 和按键表即启动成功。
 
-也可以用 Arduino IDE：在开发板管理器里装 Earle Philhower 的 Raspberry Pi Pico/RP2040 核心，开发板选 Raspberry Pi Pico，USB Stack 保持默认的 Pico SDK，然后打开 `firmware/Macropad/Macropad.ino`。
+也可以用 Arduino IDE：在开发板管理器里装 Earle Philhower 的 Raspberry Pi Pico/RP2040 核心，开发板选 Raspberry Pi Pico，USB Stack 保持默认的 Pico SDK，然后打开 `firmware/Macropad/Macropad.ino`。另外在仓库根目录运行一次 `python tools/link_arduino_libs.py`，把共享库 Wyvern 链接进 Arduino 的库目录。
 
 ## 改按键功能
 

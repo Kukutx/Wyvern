@@ -123,6 +123,33 @@ inline size_t formatFixed(char* out, size_t cap, double v, uint8_t decimals) {
   return detail::formatFixedImpl(out, cap, v, decimals);
 }
 
+namespace detail {
+template <bool B, class T>
+struct EnableIf {};
+template <class T>
+struct EnableIf<true, T> {
+  typedef T type;
+};
+template <class T>
+struct IsFloat {
+  static const bool value = false;
+};
+template <>
+struct IsFloat<float> {
+  static const bool value = true;
+};
+// 只接受 float 的重载：在库里显式转成 double，结果和传 double 完全一样。没有它，传 float 时调用处会有
+// 隐式的 float → double 提升，开了 -Wdouble-promotion（单精度 FPU 的芯片上常用来抓意外的双精度运算）就报警告
+template <class F, class R>
+using IfFloat = typename EnableIf<IsFloat<F>::value, R>::type;
+}  // namespace detail
+
+// 传 float 时用这个重载，结果和传 double 相同
+template <class F>
+inline detail::IfFloat<F, size_t> formatFixed(char* out, size_t cap, F v, uint8_t decimals) {
+  return formatFixed(out, cap, static_cast<double>(v), decimals);
+}
+
 // 往调用方给的缓冲区里写 JSON。所有写入函数返回 *this，可以连着写。
 // 出错（缓冲区满、结构不对）之后的写入一律忽略，最后看 ok()。
 class JsonWriter {
@@ -210,6 +237,12 @@ class JsonWriter {
     }
     return afterValue();
   }
+  // float 版本，结果和 double 版本相同
+  template <class F>
+  detail::IfFloat<F, JsonWriter&> value(F v, uint8_t decimals = 2) {
+    value(static_cast<double>(v), decimals);
+    return *this;
+  }
   JsonWriter& null() {
     if (!beforeValue()) return *this;
     putRaw("null", 4);
@@ -219,9 +252,21 @@ class JsonWriter {
   // key(k).value(v) 的简写
   template <typename T>
   JsonWriter& field(const char* k, T v) {
-    return key(k).value(v);
+    // 这几个函数都分两步写、单独 return *this：写成 return key(k).value(v) 时，cppcheck 推不出
+    // 模板重载的返回类型，会误报“返回临时对象的引用”
+    key(k).value(v);
+    return *this;
   }
-  JsonWriter& field(const char* k, double v, uint8_t decimals) { return key(k).value(v, decimals); }
+  JsonWriter& field(const char* k, double v, uint8_t decimals) {
+    key(k).value(v, decimals);
+    return *this;
+  }
+  // float 版本，结果和 double 版本相同
+  template <class F>
+  detail::IfFloat<F, JsonWriter&> field(const char* k, F v, uint8_t decimals) {
+    key(k).value(static_cast<double>(v), decimals);
+    return *this;
+  }
 
   // 写完一个完整的 JSON 值、中途没有出错
   bool ok() const { return !failed() && depth_ == 0 && rootDone_; }

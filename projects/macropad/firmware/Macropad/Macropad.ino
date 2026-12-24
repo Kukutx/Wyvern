@@ -5,6 +5,7 @@
 // 仿真测试以它为准，改动时请保留。
 
 #include <Arduino.h>
+#include <Wyvern.h>  // 共享库 libraries/Wyvern：按行读串口、开机秒数
 #include <Keyboard.h>
 
 #include "app.h"
@@ -12,8 +13,8 @@
 #include "keymap.h"
 #include "keys.h"
 
-static app::LineBuffer<SERIAL_LINE_MAX> g_line;
-static app::Uptime g_uptime;
+static wyvern::LineReader<SERIAL_LINE_MAX> g_line;
+static wyvern::Uptime g_uptime;
 static pad::KeyMachine g_keys[keymap::kKeyCount];
 static bool g_test = WYVERN_SIM != 0;  // 测试模式：只打印，不发给电脑（仿真里没有 USB 键盘）
 static uint32_t g_sent = 0;

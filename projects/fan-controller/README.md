@@ -64,7 +64,7 @@
 3. 没有 ST-Link 时用 USB DFU：`platformio.ini` 里把 `upload_protocol` 改成 `dfu`；按住 BOOT0，按一下 NRST，再松开 BOOT0，板子进入 DFU 模式后运行 `pio run -t upload`（需要 dfu-util，Windows 上要先用 Zadig 装 WinUSB 驱动）。
 4. `pio device monitor` 打开串口（板上的 USB-C），看到 `READY` 即启动成功。
 
-也可以用 Arduino IDE：在开发板管理器里装 STM32 MCU based boards（STMicroelectronics），开发板选 Generic STM32F4 series，Board part number 选 BlackPill F411CE，USB support 选 CDC (generic 'Serial' supersede U(S)ART)，然后打开 `firmware/FanController/FanController.ino`。
+也可以用 Arduino IDE：在开发板管理器里装 STM32 MCU based boards（STMicroelectronics），开发板选 Generic STM32F4 series，Board part number 选 BlackPill F411CE，USB support 选 CDC (generic 'Serial' supersede U(S)ART)，然后打开 `firmware/FanController/FanController.ino`。另外在仓库根目录运行一次 `python tools/link_arduino_libs.py`，把共享库 Wyvern 链接进 Arduino 的库目录。
 
 ## 使用
 

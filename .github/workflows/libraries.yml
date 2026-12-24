@@ -4,9 +4,12 @@ on:
   push:
     paths:
       - "libraries/**"
+      - "tools/check_examples.py"
       - "tools/check_libraries.py"
       - "tools/gen_lib_api.py"
       - "tools/link_arduino_libs.py"
+      - "tools/native_test.py"
+      - "tools/tests/test_check_examples.py"
       - "tools/tests/test_check_libraries.py"
       - "tools/tests/test_gen_lib_api.py"
       - "tools/tests/test_link_arduino_libs.py"
@@ -15,9 +18,12 @@ on:
   pull_request:
     paths:
       - "libraries/**"
+      - "tools/check_examples.py"
       - "tools/check_libraries.py"
       - "tools/gen_lib_api.py"
       - "tools/link_arduino_libs.py"
+      - "tools/native_test.py"
+      - "tools/tests/test_check_examples.py"
       - "tools/tests/test_check_libraries.py"
       - "tools/tests/test_gen_lib_api.py"
       - "tools/tests/test_link_arduino_libs.py"
@@ -50,15 +56,23 @@ jobs:
       - name: 接口文档与头文件一致（API.md、主头文件的模块表和 include）
         run: python tools/gen_lib_api.py --check
       - name: 仓库工具的测试
-        run: python -m pytest -q tools/tests/test_check_libraries.py tools/tests/test_gen_lib_api.py tools/tests/test_link_arduino_libs.py
+        run: >-
+          python -m pytest -q tools/tests/test_check_examples.py tools/tests/test_check_libraries.py
+          tools/tests/test_gen_lib_api.py tools/tests/test_link_arduino_libs.py
       - name: ruff（仓库工具）
         run: |
-          files=(tools/check_libraries.py tools/gen_lib_api.py tools/link_arduino_libs.py
-                 tools/tests/test_check_libraries.py tools/tests/test_gen_lib_api.py tools/tests/test_link_arduino_libs.py)
+          files=(tools/check_examples.py tools/check_libraries.py tools/gen_lib_api.py tools/link_arduino_libs.py
+                 tools/tests/test_check_examples.py tools/tests/test_check_libraries.py tools/tests/test_gen_lib_api.py
+                 tools/tests/test_link_arduino_libs.py)
           ruff check "${files[@]}"
           ruff format --check "${files[@]}"
       - name: clang-format（共享库）
         run: find libraries -name '*.h' -o -name '*.cpp' -o -name '*.ino' | xargs clang-format --dry-run --Werror
+      # 示例在各模拟平台上严格编译（警告当错误），几秒钟出结果；真板编译在下面的 examples 任务
+      - name: 示例在模拟平台上编译（g++、clang++）
+        run: |
+          python tools/check_examples.py --cxx g++
+          python tools/check_examples.py --cxx clang++
       # Arduino 官方的库规范检查：library.properties 字段、示例目录结构、头文件名等
       - name: arduino-lint
         uses: arduino/arduino-lint-action@9a3603836c75e41753e531167395edeb90ba5dae # v3.0.0
@@ -68,7 +82,7 @@ jobs:
           compliance: strict
           library-manager: "false"
 
-  # 本机单元测试：纯逻辑 + 模拟 Arduino 层，6 种模拟平台（只有 PlatformIO 能按环境切换模拟平台）
+  # 本机单元测试：纯逻辑 + 模拟 Arduino 层，7 种模拟平台（只有 PlatformIO 能按环境切换模拟平台）
   native:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -84,8 +98,8 @@ jobs:
           path: ~/.platformio
           key: pio-native-${{ runner.os }}-${{ hashFiles('libraries/*/platformio.ini') }}
       - run: python -m pip install --disable-pip-version-check "platformio>=6.1,<7"
-      # ASan/UBSan、clang 和 32 位编译由 native-tests.yml 统一跑（自动发现带 [env:native] 的目录，6 种模拟平台都跑）
-      - name: pio test（AVR、ESP32 2.x/3.x、STM32、ESP8266、Arduino mbed）
+      # ASan/UBSan、clang 和 32 位编译由 native-tests.yml 统一跑（自动发现带 [env:native] 的目录，7 种模拟平台都跑）
+      - name: pio test（AVR、ESP32 核心 2.x/3.x、STM32、ESP8266、Arduino mbed、arduino-pico）
         run: pio test -d libraries/Wyvern
 
   # 真板交叉编译：每个示例在 ci/platformio.ini 列出的每块开发板上编译一次，RAM / Flash 占用写进运行摘要
@@ -95,7 +109,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        board: [uno, esp32dev, esp32dev_core3, bluepill_f103c8, nodemcuv2, pico, uno_r4_minima]
+        board: [uno, esp32dev, esp32dev_core3, esp32dev_core2, bluepill_f103c8, nodemcuv2, pico, pico_earle, uno_r4_minima]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

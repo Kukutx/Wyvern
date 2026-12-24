@@ -9,7 +9,7 @@
   python tools/native_test.py projects/smart-car/firmware            # 跑全部 test/test_*/
   python tools/native_test.py projects/smart-car/firmware -k protocol  # 只跑名字含 protocol 的
   python tools/native_test.py <固件目录> --no-sanitize --cxx clang++
-  python tools/native_test.py <固件目录> --all-envs     # 每个 native 环境各跑一遍（如共享库的 6 种模拟平台）
+  python tools/native_test.py <固件目录> --all-envs     # 每个 native 环境各跑一遍（如共享库的各种模拟平台）
   python tools/native_test.py <固件目录> --flag=-m32     # 32 位 long，和 ARM、ESP32 一致（要装 g++-multilib）
 
 头文件目录、宏定义和警告选项从 platformio.ini 的 [env:native] 读取：build_flags 里的 -I / -D / -U / -std / -W

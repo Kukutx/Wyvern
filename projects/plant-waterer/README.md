@@ -63,7 +63,7 @@
 3. 运行 `pio run -t upload` 上传。
 4. `pio device monitor` 打开串口，看到 `READY` 即启动成功，输入 `help` 查看命令。
 
-也可以用 Arduino IDE 打开 `firmware/PlantWaterer/PlantWaterer.ino`，开发板选 Arduino Uno，在库管理器里装 LiquidCrystal I2C。
+也可以用 Arduino IDE 打开 `firmware/PlantWaterer/PlantWaterer.ino`，开发板选 Arduino Uno，在库管理器里装 LiquidCrystal I2C，再在仓库根目录运行一次 `python tools/link_arduino_libs.py`，把共享库 Wyvern 链接进 Arduino 的库目录。
 
 ## 第一次使用
 
@@ -184,10 +184,10 @@ plant-waterer/
     │   ├── controller.h       # 浇水状态机（纯逻辑）
     │   ├── settings.h         # 参数、校验、EEPROM 格式（纯逻辑）
     │   ├── soil.h             # 读数换算与平滑（纯逻辑）
-    │   ├── button.h           # 按键去抖与长按（纯逻辑）
     │   ├── console.h          # 串口命令解析（纯逻辑）
-    │   ├── display.h          # LCD 排版（纯逻辑）
-    │   └── uptime.h           # 不受 millis() 回绕影响的运行时间（纯逻辑）
+    │   └── display.h          # LCD 排版（纯逻辑）
     ├── test/                  # pio test -e native
     └── fuzz/                  # 模糊测试（libFuzzer）
 ```
+
+按键消抖与长按、浮球开关消抖、按行读串口、运行时间和 EEPROM 记录的 CRC 来自仓库共享库 [libraries/Wyvern](../../libraries/Wyvern/)，`platformio.ini` 里已引用。

@@ -25,7 +25,7 @@
 #include <WiFi.h>
 #include <WebServer.h>
 #include <ESPmDNS.h>
-#include "ota.h"
+#include <wyvern_ota.h>  // 只能在这一个源文件里包含（见头文件说明）
 #include "config.h"
 #include "config_check.h"
 #include "motor_guard.h"
@@ -526,7 +526,7 @@ void otaStopCar() {
 // 升级失败、继续用旧固件：重新使能电机驱动（指令早已过期，车不会自己动）
 void otaResumeCar() { digitalWrite(PIN_STBY, HIGH); }
 
-// 车停着、没有未过期的指令、也没在扫描时才允许无线升级：ota.h 只在空闲时打开端口，
+// 车停着、没有未过期的指令、也没在扫描时才允许无线升级：wyvern_ota.h 只在空闲时打开端口，
 // 车在跑的时候网络上的人没法通过 OTA 握手卡住控制循环
 bool otaIdle() { return output.left == 0 && output.right == 0 && remainingMs() == 0 && !scan.busy; }
 
@@ -536,7 +536,7 @@ void startMdns() {
     Serial.printf("[mdns] http://%s.local\n", MDNS_NAME);
   }
 #if ENABLE_OTA && !CAR_SIM_MODE
-  ota::begin(MDNS_NAME, OTA_PASSWORD, otaStopCar, otaResumeCar);
+  wyvern::ota::begin(MDNS_NAME, OTA_PASSWORD, otaStopCar, otaResumeCar);
 #endif
 }
 
@@ -802,7 +802,7 @@ void loop() {
 #endif
   pollSerial();
 #if !CAR_SIM_MODE
-  ota::handle(otaIdle());  // 没开 OTA 也要调用：负责确认刚升级的固件（见 ota.h）
+  wyvern::ota::handle(otaIdle());  // 没开 OTA 也要调用：负责确认刚升级的固件（见 wyvern_ota.h）
 #endif
 
   uint32_t now = millis();

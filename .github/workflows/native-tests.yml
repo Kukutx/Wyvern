@@ -4,7 +4,7 @@ name: native-tests
 # gcc 开 AddressSanitizer / UndefinedBehaviorSanitizer 和 -Werror，clang 再编一遍查警告，
 # 再用 gcc -m32 编一遍：主机的 long 是 64 位，ESP32、ARM、RP2040 是 32 位，有的溢出和截断只在 32 位上出现。
 # 自动发现：仓库里每个带 [env:native] 的 platformio.ini 且旁边有 test/test_* 的目录；
-# 每个 platform = native 的环境都跑（共享库的 6 种模拟平台）。
+# 每个 platform = native 的环境都跑（共享库的各种模拟平台）。
 on:
   push:
     branches: [master]   # PR 分支靠 pull_request 触发，避免每次推送跑两遍

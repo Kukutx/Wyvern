@@ -55,8 +55,8 @@ void setup() {
   leftMotor.begin();
   rightMotor.begin();
   if (kStbyPin >= 0) {  // 先让电机处于刹车状态再使能驱动板
-    pinMode(kStbyPin, OUTPUT);
-    digitalWrite(kStbyPin, HIGH);
+    pinMode(static_cast<uint8_t>(kStbyPin), OUTPUT);
+    digitalWrite(static_cast<uint8_t>(kStbyPin), HIGH);
   }
   sonar.begin();
   Serial.println("输入 x,y,速度档，例如 0,100,60");

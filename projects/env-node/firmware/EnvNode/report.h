@@ -41,7 +41,7 @@ void writeNowJson(TextOut<Sink>& o, const Snapshot& s) {
   o.key("t").num(v.t, 1).ch(',');
   o.key("h").num(v.h, 1).ch(',');
   o.key("p").num(s.hasPressure ? v.p : NAN, 1).ch(',');
-  o.key("dew").num(dewPoint(v.t, v.h), 1).ch(',');
+  o.key("dew").num(wyvern::dewPointC(v.t, v.h), 1).ch(',');
   o.key("age_s").u32(s.ageS).ch(',');
   o.key("uptime_s").u32(s.uptimeS).ch(',');
   o.key("rssi");
@@ -124,7 +124,7 @@ void writeHistoryCsv(TextOut<Sink>& o, const Ring<N>& ring, size_t lastN, uint32
     o.num(s.t, 2, "").ch(',');
     o.num(s.h, 1, "").ch(',');
     o.num(s.p, 1, "").ch(',');
-    o.num(dewPoint(s.t, s.h), 1, "");
+    o.num(wyvern::dewPointC(s.t, s.h), 1, "");
     o.raw("\r\n");
   }
 }
@@ -161,7 +161,7 @@ void writeMetrics(TextOut<Sink>& o, const Snapshot& s) {
     gauge(o, "wyvern_pressure_pascals", "Barometric pressure.", s,
           fresh && has(s.now.p) ? s.now.p * 100.0f : NAN, 0);
   }
-  gauge(o, "wyvern_dew_point_celsius", "Dew point.", s, fresh ? dewPoint(s.now.t, s.now.h) : NAN,
+  gauge(o, "wyvern_dew_point_celsius", "Dew point.", s, fresh ? wyvern::dewPointC(s.now.t, s.now.h) : NAN,
         2);
   gauge(o, "wyvern_sensor_up", "1 if the last sensor readings succeeded.", s,
         s.sensorOk ? 1.0f : 0.0f, 0);
