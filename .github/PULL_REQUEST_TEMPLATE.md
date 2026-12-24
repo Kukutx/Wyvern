@@ -18,3 +18,4 @@
 - [ ] Parts changed: only `hardware/bom.csv` was edited, then `check --fix` was run
 - [ ] Behaviour changed: `FW_VERSION` is raised and `ROADMAP.md` updated
 - [ ] The root README changed: its Chinese, English and Italian versions agree
+- [ ] No `secrets.h`, build output or local paths are committed
