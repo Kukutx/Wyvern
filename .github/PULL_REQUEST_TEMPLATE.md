@@ -1,21 +1,20 @@
-## 做了什么
+## What changed
 
-<!-- 一两句话说明改动和原因。涉及哪个项目、哪个模块。 -->
+<!-- One or two sentences on the change and its reason, in English. Which project, which module. -->
 
-## 怎么验证的
+## How it was checked
 
-- [ ] 单元测试（`pio test -e native` 或 `python -m pytest tools/tests`）
-- [ ] 编译通过（CI）
-- [ ] 仿真（Velxio 场景或网页版手动）
-- [ ] 真板验证
+- [ ] Unit tests (`pio test -e native` or `python -m pytest tools/tests`)
+- [ ] It compiles (CI)
+- [ ] Simulation (a Velxio scenario, or the web version by hand)
+- [ ] On a real board
 
-<!-- 真板验证时写一下开发板型号和观察到的结果。 -->
+<!-- For a real board: its model and what you saw. -->
 
-## 检查清单
+## Checklist
 
-- [ ] `python tools/wyvern.py check` 通过
-- [ ] 改了接线：`config.h` 和 `docs/wiring.md` 已同步
-- [ ] 改了物料：只改了 `hardware/bom.csv`，并运行了 `check --fix`
-- [ ] 行为有变化：已升级 `FW_VERSION`，已更新 `ROADMAP.md`
-- [ ] 改了根 README：中文、英文、意大利语三个版本已同步
-- [ ] 没有提交 `secrets.h`、编译产物或本机路径
+- [ ] `python tools/wyvern.py check` passes
+- [ ] Wiring changed: `config.h` and `docs/wiring.md` agree
+- [ ] Parts changed: only `hardware/bom.csv` was edited, then `check --fix` was run
+- [ ] Behaviour changed: `FW_VERSION` is raised and `ROADMAP.md` updated
+- [ ] The root README changed: its Chinese, English and Italian versions agree
