@@ -31,8 +31,8 @@
 - 仓库设置（分支规则集、密钥扫描、Dependabot 开关等）以 `tools/repo_settings.py` 为准：要改设置就改这个脚本，再用 `--apply` 应用，不要只在网页上改。
 - 口令、WiFi 密码只放 `secrets.h`（已被 `.gitignore` 排除），仓库里只有 `secrets.example.h`。测试里的假口令所在行加 `gitleaks:allow`。
 - 唯一真源：smart-car 固件里的常量和纯逻辑与 `ai-bridge/wyvern_ai/firmware_logic.py` 由 `test_firmware_parity.py` 对照，改一边要同步另一边；ai-bridge 的参数校验只在 `wyvern_ai/validate.py`。多个项目共用的固件代码放 `libraries/Wyvern`，不在项目之间复制。
-- 文档、注释、提交信息用中文；根 README 有中、英、意三个版本，改一个要同步另外两个。写法平实，先写结论。
-- 提交信息格式 `<范围>：<做了什么>`，一个提交做一件事。
+- 文档、注释用中文；根 README 有中、英、意三个版本，改一个要同步另外两个。写法平实，先写结论。
+- GitHub 上的内容一律用英文，不管对话用什么语言：分支名、提交信息、合并请求的标题和正文、评审、评论、发布说明。提交和合并请求的标题写成 `type(scope): what changes`，一个提交做一件事。
 
 ## Code Review Rules
 
