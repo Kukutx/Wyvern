@@ -2,7 +2,9 @@ name: fuzz
 
 # 固件纯逻辑代码（解析器、鉴权）的模糊测试：libFuzzer + ASan/UBSan。
 # 自动发现：每个带 [env:native] 的固件目录下的 fuzz/fuzz_*.cpp。见 tools/native_fuzz.py。
-# PR 和 master 上每个目标跑 60 秒；每周一定时长跑 10 分钟，语料在两次运行之间缓存、持续积累。
+# PR 和 master 上每个目标跑 60 秒；每周一定时长跑 5 分钟，语料在两次运行之间缓存、持续积累。
+# 按 CPU 核数同时跑几个目标：21 个目标、4 核、各 5 分钟，每周那次约 30 分钟。目标超过 28 个时要缩短时间或拆成几个 job，
+# 否则会撞上 timeout-minutes 被取消，语料也存不下来。
 on:
   push:
     branches: [master]
@@ -62,12 +64,12 @@ jobs:
           SECONDS_INPUT: ${{ github.event.inputs.seconds }}
         run: |
           case "$EVENT" in
-            schedule) secs=600 ;;
+            schedule) secs=300 ;;
             workflow_dispatch) secs="${SECONDS_INPUT:-300}" ;;
             *) secs=60 ;;
           esac
           case "$secs" in ''|*[!0-9]*) echo "秒数必须是整数：$secs"; exit 1 ;; esac
-          python3 tools/native_fuzz.py --time "$secs" --out fuzz-artifacts
+          python3 tools/native_fuzz.py --time "$secs" --jobs "$(nproc)" --out fuzz-artifacts
       - name: 上传崩溃样本
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
