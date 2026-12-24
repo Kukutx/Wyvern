@@ -101,6 +101,8 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.13"
+      # GHSA-rr9w-vmjp-9cg9（Pillow 13.0.0 及以前）：只有用 ImageMath 做整除或取模才会崩溃，这里没有用 ImageMath；
+      # 还没有修好的版本。Pillow 出了修复版就删掉 --ignore-vuln。
       - name: 安装并审计每个 Python 项目
         run: |
           python -m venv /tmp/audit && . /tmp/audit/bin/activate
@@ -111,7 +113,7 @@ jobs:
             python -m venv "/tmp/env-$$" && "/tmp/env-$$/bin/pip" install -q "./$proj[all]" 2>/dev/null \
               || "/tmp/env-$$/bin/pip" install -q "./$proj"
             pip-audit --path "$("/tmp/env-$$/bin/python" -c 'import site; print(site.getsitepackages()[0])')" \
-              --desc --skip-editable || status=1
+              --desc --skip-editable --ignore-vuln GHSA-rr9w-vmjp-9cg9 || status=1
             rm -rf "/tmp/env-$$"
             echo "::endgroup::"
           done
