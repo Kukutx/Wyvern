@@ -12,12 +12,12 @@
 #include <Arduino.h>
 #include <ESPmDNS.h>
 #include <WiFi.h>
+#include <wyvern_ota.h>  // 共享库 libraries/Wyvern；只能在这一个源文件里包含
 
 #include "config.h"
 #include "esp_camera.h"
 #include "esp_http_server.h"
 #include "esp_timer.h"
-#include "ota.h"
 
 static httpd_handle_t mainServer = nullptr;
 static httpd_handle_t streamServer = nullptr;
@@ -299,10 +299,10 @@ void loop() {
     if (mdnsStarted) {
       MDNS.addService("http", "tcp", HTTP_PORT);
       Serial.printf("[cam] http://%s  或  http://%s.local\n", WiFi.localIP().toString().c_str(), MDNS_NAME);
-      ota::begin(MDNS_NAME, OTA_PASSWORD, stopStreamForOta, restartAfterOta);
+      wyvern::ota::begin(MDNS_NAME, OTA_PASSWORD, stopStreamForOta, restartAfterOta);
     }
   }
-  ota::handle();
+  wyvern::ota::handle();
   // 背面红灯：已连网常亮，未连网慢闪
   digitalWrite(STATUS_LED_PIN, connected ? LOW : ((millis() / 500) % 2 ? LOW : HIGH));
   delay(50);

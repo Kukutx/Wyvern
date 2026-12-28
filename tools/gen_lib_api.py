@@ -7,11 +7,13 @@
     紧挨在声明上方的注释、或同一行末尾的注释作为说明；
   - namespace detail、private / protected 成员、= delete 的函数、函数体内部不进文档；
   - #if defined(ARDUINO) 里的声明标注“需要 Arduino”。
-头文件开头注释的写法：普通注释是段落；缩进 3 格以上的是示例代码；缩进后以“- ”开头的是列表项，
-更深缩进的下一行是它的续行。
+头文件开头注释的写法：普通注释是段落；缩进 3 格以上的是示例代码；“// - ”开头的是列表项，缩进更深的
+列表项是子项，紧跟其后、缩进更深的普通行是续行（示例代码和列表之间空一行）。
 模块分组和一句话简介取自主头文件（library.properties 的 includes=，如 Wyvern.h）开头的模块表；
 --check 同时检查：每个有公开声明的 src/*.h 都在模块表里、都被主头文件 #include（只有 namespace detail
 的内部头文件除外）；README.md 提到了每个公开头文件和每个示例（写成 `名字`）；API.md 与生成结果一致。
+模块表里分组名含“单独包含”的头文件反过来：主头文件不能 #include 它（比如定义了全局符号、只能被一个源文件包含的
+wyvern_ota.h），文档里注明要单独包含。嵌套命名空间（如 wyvern::ota）里的声明前面注明所在命名空间。
 
 用法：
   python tools/gen_lib_api.py                         # 重新生成 libraries/*/API.md
@@ -40,6 +42,7 @@ ENUM_HEAD = re.compile(r"^enum\s+(?:class\s+)?(\w+)")
 NAMESPACE_HEAD = re.compile(r"^namespace\s+(\w+)\s*\{")
 TABLE_GROUP = re.compile(r"^//\s{2,3}(\S.*)$")
 TABLE_ROW = re.compile(r"^//\s{4,}(\w+\.h)\s+(.+)$")
+STANDALONE = "单独包含"  # 模块表里分组名含这几个字：主头文件不包含，用到时单独 #include
 CJK_PUNCT = "。，；：、！？（）「」『』“”"
 
 
@@ -49,6 +52,7 @@ class Item:
     signature: str
     doc: str = ""
     arduino: bool = False
+    ns: str = ""  # 所在命名空间（如 wyvern::ota），只记命名空间一级的声明
     children: list[Item] = field(default_factory=list)
     enumerators: list[tuple[str, str]] = field(default_factory=list)
 
@@ -68,6 +72,7 @@ class Scope:
     documented: bool
     access: str = "public"
     item: Item | None = None
+    name: str = ""  # 命名空间作用域：完整名字（如 wyvern::ota）
 
 
 # ---------- 注释与代码的拆分 ----------
@@ -128,10 +133,15 @@ def join_text(lines: list[str]) -> str:
 
 
 def intro_markdown(comment: list[str]) -> list[str]:
-    """头文件开头注释 → Markdown：普通行接成段落，缩进行是示例代码，“- ”开头的缩进行是列表。"""
+    """头文件开头注释 → Markdown：普通行接成段落，缩进行是示例代码，“- ”开头的行是列表。
+
+    列表项：“//”后至少一个空格再接“- ”。缩进比上一项深的列表项是它的子项；紧跟在列表项后面、
+    缩进比它深的普通行是它的续行。示例代码和列表之间要空一行，否则会被当成续行。
+    """
     out: list[str] = []
     para: list[str] = []
     code: list[str] = []
+    items: list[int] = []  # 当前打开的各层列表项的缩进，外层在前
 
     def flush_para():
         if para:
@@ -145,23 +155,32 @@ def intro_markdown(comment: list[str]) -> list[str]:
             out.extend(["```cpp", *code, "```", ""])
             code.clear()
 
+    def after_list() -> bool:
+        return bool(out) and out[-1].lstrip().startswith("- ")
+
     for line in comment:
         body = line[2:] if line.startswith("//") else line
         if not body.strip():
             flush_para()
+            items.clear()
             if code:
                 code.append("")
             continue
         indent = len(body) - len(body.lstrip(" "))
         text = body.strip()
-        if indent >= 2 and text.startswith("- "):
+        if indent >= 1 and text.startswith("- "):
             flush_para()
             flush_code()
-            out.append(text)
+            while items and items[-1] >= indent:
+                items.pop()
+            out.append("  " * len(items) + text)
+            items.append(indent)
             continue
-        if indent >= 4 and not code and out and out[-1].startswith("- "):
-            out[-1] = join_text([out[-1], text])  # 列表项的续行
+        if items and indent > items[-1]:
+            item = out[-1].lstrip()
+            out[-1] = out[-1][: len(out[-1]) - len(item)] + join_text([item, text])  # 列表项的续行，保留子项缩进
             continue
+        items.clear()
         if indent >= 3:
             flush_para()
             if not code and out and out[-1]:
@@ -169,7 +188,7 @@ def intro_markdown(comment: list[str]) -> list[str]:
             code.append(body[3:] if body.startswith("   ") else text)
             continue
         flush_code()
-        if out and out[-1].startswith("- "):
+        if after_list():
             out.append("")
         para.append(text)
     flush_para()
@@ -177,6 +196,11 @@ def intro_markdown(comment: list[str]) -> list[str]:
     while out and not out[-1]:
         out.pop()
     return out
+
+
+def block_doc(lines: list[str]) -> str:
+    """类和枚举的说明单独成段，按开头注释的规则排版：可以有示例代码和列表。函数、成员的说明接成一行。"""
+    return "\n".join(intro_markdown(["//" + s for s in lines]))
 
 
 # ---------- 声明的整理 ----------
@@ -276,6 +300,8 @@ def parse_header(path: Path) -> Module:
     def add(item: Item):
         parent = current()
         siblings = parent.item.children if parent.kind == "class" and parent.item is not None else items
+        if parent.kind == "namespace":
+            item.ns = parent.name
         for other in siblings:
             if other.kind == item.kind and other.signature == item.signature:
                 # #if / #else 两个分支里的同一个声明：合并成一条，两边都有就不再标“需要 Arduino”
@@ -303,7 +329,7 @@ def parse_header(path: Path) -> Module:
         code, trailing = split_code_comment(line)
         if not code:
             if line.startswith("//"):
-                pending_doc.append(trailing)
+                pending_doc.append(line[2:].rstrip())  # 保留“//”后的缩进：类和枚举的说明里缩进行是示例代码
             else:
                 pending_doc = []
             continue
@@ -332,19 +358,22 @@ def parse_header(path: Path) -> Module:
             if statement_complete(stmt):
                 text = stmt
                 stmt = ""
-                doc = join_text(stmt_doc + ([trailing] if trailing else []))
+                doc_lines = stmt_doc + ([" " + trailing] if trailing else [])
+                doc = join_text(doc_lines)
                 ns = NAMESPACE_HEAD.match(text)
                 arduino = is_arduino(pp)
                 if ns:
-                    new_scope = Scope("namespace", depth + 1, documented=ns.group(1) != "detail")
+                    outer = current().name if current().kind == "namespace" else ""
+                    full = f"{outer}::{ns.group(1)}" if outer else ns.group(1)
+                    new_scope = Scope("namespace", depth + 1, documented=ns.group(1) != "detail", name=full)
                 elif CLASS_HEAD.match(text) and not text.rstrip().endswith(";"):
                     sig = (template_prefix + " " if template_prefix else "") + clean_signature(text)
-                    item = Item("class", sig, doc, arduino)
+                    item = Item("class", sig, block_doc(doc_lines), arduino)
                     add(item)
                     access = "public" if text.startswith("struct") else "private"
                     new_scope = Scope("class", depth + 1, documented=True, access=access, item=item)
                 elif ENUM_HEAD.match(text):
-                    item = Item("enum", clean_signature(text), doc, arduino)
+                    item = Item("enum", clean_signature(text), block_doc(doc_lines), arduino)
                     add(item)
                     new_scope = Scope("enum", depth + 1, documented=False, item=item)
                     inner = text[text.find("{") + 1 :] if "{" in text else ""
@@ -462,6 +491,7 @@ def render(lib: Path) -> tuple[str, list[str]]:
     umbrella = lib / "src" / umbrella_name
     groups, includes = read_umbrella(umbrella)
     listed = {h for _, rows in groups for h, _ in rows}
+    standalone = {h for g, rows in groups if STANDALONE in g for h, _ in rows}
     modules = {p.name: parse_header(p) for p in sorted((lib / "src").glob("*.h")) if p.name != umbrella_name}
     # 只有 namespace detail 的头文件是库内部用的（如 wyvern_isr.h），不进模块表和文档
     headers = [h for h, m in modules.items() if m.items or h in listed]
@@ -469,7 +499,10 @@ def render(lib: Path) -> tuple[str, list[str]]:
     for h in headers:
         if h not in listed:
             problems.append(f"{umbrella_name} 开头的模块表里没有 {h}")
-        if h not in includes:
+        if h in standalone:
+            if h in includes:
+                problems.append(f"{umbrella_name} 不该 #include {h}（模块表里它在“{STANDALONE}”一组）")
+        elif h not in includes:
             problems.append(f"{umbrella_name} 没有 #include {h}")
     problems += [f"{umbrella_name} 的模块表列了不存在的 {h}" for h in sorted(listed - set(headers))]
     readme = lib / "README.md"
@@ -480,13 +513,15 @@ def render(lib: Path) -> tuple[str, list[str]]:
         problems += [f"README.md 没有提到示例 `{e}`" for e in examples if f"`{e}`" not in text]
 
     version = props.get("version", "?")
+    root_ns = props.get("name", lib.name).lower()
+    except_note = f"（模块表里“{STANDALONE}”的头文件除外）" if standalone else ""
     out = [
         f"# {props.get('name', lib.name)} {version} 接口文档",
         "",
         "<!-- 本文件由 tools/gen_lib_api.py 从 src/ 的头文件注释生成，请改头文件后重新生成，不要手改。 -->",
         "",
         f"所有内容在命名空间 `{props.get('name', lib.name).lower()}::` 里。"
-        f"草图里 `#include <{umbrella_name}>` 即可全部使用；单元测试可以只包含单个头文件。",
+        f"草图里 `#include <{umbrella_name}>` 即可全部使用{except_note}；单元测试可以只包含单个头文件。",
         "",
         "## 目录",
         "",
@@ -506,9 +541,17 @@ def render(lib: Path) -> tuple[str, list[str]]:
         mod = modules[h]
         out.append(f"## {h}")
         out.append("")
+        if h in standalone:
+            out.extend([f"不在 {umbrella_name} 里，用到时单独 `#include <{h}>`。", ""])
         if mod.intro:
             out.extend([*mod.intro, ""])
+        shown_ns = root_ns
         for item in mod.items:
+            if item.ns and item.ns != shown_ns:
+                if out[-1] != "":
+                    out.append("")
+                out.extend([f"以下在命名空间 `{item.ns}::` 里：", ""])
+                shown_ns = item.ns
             for line in render_item(item, 3):
                 if line.startswith("#") and out[-1] != "":
                     out.append("")  # 标题前空一行

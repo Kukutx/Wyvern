@@ -59,7 +59,7 @@
 3. 点状态栏的 → 上传，或在终端运行 `pio run -t upload`。
 4. `pio device monitor` 打开串口，看到 `READY` 即启动成功，输入 `help` 查看命令。
 
-上传报 `not in sync` 多半是旧引导程序（不少兼容板）：把 `platformio.ini` 里的 `board` 改成 `nanoatmega328`。用 Arduino IDE 时打开 `firmware/MotionLight/MotionLight.ino`，开发板选 Arduino Nano，处理器选 ATmega328P，旧引导程序选 ATmega328P (Old Bootloader)。
+上传报 `not in sync` 多半是旧引导程序（不少兼容板）：把 `platformio.ini` 里的 `board` 改成 `nanoatmega328`。用 Arduino IDE 时打开 `firmware/MotionLight/MotionLight.ino`，开发板选 Arduino Nano，处理器选 ATmega328P，旧引导程序选 ATmega328P (Old Bootloader)。另外在仓库根目录运行一次 `python tools/link_arduino_libs.py`，把共享库 Wyvern 链接进 Arduino 的库目录。
 
 ## 使用
 

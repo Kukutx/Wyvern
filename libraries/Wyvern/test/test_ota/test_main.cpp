@@ -1,8 +1,8 @@
 // 无线升级的纯逻辑：口令错误退避、端口开关
 #include <unity.h>
-#include "ota.h"
+#include <wyvern_ota.h>
 
-using namespace ota;
+using namespace wyvern::ota;
 
 void setUp() {}
 void tearDown() {}
@@ -79,11 +79,11 @@ void test_gate_closes_immediately_when_busy_or_locked() {
   Gate g;
   g.update(true, false, 0);
   TEST_ASSERT_TRUE(g.update(true, false, kIdleOpenMs));
-  TEST_ASSERT_FALSE(g.update(false, false, kIdleOpenMs + 1));        // 车动了
-  TEST_ASSERT_FALSE(g.update(true, false, kIdleOpenMs + 2));         // 重新开始计时
+  TEST_ASSERT_FALSE(g.update(false, false, kIdleOpenMs + 1));  // 车动了
+  TEST_ASSERT_FALSE(g.update(true, false, kIdleOpenMs + 2));   // 重新开始计时
   TEST_ASSERT_FALSE(g.update(true, false, 2 * kIdleOpenMs + 1));
   TEST_ASSERT_TRUE(g.update(true, false, 2 * kIdleOpenMs + 2));
-  TEST_ASSERT_FALSE(g.update(true, true, 2 * kIdleOpenMs + 3));      // 被锁定
+  TEST_ASSERT_FALSE(g.update(true, true, 2 * kIdleOpenMs + 3));  // 被锁定
   TEST_ASSERT_FALSE(g.update(true, false, 2 * kIdleOpenMs + 4));
 }
 

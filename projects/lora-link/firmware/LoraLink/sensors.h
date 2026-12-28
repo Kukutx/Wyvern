@@ -8,34 +8,32 @@
 #include "packet.h"
 
 #if SENSOR_ENABLED
-#include <Adafruit_BME280.h>
 #include <Wire.h>
+#include <wyvern_bme280.h>
 #endif
 
 namespace sensors {
 
 #if SENSOR_ENABLED
 
-inline Adafruit_BME280& bme() {
-  static Adafruit_BME280 b;
+// 共享库的驱动，单倍过采样、不开滤波
+inline wyvern::Bme280& bme() {
+  static wyvern::Bme280 b(BME280_ADDR);
   return b;
 }
 
 inline bool begin() {
   Wire.begin(PIN_I2C_SDA, PIN_I2C_SCL);
-  if (!bme().begin(BME280_ADDR, &Wire)) return false;
-  bme().setSampling(Adafruit_BME280::MODE_FORCED, Adafruit_BME280::SAMPLING_X1, Adafruit_BME280::SAMPLING_X1,
-                    Adafruit_BME280::SAMPLING_X1, Adafruit_BME280::FILTER_OFF);
-  return true;
+  return bme().begin(Wire, millis());
 }
 
-// ok 为 false 时 r 不变
+// 立即测一次，等转换完（约 10 ms）。ok 为 false 时 r 不变
 inline void read(packet::Reading& r, bool& ok) {
-  ok = bme().takeForcedMeasurement();
+  ok = wyvern::measureNow(bme(), Wire, 100);
   if (!ok) return;
-  r.temperatureC = bme().readTemperature();
-  r.humidityPct = bme().readHumidity();
-  r.pressureHpa = bme().readPressure() / 100.0f;
+  r.temperatureC = bme().celsius();
+  r.humidityPct = bme().humidity();  // BMP280 是 NAN，报文里不带
+  r.pressureHpa = bme().hpa();
 }
 
 #else

@@ -10,6 +10,8 @@
 
 #include <string>
 
+#include <wyvern_text.h>
+
 #include "app.h"
 #include "config.h"
 
@@ -23,7 +25,7 @@
 
 extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
   // 1. 和固件一样逐字节拼行，每一行都解析：结果不受大小写和首尾空白影响
-  app::LineBuffer<SERIAL_LINE_MAX> lines;
+  wyvern::LineReader<SERIAL_LINE_MAX> lines;
   for (size_t i = 0; i < size; ++i) {
     if (!lines.feed(static_cast<char>(data[i]))) continue;
     const char* line = lines.line();

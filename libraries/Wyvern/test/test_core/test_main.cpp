@@ -1,4 +1,5 @@
 // 纯逻辑：numeric / timing / filter / pid / text / battery / queue / state / events / analog
+#include <math.h>
 #include <unity.h>
 
 #include <wyvern_analog.h>
@@ -8,9 +9,11 @@
 #include <wyvern_numeric.h>
 #include <wyvern_pid.h>
 #include <wyvern_queue.h>
+#include <wyvern_relay.h>
 #include <wyvern_state.h>
 #include <wyvern_text.h>
 #include <wyvern_timing.h>
+#include <wyvern_tone.h>
 
 using namespace wyvern;
 
@@ -116,6 +119,39 @@ void test_debouncer() {
   TEST_ASSERT_TRUE(b.update(false, 70));
   TEST_ASSERT_TRUE(b.fell());
   TEST_ASSERT_FALSE(b.state());
+}
+
+void test_debouncer_reset_takes_level_without_edge() {
+  Debouncer b(2000);
+  b.reset(true);  // 开机时浮球已经在“有水”位置
+  TEST_ASSERT_TRUE(b.state());
+  TEST_ASSERT_FALSE(b.rose());
+  TEST_ASSERT_FALSE(b.update(true, 0));  // 不会再报一次“变成有水”
+  TEST_ASSERT_FALSE(b.update(false, 100));
+  TEST_ASSERT_FALSE(b.update(false, 2099));
+  TEST_ASSERT_TRUE(b.update(false, 2100));
+  TEST_ASSERT_TRUE(b.fell());
+  b.update(true, 2200);  // 变化中途复位：候选状态一起清掉
+  b.reset(false);
+  TEST_ASSERT_FALSE(b.update(false, 5000));
+  TEST_ASSERT_FALSE(b.state());
+}
+
+void test_uptime_counts_whole_seconds_across_wrap() {
+  Uptime up;
+  TEST_ASSERT_EQUAL_UINT32(0, up.update(999));
+  TEST_ASSERT_EQUAL_UINT32(1, up.update(1000));
+  TEST_ASSERT_EQUAL_UINT32(3, up.update(3999));  // 余下的 999 ms 留到下次
+  TEST_ASSERT_EQUAL_UINT32(4, up.update(4000));
+  TEST_ASSERT_EQUAL_UINT32(4, up.seconds());
+  // 从 4 秒走到 millis() 回绕前后，每次间隔不到 49 天都能接上
+  uint32_t now = 4000;
+  for (int i = 0; i < 4; i++) {
+    now += 1500000000UL;  // 约 17 天
+    up.update(now);
+  }
+  TEST_ASSERT_EQUAL_UINT32(6000004UL, up.seconds());  // 回绕后不归零
+  TEST_ASSERT_EQUAL_UINT32(1705036704UL, now);        // millis() 已经回绕过一次
 }
 
 void test_blinker() {
@@ -229,6 +265,57 @@ void test_line_reader_overflow_drops_whole_line() {
   const char* t = "12345\r\n";
   for (const char* c = t; *c; c++) r2.feed(*c);
   TEST_ASSERT_TRUE(r2.overflowed());  // "\r\n" 的第二个换行不覆盖标志
+}
+
+void test_line_reader_push_reports_too_long_once() {
+  LineReader<4> r;
+  const char* t = "abc\r\n12345\r\n\nok\n";
+  LineResult got[32];
+  size_t n = 0;
+  for (const char* c = t; *c; c++) {
+    LineResult x = r.push(*c);
+    if (x != LineResult::None) got[n++] = x;
+    if (x == LineResult::Line && n == 1) TEST_ASSERT_EQUAL_STRING("abc", r.line());
+  }
+  TEST_ASSERT_EQUAL(3, n);  // abc、超长的一行（只报一次）、ok；空行和 "\r\n" 的第二个换行不报
+  TEST_ASSERT_TRUE(got[0] == LineResult::Line);
+  TEST_ASSERT_TRUE(got[1] == LineResult::TooLong);
+  TEST_ASSERT_TRUE(got[2] == LineResult::Line);
+  TEST_ASSERT_EQUAL_STRING("ok", r.line());
+  TEST_ASSERT_FALSE(r.overflowed());
+  TEST_ASSERT_TRUE(r.push('x') == LineResult::None);
+  TEST_ASSERT_TRUE(r.push('y') == LineResult::None);
+  TEST_ASSERT_TRUE(r.push('z') == LineResult::None);
+  TEST_ASSERT_TRUE(r.push('!') == LineResult::None);  // 刚好放不下：到换行才报
+  TEST_ASSERT_TRUE(r.push('\n') == LineResult::TooLong);
+  TEST_ASSERT_TRUE(r.overflowed());
+  TEST_ASSERT_EQUAL_STRING("", r.line());
+}
+
+void test_split_words() {
+  Word w[3];
+  TEST_ASSERT_EQUAL(0, splitWords("", w, 3));
+  TEST_ASSERT_EQUAL(0, splitWords(" \t\r\n", w, 3));
+  TEST_ASSERT_EQUAL(2, splitWords("  LED\tOn \r", w, 3));
+  TEST_ASSERT_EQUAL(3, w[0].n);
+  TEST_ASSERT_TRUE(w[0].is("led"));
+  TEST_ASSERT_TRUE(w[1].is("on"));
+  TEST_ASSERT_FALSE(w[1].is("o"));    // 前缀不算
+  TEST_ASSERT_FALSE(w[1].is("one"));  // 更长也不算
+  TEST_ASSERT_FALSE(w[0].is("LED"));  // 比较对象要写成小写
+  TEST_ASSERT_FALSE(w[0].is("lfd"));
+  TEST_ASSERT_EQUAL(4, splitWords("curve 1 2 3 4", w, 3));  // 超过 3 个：返回 4，前 3 个照样填好
+  TEST_ASSERT_TRUE(w[0].is("curve"));
+  TEST_ASSERT_TRUE(w[2].is("2"));
+  TEST_ASSERT_EQUAL(1, splitWords("x", w, 1));
+  TEST_ASSERT_EQUAL(2, splitWords("x y", w, 1));
+  TEST_ASSERT_EQUAL(1, splitWords("x y", w, 0));  // 0 个也能用来数“有没有词”
+  const char* line = "a  bb";
+  splitWords(line, w, 3);
+  TEST_ASSERT_TRUE(w[1].p == line + 3);  // 指向原串，不复制
+  TEST_ASSERT_EQUAL(2, w[1].n);
+  Word ch = {"\xC3\x89", 2};  // 非 ASCII 原样比较
+  TEST_ASSERT_TRUE(ch.is("\xC3\x89"));
 }
 
 void test_parse_ints() {
@@ -535,24 +622,254 @@ void test_running_stats() {
   TEST_ASSERT_FLOAT_WITHIN(0.01f, 0.5f, big.stddev());
 }
 
+// ---------- interpolate ----------
+void test_interpolate() {
+  static const CurvePoint curve[] = {{0.0f, 0.0f}, {10.0f, 100.0f}, {20.0f, 150.0f}, {20.0f, 300.0f}, {30.0f, 300.0f}};
+  TEST_ASSERT_EQUAL_FLOAT(0.0f, interpolate(curve, -5.0f));  // 左端以外取端点
+  TEST_ASSERT_EQUAL_FLOAT(50.0f, interpolate(curve, 5.0f));
+  TEST_ASSERT_EQUAL_FLOAT(125.0f, interpolate(curve, 15.0f));
+  TEST_ASSERT_EQUAL_FLOAT(150.0f, interpolate(curve, 20.0f));  // 正好在台阶上：取前一点
+  TEST_ASSERT_EQUAL_FLOAT(300.0f, interpolate(curve, 20.5f));
+  TEST_ASSERT_EQUAL_FLOAT(300.0f, interpolate(curve, 99.0f));  // 右端以外
+  TEST_ASSERT_TRUE(isnan(interpolate(curve, NAN)));
+  TEST_ASSERT_EQUAL_FLOAT(0.0f, interpolate(curve, 0, 3.0f));        // 空表
+  TEST_ASSERT_EQUAL_FLOAT(100.0f, interpolate(curve + 1, 1, 3.0f));  // 只有一点：都取它
+  // y 随 x 下降的曲线，比如夏普红外测距：电压越高距离越近
+  static const CurvePoint ir[] = {{0.4f, 80.0f}, {1.0f, 25.0f}, {2.0f, 12.0f}, {3.0f, 7.0f}};
+  TEST_ASSERT_FLOAT_WITHIN(0.001f, 18.5f, interpolate(ir, 1.5f));
+  TEST_ASSERT_FLOAT_WITHIN(0.001f, 52.5f, interpolate(ir, 0.7f));
+}
+
+// ---------- SwitchGuard ----------
+void test_switch_guard_min_on_off() {
+  SwitchGuard g(1000, 5000);
+  TEST_ASSERT_TRUE(g.update(true, 100));   // 刚启动可以立刻开
+  TEST_ASSERT_TRUE(g.update(false, 500));  // 不满最短开启：继续开
+  TEST_ASSERT_EQUAL_UINT32(600, g.waitMs(500));
+  TEST_ASSERT_FALSE(g.update(false, 1100));  // 满 1 秒才关
+  TEST_ASSERT_FALSE(g.update(true, 6000));   // 才关了 4.9 秒
+  TEST_ASSERT_EQUAL_UINT32(100, g.waitMs(6000));
+  TEST_ASSERT_TRUE(g.update(true, 6100));
+  TEST_ASSERT_EQUAL_UINT32(400, g.stateMs(6500));
+  TEST_ASSERT_TRUE(g.update(true, 600000));  // 没有上限：一直开
+  TEST_ASSERT_EQUAL_UINT32(0, g.waitMs(600000));
+  TEST_ASSERT_EQUAL_UINT32(0, g.trips());
+  TEST_ASSERT_FALSE(g.tripped());
+}
+
+void test_switch_guard_max_on_and_rest() {
+  SwitchGuard g(0, 1000, 8000, 60000);
+  TEST_ASSERT_TRUE(g.update(true, 0));
+  TEST_ASSERT_TRUE(g.update(true, 7999));
+  TEST_ASSERT_FALSE(g.update(true, 8000));  // 开满 8 秒：不管还想不想开都关
+  TEST_ASSERT_TRUE(g.tripped());
+  TEST_ASSERT_EQUAL_UINT32(1, g.trips());
+  TEST_ASSERT_FALSE(g.update(true, 8000 + 59999));  // 休息 1 分钟（比最短关闭长）
+  TEST_ASSERT_EQUAL_UINT32(1, g.waitMs(8000 + 59999));
+  TEST_ASSERT_TRUE(g.update(true, 8000 + 60000));
+  TEST_ASSERT_FALSE(g.tripped());             // 再次打开时清除
+  TEST_ASSERT_FALSE(g.update(false, 70000));  // 正常关闭不算触发
+  TEST_ASSERT_EQUAL_UINT32(1, g.trips());
+  TEST_ASSERT_FALSE(g.update(true, 70999));  // 正常关闭后只等最短关闭
+  TEST_ASSERT_TRUE(g.update(true, 71000));
+
+  SwitchGuard shortRest(0, 5000, 1000, 100);  // 休息时间比最短关闭短：按最短关闭
+  shortRest.update(true, 0);
+  shortRest.update(true, 1000);
+  TEST_ASSERT_FALSE(shortRest.update(true, 4999));
+  TEST_ASSERT_TRUE(shortRest.update(true, 6000));
+
+  SwitchGuard both(10000, 0, 3000);  // 最长开启比最短开启优先
+  both.update(true, 0);
+  TEST_ASSERT_FALSE(both.update(false, 3000));
+}
+
+void test_switch_guard_force_off_reset_and_wrap() {
+  SwitchGuard g(5000, 2000);
+  g.update(true, 0);
+  g.forceOff(100);  // 不受最短开启限制
+  TEST_ASSERT_FALSE(g.isOn());
+  TEST_ASSERT_FALSE(g.tripped());
+  g.forceOff(1000);                         // 已经关着：不重新计时
+  TEST_ASSERT_FALSE(g.update(true, 2099));  // 之后照常遵守最短关闭
+  TEST_ASSERT_TRUE(g.update(true, 2100));
+  g.reset();
+  TEST_ASSERT_FALSE(g.isOn());
+  TEST_ASSERT_TRUE(g.update(true, 5));  // 回到刚启动：可以立刻开
+
+  SwitchGuard boot(0, 3000);  // 上电后也要先等的负载：setup() 里先 holdOff
+  boot.holdOff(10);
+  TEST_ASSERT_FALSE(boot.update(true, 3009));
+  TEST_ASSERT_TRUE(boot.update(true, 3010));
+  boot.holdOff(4000);  // 开着时：立刻关并重新计
+  TEST_ASSERT_FALSE(boot.isOn());
+  boot.holdOff(6000);  // 关着时：从 6000 重新计（比如缺水期间每轮调用）
+  TEST_ASSERT_FALSE(boot.update(true, 8999));
+  TEST_ASSERT_TRUE(boot.update(true, 9000));
+
+  SwitchGuard resting(0, 1000, 500, 60000);  // 正在休息、剩余更长：holdOff 不缩短休息
+  resting.update(true, 0);
+  resting.update(true, 500);
+  TEST_ASSERT_TRUE(resting.tripped());
+  resting.holdOff(1000);
+  TEST_ASSERT_TRUE(resting.tripped());
+  TEST_ASSERT_FALSE(resting.update(true, 60499));
+  TEST_ASSERT_TRUE(resting.update(true, 60500));
+
+  // millis() 回绕：跨过 0 的时间差照样算对
+  SwitchGuard w(1000, 1000);
+  const uint32_t t = 0xFFFFFF00u;
+  TEST_ASSERT_TRUE(w.update(true, t));
+  TEST_ASSERT_TRUE(w.update(false, t + 500u));
+  TEST_ASSERT_FALSE(w.update(false, t + 1000u));
+  // 满足最短关闭后锁存：之后时间差再回绕到很小，也不会当成“刚关”
+  TEST_ASSERT_FALSE(w.update(false, t + 2000u));
+  TEST_ASSERT_TRUE(w.update(true, t + 1001u));
+
+  SwitchGuard tune(0, 0);  // 运行中改参数
+  tune.setLimits(0, 0, 500);
+  tune.update(true, 0);
+  TEST_ASSERT_FALSE(tune.update(true, 500));
+  TEST_ASSERT_TRUE(tune.update(true, 501));  // 休息时间为 0：马上可以再开
+}
+
+// ---------- TonePlayer ----------
+void test_tone_player_sequence_and_timing() {
+  static const Note kTune[] = {{1000, 100}, {0, 50}, {2000, 100}};
+  TonePlayer p;
+  TEST_ASSERT_FALSE(p.update(0));  // 没放过：什么也不变
+  p.play(kTune, 3, 0);
+  TEST_ASSERT_TRUE(p.update(0));
+  TEST_ASSERT_EQUAL_UINT16(1000, p.hz());
+  TEST_ASSERT_FALSE(p.update(99));
+  TEST_ASSERT_TRUE(p.update(130));  // 第二个音（停顿）从理论时刻 100 开始算
+  TEST_ASSERT_EQUAL_UINT16(0, p.hz());
+  TEST_ASSERT_TRUE(p.update(150));
+  TEST_ASSERT_EQUAL_UINT16(2000, p.hz());
+  TEST_ASSERT_TRUE(p.playing());
+  TEST_ASSERT_TRUE(p.update(250));
+  TEST_ASSERT_EQUAL_UINT16(0, p.hz());
+  TEST_ASSERT_FALSE(p.playing());
+  TEST_ASSERT_FALSE(p.update(10000));
+
+  p.play(kTune, 3, 1000);  // 很久没调用 update：直接跳到结尾，只报告一次变化
+  TEST_ASSERT_TRUE(p.update(5000));
+  TEST_ASSERT_EQUAL_UINT16(0, p.hz());
+  TEST_ASSERT_FALSE(p.playing());
+
+  const uint32_t t = 0xFFFFFFC0u;  // millis() 回绕
+  p.play(kTune, 3, t);
+  p.update(t);
+  TEST_ASSERT_TRUE(p.update(t + 100u));
+  TEST_ASSERT_EQUAL_UINT16(0, p.hz());
+}
+
+void test_tone_player_repeat_loop_stop_and_restart() {
+  static const Note kBeep[] = {{3000, 10}, {0, 10}};
+  TonePlayer p;
+  p.play(kBeep, 2, 0, 3);  // 三遍
+  uint8_t on = 0;
+  for (uint32_t now = 0; now < 100; now++) {
+    if (p.update(now) && p.hz() != 0) on++;
+  }
+  TEST_ASSERT_EQUAL(3, on);
+  TEST_ASSERT_FALSE(p.playing());
+
+  p.play(kBeep, 2, 0, 0);  // 一直循环
+  p.update(0);
+  p.update(3600005u);  // 一小时后还在放，相位不变（每 20 ms 一个周期，前 10 ms 响）
+  TEST_ASSERT_EQUAL_UINT16(3000, p.hz());
+  TEST_ASSERT_TRUE(p.update(3600015u));
+  TEST_ASSERT_EQUAL_UINT16(0, p.hz());
+  TEST_ASSERT_TRUE(p.playing());
+  p.update(3600021u);
+  TEST_ASSERT_EQUAL_UINT16(3000, p.hz());
+  p.stop();
+  TEST_ASSERT_TRUE(p.update(3600022u));
+  TEST_ASSERT_EQUAL_UINT16(0, p.hz());
+  TEST_ASSERT_FALSE(p.update(3600023u));
+
+  p.play(kBeep, 1, 0);
+  p.update(0);
+  p.play(kBeep, 1, 5);  // 同一个音重新开始：也要报告，时长从头算
+  TEST_ASSERT_TRUE(p.update(5));
+  TEST_ASSERT_FALSE(p.update(14));
+  TEST_ASSERT_TRUE(p.update(15));
+
+  static const Note kZero[] = {{500, 0}, {600, 0}, {700, 20}};
+  p.play(kZero, 3, 0);  // 时长为 0 的音跳过
+  p.update(0);
+  TEST_ASSERT_EQUAL_UINT16(700, p.hz());
+  p.play(kZero, 2, 0, 0);  // 全是 0 时长：不放，也不会死循环
+  TEST_ASSERT_FALSE(p.playing());
+  p.play(nullptr, 3, 0);
+  TEST_ASSERT_FALSE(p.playing());
+  p.update(0);
+  TEST_ASSERT_EQUAL_UINT16(0, p.hz());
+}
+
+void test_backoff_doubles_until_max_and_resets() {
+  Backoff b(1000, 5000);
+  TEST_ASSERT_TRUE(b.due(0));
+  b.fail(0);
+  TEST_ASSERT_FALSE(b.due(999));
+  TEST_ASSERT_TRUE(b.due(1000));
+  b.fail(1000);  // 等 2000
+  TEST_ASSERT_FALSE(b.due(2999));
+  TEST_ASSERT_TRUE(b.due(3000));
+  b.fail(3000);  // 4000
+  TEST_ASSERT_EQUAL_UINT32(4000, b.waitMs());
+  b.fail(7000);  // 5000（封顶）
+  TEST_ASSERT_EQUAL_UINT32(5000, b.waitMs());
+  TEST_ASSERT_EQUAL_UINT32(5000, b.nextDelayMs());
+  TEST_ASSERT_FALSE(b.due(11999));
+  TEST_ASSERT_TRUE(b.due(12000));
+  b.reset();
+  TEST_ASSERT_TRUE(b.due(12001));
+  TEST_ASSERT_EQUAL_UINT32(1000, b.nextDelayMs());
+}
+
+void test_backoff_survives_millis_wraparound() {
+  Backoff b(1000, 8000);
+  const uint32_t nearWrap = 0xFFFFFF00u;
+  b.fail(nearWrap);
+  TEST_ASSERT_FALSE(b.due(nearWrap + 500));
+  TEST_ASSERT_TRUE(b.due(nearWrap + 1000));  // 已回绕到小数值
+  // 失败后很久才再检查（比如 WiFi 断了一个月，期间不尝试 MQTT）：仍然立即可以重试
+  Backoff c(1000, 8000);
+  c.fail(5000);
+  const uint32_t month = 30UL * 24UL * 3600UL * 1000UL;  // 超过 2^31 毫秒
+  TEST_ASSERT_TRUE(c.due(5000 + month));
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_clamp_sign_abs);
   RUN_TEST(test_deadzone_rescales);
   RUN_TEST(test_ramp_and_map);
+  RUN_TEST(test_interpolate);
   RUN_TEST(test_every_fixed_cadence);
   RUN_TEST(test_every_survives_millis_wrap);
   RUN_TEST(test_lease);
   RUN_TEST(test_debouncer);
+  RUN_TEST(test_debouncer_reset_takes_level_without_edge);
+  RUN_TEST(test_uptime_counts_whole_seconds_across_wrap);
   RUN_TEST(test_blinker);
+  RUN_TEST(test_tone_player_sequence_and_timing);
+  RUN_TEST(test_tone_player_repeat_loop_stop_and_restart);
   RUN_TEST(test_ema);
   RUN_TEST(test_median);
   RUN_TEST(test_hysteresis);
+  RUN_TEST(test_switch_guard_min_on_off);
+  RUN_TEST(test_switch_guard_max_on_and_rest);
+  RUN_TEST(test_switch_guard_force_off_reset_and_wrap);
   RUN_TEST(test_pid_basic_and_limits);
   RUN_TEST(test_pid_integral_antiwindup);
   RUN_TEST(test_pid_derivative_on_measurement);
   RUN_TEST(test_line_reader);
   RUN_TEST(test_line_reader_overflow_drops_whole_line);
+  RUN_TEST(test_line_reader_push_reports_too_long_once);
+  RUN_TEST(test_split_words);
   RUN_TEST(test_parse_ints);
   RUN_TEST(test_running_stats);
   RUN_TEST(test_battery);
@@ -566,5 +883,7 @@ int main() {
   RUN_TEST(test_event_bus_subscribe_publish);
   RUN_TEST(test_event_bus_post_and_dispatch);
   RUN_TEST(test_event_bus_reentrancy);
+  RUN_TEST(test_backoff_doubles_until_max_and_resets);
+  RUN_TEST(test_backoff_survives_millis_wraparound);
   return UNITY_END();
 }

@@ -5,6 +5,7 @@
 // 自动化脚本以它为准，改动时请保留。
 
 #include <Arduino.h>
+#include <Wyvern.h>  // 共享库 libraries/Wyvern：按行读串口、开机秒数、CRC
 #include <EEPROM.h>  // 用其中的闪存模拟 EEPROM 接口（stm32_eeprom.h）
 
 #include "app.h"
@@ -38,8 +39,8 @@ settings::Settings defaultSettings() {
 namespace {
 
 fan::Controller g_ctrl(defaultSettings().curve, kPolicy);
-app::LineBuffer<SERIAL_LINE_MAX> g_line;
-app::Uptime g_uptime;
+wyvern::LineReader<SERIAL_LINE_MAX> g_line;
+wyvern::Uptime g_uptime;
 
 HardwareTimer* g_pwmTimer = nullptr;
 uint32_t g_pwmChannel = 0;

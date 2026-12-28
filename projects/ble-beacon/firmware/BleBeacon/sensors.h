@@ -8,8 +8,8 @@
 #include "config.h"
 
 #if SENSOR_KIND == SENSOR_KIND_BME280
-#include <Adafruit_BME280.h>
 #include <Wire.h>
+#include <wyvern_bme280.h>
 #elif SENSOR_KIND == SENSOR_KIND_DHT22
 #include <DHT.h>
 #else
@@ -20,8 +20,9 @@ namespace sensors {
 
 #if SENSOR_KIND == SENSOR_KIND_BME280
 
-inline Adafruit_BME280& bme() {
-  static Adafruit_BME280 b;
+// 共享库的驱动，单倍过采样、不开滤波
+inline wyvern::Bme280& bme() {
+  static wyvern::Bme280 b(BME280_ADDR);
   return b;
 }
 
@@ -30,18 +31,16 @@ inline const char* name() { return "BME280"; }
 // 每次唤醒都要调用：深度睡眠后 I2C 外设需要重新初始化
 inline bool begin(bool /*coldBoot*/) {
   Wire.begin(PIN_I2C_SDA, PIN_I2C_SCL);
-  if (!bme().begin(BME280_ADDR, &Wire)) return false;
-  // 强制模式：只在调用 takeForcedMeasurement() 时测一次，其余时间睡眠；不测气压，省电省时间
-  bme().setSampling(Adafruit_BME280::MODE_FORCED, Adafruit_BME280::SAMPLING_X1, Adafruit_BME280::SAMPLING_NONE,
-                    Adafruit_BME280::SAMPLING_X1, Adafruit_BME280::FILTER_OFF);
-  return true;
+  // 强制模式：只在 read() 时测一次，其余时间睡眠；不测气压，省电省时间（一次约 6.4 ms）
+  bme().setPressureEnabled(false);
+  return bme().begin(Wire, millis());
 }
 
 inline bthome::Reading read() {
   bthome::Reading r;
-  if (!bme().takeForcedMeasurement()) return r;
-  r.temperatureC = bme().readTemperature();
-  r.humidityPct = bme().readHumidity();
+  if (!wyvern::measureNow(bme(), Wire, 100)) return r;
+  r.temperatureC = bme().celsius();
+  r.humidityPct = bme().humidity();
   return r;
 }
 

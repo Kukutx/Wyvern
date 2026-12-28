@@ -1,7 +1,10 @@
 #pragma once
-// 环境读数的纯计算：合理性检查、校准、露点。不依赖 Arduino，可在电脑上测试。
+// 环境读数的纯计算：合理性检查、校准。露点用共享库的 wyvern::dewPointC（wyvern_weather.h）。
+// 不依赖 Arduino，可在电脑上测试。
 
 #include <math.h>
+
+#include <wyvern_weather.h>
 
 namespace env {
 
@@ -42,14 +45,5 @@ inline Sample calibrate(Sample s, float tempOffset, float humOffset) {
 
 // 至少要有温度才算一次可用的读数
 inline bool usable(const Sample& s) { return has(s.t); }
-
-// 露点（°C），Magnus 公式（Sonntag 1990 系数），-45~60°C 范围内误差约 0.35°C
-inline float dewPoint(float t, float rh) {
-  if (!has(t) || !has(rh) || rh <= 0.0f) return NAN;
-  const float a = 17.62f;
-  const float b = 243.12f;
-  const float gamma = logf(rh / 100.0f) + a * t / (b + t);
-  return b * gamma / (a - gamma);
-}
 
 }  // namespace env

@@ -51,7 +51,7 @@ class ButtonLogic {
         lastRepeat_ = now;
         return LongPress;
       }
-      if (longFired_ && repeatMs_ > 0 && now - lastRepeat_ >= repeatMs_) {
+      if (longFired_ && !heldAtReset_ && repeatMs_ > 0 && now - lastRepeat_ >= repeatMs_) {
         lastRepeat_ += repeatMs_;
         return Repeat;
       }
@@ -66,10 +66,22 @@ class ButtonLogic {
   // 当前这次按住了多久（没按住为 0）
   uint32_t heldMs(uint32_t now) const { return debounce_.state() ? now - pressAt_ : 0; }
 
+  // 把 down 当作当前的稳定状态，清掉未报的单击。setup() 里用当前读数调用：开机时已经按着的键
+  // 不报 Pressed，也不会在松开时算一次单击或在按满时算长按
+  void reset(bool down, uint32_t now = 0) {
+    debounce_.reset(down);
+    pressAt_ = now;
+    longFired_ = true;  // 这次按住不再报长按，松开只报 Released
+    heldAtReset_ = down;
+    clickPending_ = false;
+    secondPress_ = false;
+  }
+
  private:
   Event onPress(uint32_t now) {
     pressAt_ = now;
     longFired_ = false;
+    heldAtReset_ = false;
     secondPress_ = clickPending_;  // 双击窗口内又按下
     clickPending_ = false;
     return Pressed;
@@ -97,6 +109,7 @@ class ButtonLogic {
   bool longFired_ = false;
   bool clickPending_ = false;
   bool secondPress_ = false;
+  bool heldAtReset_ = false;  // reset() 时按着：这次按住也不连发
 };
 
 }  // namespace wyvern

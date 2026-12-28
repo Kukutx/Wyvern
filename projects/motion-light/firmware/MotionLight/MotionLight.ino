@@ -6,6 +6,7 @@
 // 仿真测试和自动化脚本以它为准，改动时请保留。
 
 #include <Arduino.h>
+#include <Wyvern.h>  // 共享库 libraries/Wyvern：按行读串口、开机秒数
 
 #include "app.h"
 #include "config.h"
@@ -27,10 +28,10 @@ static bool g_wasDark = false;
 static bool g_wasOn = false;
 static bool g_watch = false;
 
-static app::LineBuffer<SERIAL_LINE_MAX> g_line;
+static wyvern::LineReader<SERIAL_LINE_MAX> g_line;
 static app::LedMode g_ledMode = app::LedMode::Auto;
 static bool g_ledLevel = false;
-static app::Uptime g_uptime;
+static wyvern::Uptime g_uptime;
 
 // ---------- 硬件 ----------
 

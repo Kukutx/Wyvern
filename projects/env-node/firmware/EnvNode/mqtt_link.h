@@ -21,7 +21,7 @@ inline bool enabled() { return !WYVERN_SIM && cfg().mqttHost[0] != '\0'; }
 struct Link {
   WiFiClient tcp;
   PubSubClient client{tcp};
-  env::Backoff retry{MQTT_RETRY_MIN_MS, MQTT_RETRY_MAX_MS};
+  wyvern::Backoff retry{MQTT_RETRY_MIN_MS, MQTT_RETRY_MAX_MS};
   uint32_t lastPublishMs = 0;
   bool lastSensorOk = false;
   char stateTopic[96] = {0};

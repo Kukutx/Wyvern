@@ -6,15 +6,14 @@
 
 #include <Arduino.h>
 #include <EEPROM.h>
+#include <Wyvern.h>  // 共享库 libraries/Wyvern：按键、消抖、按行读串口、运行时间
 
-#include "button.h"
 #include "config.h"
 #include "console.h"
 #include "controller.h"
 #include "display.h"
 #include "settings.h"
 #include "soil.h"
-#include "uptime.h"
 
 #if USE_LCD
 #include <LiquidCrystal_I2C.h>
@@ -29,10 +28,11 @@ plant::Settings g_settings;
 plant::Controller g_ctrl;
 plant::Smoother g_soil(0.2f);   // 只收可信读数，算湿度用
 plant::Smoother g_rawAvg(0.2f); // 收全部读数，校准用
-plant::Button g_button(BUTTON_DEBOUNCE_MS, BUTTON_LONG_MS);
-plant::Button g_tank(2000, 0xFFFFFFFFUL);  // 浮球开关：状态稳定 2 秒才算数（水面会晃）
-plant::LineBuffer<SERIAL_LINE_MAX> g_line;
-plant::Uptime g_uptime;
+// 短按在松开时报（不识别双击），长按在按满 BUTTON_LONG_MS 时报，之后松开不再算短按
+wyvern::ButtonLogic g_button(BUTTON_DEBOUNCE_MS, 0, BUTTON_LONG_MS);
+wyvern::Debouncer g_tank(2000);  // 浮球开关：状态稳定 2 秒才算数（水面会晃）
+wyvern::LineReader<SERIAL_LINE_MAX> g_line;
+wyvern::Uptime g_uptime;
 
 int g_raw = -1;
 uint8_t g_soilFails = 0;
@@ -129,7 +129,7 @@ void printStatus(uint32_t now) {
   printBool(F("pump"), g_ctrl.pumpOn());
   printKey(F("pulse_no"), g_ctrl.pulse());
   printKey(F("remaining_s"), (g_ctrl.remainingMs(now, s) + 999UL) / 1000UL);
-  printBool(F("tank"), g_tank.held());
+  printBool(F("tank"), g_tank.state());
   printKey(F("today_s"), g_ctrl.usedTodayMs() / 1000UL);
   printBool(F("daily_limit"), g_ctrl.dailyLimitReached(s));
   printKey(F("start"), s.startPct);
@@ -333,7 +333,7 @@ void setup() {
 
   loadSettings();
   for (uint8_t i = 0; i < 5; ++i) readSoil();  // 先读几次，让平滑值有个起点
-  g_button.reset(digitalRead(PIN_BUTTON) == LOW);
+  g_button.reset(digitalRead(PIN_BUTTON) == LOW, millis());  // 开机时按着的键不算一次按键
   g_tank.reset(tankHasWater());
 
 #if USE_LCD
@@ -364,36 +364,38 @@ void loop() {
     g_lastSoilMs = now;
     readSoil();
   }
-  g_tank.update(now, tankHasWater());
+  g_tank.update(tankHasWater(), now);
 
   // 短按：浇水时停止，否则手动浇一次；长按：解除锁定
-  switch (g_button.update(now, digitalRead(PIN_BUTTON) == LOW)) {
-    case plant::Press::Short:
+  switch (g_button.update(digitalRead(PIN_BUTTON) == LOW, now)) {
+    case wyvern::ButtonLogic::Click:
       if (g_ctrl.stop(now, g_settings)) {
         g_stopped = true;
       } else if (!g_ctrl.manualWater(now, g_settings)) {
         Serial.println(F("[button] 现在不能手动浇水"));
       }
       break;
-    case plant::Press::Long:
+    case wyvern::ButtonLogic::LongPress:
       if (!g_ctrl.clearFault(now)) Serial.println(F("[button] 没有锁定"));
       break;
-    case plant::Press::None:
     default:
       break;
   }
 
   while (Serial.available() > 0) {
-    if (g_line.feed(static_cast<char>(Serial.read()))) {
-      if (g_line.overflowed()) {
-        Serial.println(F("这一行太长，已丢弃"));
-      } else {
+    switch (g_line.push(static_cast<char>(Serial.read()))) {
+      case wyvern::LineResult::Line:
         handleLine(g_line.line(), now);
-      }
+        break;
+      case wyvern::LineResult::TooLong:
+        Serial.println(F("这一行太长，已丢弃"));
+        break;
+      default:
+        break;
     }
   }
 
-  g_ctrl.update(now, moisture(), g_tank.held(), g_settings);
+  g_ctrl.update(now, moisture(), g_tank.state(), g_settings);
   writePump(g_ctrl.pumpOn());  // 先动作再打日志，仿真测试看到日志时引脚已经变了
   if (g_ctrl.phase() != g_lastPhase) {
     logPhase(g_lastPhase, g_ctrl.phase(), now);

@@ -1,5 +1,6 @@
 // 控制与运动相关纯逻辑的模糊测试（libFuzzer）：参数和输入序列都由模糊器给出，
-// 检查输出始终有限、在限幅内，步进规划走到目标正好停下，解码和按键事件与参考模型一致。
+// 检查输出始终有限、在限幅内，步进规划走到目标正好停下，解码、按键事件和开关保护与参考模型一致，
+// 折线查表的结果落在相邻两点之间，音符播放器任意时刻的输出和按公式算出的一致，开机秒数不倒退、不丢秒。
 //
 // 运行：python tools/native_fuzz.py libraries/Wyvern -k motion --time 60
 
@@ -20,7 +21,10 @@
 #include "wyvern_odometry.h"
 #include "wyvern_pid.h"
 #include "wyvern_quadrature.h"
+#include "wyvern_relay.h"
 #include "wyvern_stepper.h"
+#include "wyvern_timing.h"
+#include "wyvern_tone.h"
 
 #define CHECK(cond)                                                            \
   do {                                                                         \
@@ -316,8 +320,26 @@ void fuzzButton(FuzzInput& fdp) {
   ButtonLogic btn(fdp.ConsumeIntegralInRange<uint16_t>(0, 50), dc, lp, rep);
   uint32_t now = fdp.ConsumeIntegral<uint32_t>();
   bool down = false, longFired = false;
+  bool heldAtReset = false;  // reset() 时按着：直到下一次 Pressed 都不报长按、连发、单击
+  if (fdp.ConsumeBool()) {
+    heldAtReset = fdp.ConsumeBool();
+    btn.reset(heldAtReset, now);
+    CHECK(btn.pressed() == heldAtReset);
+    longFired = true;
+  }
+  // 同一条时间线顺带检查 Uptime：秒数只增不减，和 64 位累计的毫秒数相差不到 1 秒
+  Uptime up;
+  uint32_t s0 = up.update(now);
+  uint64_t elapsed = 0;
   while (fdp.remaining_bytes() > 0) {
-    now += fdp.ConsumeIntegralInRange<uint32_t>(0, 400);
+    uint32_t step =
+        fdp.ConsumeBool() ? fdp.ConsumeIntegralInRange<uint32_t>(0, 400) : fdp.ConsumeIntegral<uint32_t>() >> 2;
+    now += step;
+    elapsed += step;
+    uint32_t s = up.update(now);
+    CHECK(s >= s0 && up.seconds() == s);
+    CHECK(static_cast<uint64_t>(s - s0) * 1000 <= elapsed + 999);
+    CHECK(elapsed < static_cast<uint64_t>(s - s0 + 1) * 1000 + 999);
     bool wasDown = btn.pressed();
     ButtonLogic::Event e = btn.update(fdp.ConsumeBool(), now);
     bool isDown = btn.pressed();
@@ -325,6 +347,7 @@ void fuzzButton(FuzzInput& fdp) {
       case ButtonLogic::Pressed:
         CHECK(!wasDown && isDown);
         longFired = false;
+        heldAtReset = false;
         break;
       case ButtonLogic::Released:
       case ButtonLogic::DoubleClick:
@@ -339,7 +362,7 @@ void fuzzButton(FuzzInput& fdp) {
         longFired = true;
         break;
       case ButtonLogic::Repeat:
-        CHECK(rep > 0 && isDown && longFired);
+        CHECK(rep > 0 && isDown && longFired && !heldAtReset);
         break;
       case ButtonLogic::None:
         CHECK(wasDown == isDown);  // 状态变化一定伴随事件
@@ -352,10 +375,140 @@ void fuzzButton(FuzzInput& fdp) {
 
 }  // namespace
 
+// 开关保护：和按 64 位时间独立写的参考模型逐步对照（起点任意，覆盖 millis() 回绕）
+void fuzzSwitchGuard(FuzzInput& fdp) {
+  const uint32_t minOn = fdp.ConsumeIntegralInRange<uint32_t>(0, 5000);
+  const uint32_t minOff = fdp.ConsumeIntegralInRange<uint32_t>(0, 5000);
+  const uint32_t maxOn = fdp.ConsumeBool() ? 0 : fdp.ConsumeIntegralInRange<uint32_t>(1, 10000);
+  const uint32_t rest = fdp.ConsumeIntegralInRange<uint32_t>(0, 20000);
+  const uint32_t start = fdp.ConsumeIntegral<uint32_t>();
+  SwitchGuard g(minOn, minOff, maxOn, rest);
+
+  // 参考模型：当前状态、开始时间（64 位，不回绕）、关着时要等多久
+  bool on = false;
+  bool free = true;  // 刚启动：不用等
+  bool tripped = false;
+  uint64_t since = 0, t = 0, need = 0;
+  uint32_t trips = 0;
+  auto offFor = [&](uint64_t wait, bool trip) {
+    on = false;
+    tripped = trip;
+    since = t;
+    need = wait;
+    free = false;
+  };
+  for (int i = 0; i < 200 && fdp.remaining_bytes() > 0; ++i) {
+    t += fdp.ConsumeIntegralInRange<uint32_t>(0, 4000);
+    const uint32_t now = start + static_cast<uint32_t>(t);
+    const uint8_t op = fdp.ConsumeIntegral<uint8_t>() % 8;
+    if (op == 0) {
+      g.forceOff(now);
+      if (on) offFor(minOff, false);
+    } else if (op == 1) {
+      uint64_t left = on || free || t - since >= need ? 0 : need - (t - since);
+      g.holdOff(now);
+      if (on || left < minOff) offFor(minOff, false);
+    } else {
+      const bool want = op >= 5;  // 3/8 想关，3/8 想开
+      const uint64_t elapsed = t - since;
+      if (on) {
+        if (!want && elapsed >= minOn) {
+          offFor(minOff, false);
+        } else if (maxOn != 0 && elapsed >= maxOn) {
+          offFor(rest > minOff ? rest : minOff, true);
+          ++trips;
+        }
+      } else if (want && (free || elapsed >= need)) {
+        on = true;
+        tripped = false;
+        since = t;
+      }
+      CHECK(g.update(want, now) == on);
+    }
+    CHECK(g.isOn() == on);
+    CHECK(g.tripped() == tripped);
+    CHECK(g.trips() == trips);
+    if (on && maxOn != 0) CHECK(t - since < maxOn);  // 开着的时间从不超过上限
+    const uint64_t elapsed = t - since;
+    const uint64_t wait =
+        on ? (elapsed >= minOn ? 0 : minOn - elapsed) : (free || elapsed >= need ? 0 : need - elapsed);
+    CHECK(g.waitMs(now) == wait);
+  }
+}
+
+// 折线查表：随机的单调 x 表，结果落在相邻两点的 y 之间，超出两端取端点
+void fuzzInterpolate(FuzzInput& fdp) {
+  CurvePoint pts[8];
+  const size_t n = fdp.ConsumeIntegralInRange<size_t>(1, 8);
+  float x = fdp.ConsumeFloatingPointInRange<float>(-1000.0f, 1000.0f);
+  for (size_t i = 0; i < n; ++i) {
+    pts[i].x = x;
+    pts[i].y = fdp.ConsumeFloatingPointInRange<float>(-1e4f, 1e4f);
+    x += fdp.ConsumeBool() ? 0.0f : fdp.ConsumeFloatingPointInRange<float>(0.001f, 500.0f);  // 允许台阶
+  }
+  for (int k = 0; k < 16 && fdp.remaining_bytes() > 0; ++k) {
+    const float q = fdp.ConsumeFloatingPointInRange<float>(-2000.0f, 4000.0f);
+    const float y = interpolate(pts, n, q);
+    CHECK(isfinite(y));
+    if (q <= pts[0].x) {
+      CHECK(y == pts[0].y);
+    } else if (q > pts[n - 1].x) {
+      CHECK(y == pts[n - 1].y);
+    } else {
+      size_t i = 1;
+      while (q > pts[i].x) ++i;  // 第一个 x >= q 的点
+      const float lo = std::min(pts[i - 1].y, pts[i].y), hi = std::max(pts[i - 1].y, pts[i].y);
+      const float slack = 1e-3f * (fabsf(lo) + fabsf(hi) + 1.0f);
+      CHECK(y >= lo - slack && y <= hi + slack);
+    }
+  }
+  CHECK(isnan(interpolate(pts, n, NAN)));
+}
+
+// 音符播放器：任意时刻输出的频率等于按“从开始经过多久、落在哪个音”直接算出的结果（与调用间隔无关）
+void fuzzTonePlayer(FuzzInput& fdp) {
+  Note notes[6];
+  const uint8_t n = fdp.ConsumeIntegralInRange<uint8_t>(1, 6);
+  uint32_t cycle = 0;
+  for (uint8_t i = 0; i < n; ++i) {
+    notes[i].hz = fdp.ConsumeBool() ? 0 : fdp.ConsumeIntegralInRange<uint16_t>(1, 5000);
+    notes[i].ms = fdp.ConsumeIntegralInRange<uint16_t>(0, 300);
+    cycle += notes[i].ms;
+  }
+  const uint8_t repeat = fdp.ConsumeIntegralInRange<uint8_t>(0, 4);
+  const uint32_t start = fdp.ConsumeIntegral<uint32_t>();
+  auto expected = [&](uint64_t e) -> uint16_t {
+    if (cycle == 0) return 0;
+    if (repeat != 0 && e >= static_cast<uint64_t>(cycle) * repeat) return 0;
+    uint64_t pos = e % cycle;
+    for (uint8_t i = 0; i < n; ++i) {
+      if (pos < notes[i].ms) return notes[i].hz;
+      pos -= notes[i].ms;
+    }
+    return 0;
+  };
+  TonePlayer p;
+  p.play(notes, n, start, repeat);
+  uint64_t e = 0;
+  uint16_t last = 0;
+  bool first = true;
+  for (int i = 0; i < 100 && fdp.remaining_bytes() > 0; ++i) {
+    e +=
+        fdp.ConsumeBool() ? fdp.ConsumeIntegralInRange<uint32_t>(0, 50) : fdp.ConsumeIntegralInRange<uint32_t>(0, 5000);
+    const uint16_t want = expected(e);
+    const bool changed = p.update(start + static_cast<uint32_t>(e));
+    CHECK(p.hz() == want);
+    CHECK(changed == (first || want != last));
+    CHECK(p.playing() == (cycle != 0 && (repeat == 0 || e < static_cast<uint64_t>(cycle) * repeat)));
+    last = want;
+    first = false;
+  }
+}
+
 extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
   if (size < 1) return 0;
   FuzzInput fdp(data + 1, size - 1);
-  switch (data[0] % 8) {
+  switch (data[0] % 11) {
     case 0:
       fuzzStepperTrip(fdp);
       break;
@@ -377,8 +530,17 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
     case 6:
       fuzzQuadrature(fdp);
       break;
-    default:
+    case 7:
       fuzzButton(fdp);
+      break;
+    case 8:
+      fuzzSwitchGuard(fdp);
+      break;
+    case 9:
+      fuzzInterpolate(fdp);
+      break;
+    default:
+      fuzzTonePlayer(fdp);
       break;
   }
   return 0;

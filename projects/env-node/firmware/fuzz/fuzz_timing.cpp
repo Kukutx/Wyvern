@@ -38,7 +38,7 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
   size_t n = size;
   uint32_t now = take32(p, n);  // 起点任意，包括快回绕的时候
 
-  env::Backoff retry(kMinMs, kMaxMs);
+  wyvern::Backoff retry(kMinMs, kMaxMs);
   env::Recorder<kRing> rec(kBucketMs);
   bool waiting = false;
   uint32_t failedAt = 0;

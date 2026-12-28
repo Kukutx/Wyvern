@@ -1,18 +1,16 @@
-// soil.h、settings.h、button.h、console.h、display.h 的单元测试。在电脑上运行：pio test -e native
+// soil.h、settings.h、console.h、display.h 的单元测试。在电脑上运行：pio test -e native
+// 按键、按行读取、运行时间、CRC 用的是共享库，由库自己的单测覆盖。
 #include <math.h>
 #include <string.h>
 #include <unity.h>
 
-#include "button.h"
 #include "console.h"
 #include "display.h"
 #include "settings.h"
 #include "soil.h"
-#include "uptime.h"
 
 using plant::Cmd;
 using plant::Phase;
-using plant::Press;
 
 void setUp() {}
 void tearDown() {}
@@ -75,12 +73,6 @@ static void test_corrupted_settings_are_rejected() {
   TEST_ASSERT_FALSE(plant::valid(old));
 }
 
-static void test_crc16_reference_value() {
-  // CRC-16/CCITT-FALSE 的标准校验值
-  const uint8_t data[] = {'1', '2', '3', '4', '5', '6', '7', '8', '9'};
-  TEST_ASSERT_EQUAL_HEX16(0x29B1, plant::crc16(data, sizeof(data)));
-}
-
 static void test_apply_setting() {
   plant::Settings s = plant::defaults();
   TEST_ASSERT_EQUAL(static_cast<int>(plant::SetResult::Ok), static_cast<int>(plant::applySetting(s, "target", 70)));
@@ -104,50 +96,6 @@ static void test_apply_setting_rejects_bad_values() {
   TEST_ASSERT_EQUAL(static_cast<int>(plant::SetResult::OutOfRange), static_cast<int>(plant::applySetting(s, "daily", 70000)));
   TEST_ASSERT_EQUAL(static_cast<int>(plant::SetResult::UnknownKey), static_cast<int>(plant::applySetting(s, "speed", 1)));
   TEST_ASSERT_EQUAL_MEMORY(&before, &s, sizeof(s));  // 失败时不改动
-}
-
-// ---- button ----
-
-static void test_button_short_and_long_press() {
-  plant::Button b(30, 2000);
-  uint32_t t = 0;
-  TEST_ASSERT_EQUAL(static_cast<int>(Press::None), static_cast<int>(b.update(t, true)));
-  t += 10;
-  b.update(t, false);  // 抖动
-  t += 10;
-  b.update(t, true);
-  t += 40;
-  TEST_ASSERT_EQUAL(static_cast<int>(Press::None), static_cast<int>(b.update(t, true)));
-  TEST_ASSERT_TRUE(b.held());
-  t += 200;
-  b.update(t, false);
-  t += 40;
-  TEST_ASSERT_EQUAL(static_cast<int>(Press::Short), static_cast<int>(b.update(t, false)));
-
-  // 长按：按满 2 秒立即触发，松开时不再触发短按
-  t += 100;
-  b.update(t, true);
-  t += 40;
-  b.update(t, true);
-  Press got = Press::None;
-  for (int i = 0; i < 25 && got == Press::None; ++i) {
-    t += 100;
-    got = b.update(t, true);
-  }
-  TEST_ASSERT_EQUAL(static_cast<int>(Press::Long), static_cast<int>(got));
-  t += 100;
-  b.update(t, false);
-  t += 40;
-  TEST_ASSERT_EQUAL(static_cast<int>(Press::None), static_cast<int>(b.update(t, false)));
-}
-
-static void test_button_held_at_boot_does_not_fire() {
-  plant::Button b(30, 2000);
-  b.reset(true);
-  uint32_t t = 0;
-  for (int i = 0; i < 30; ++i) TEST_ASSERT_EQUAL(static_cast<int>(Press::None), static_cast<int>(b.update(t += 100, true)));
-  b.update(t += 100, false);
-  TEST_ASSERT_EQUAL(static_cast<int>(Press::None), static_cast<int>(b.update(t += 40, false)));
 }
 
 // ---- console ----
@@ -175,23 +123,6 @@ static void test_parse_rejects_bad_input() {
   for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); ++i) {
     TEST_ASSERT_EQUAL_MESSAGE(static_cast<int>(Cmd::Unknown), static_cast<int>(plant::parseCommand(bad[i]).cmd), bad[i]);
   }
-}
-
-static void test_line_buffer() {
-  plant::LineBuffer<8> lb;
-  int lines = 0;
-  for (const char* p = "water\r\n"; *p; ++p) {
-    if (lb.feed(*p)) {
-      ++lines;
-      TEST_ASSERT_EQUAL_STRING("water", lb.line());
-    }
-  }
-  TEST_ASSERT_EQUAL(1, lines);
-  bool overflow = false;
-  for (const char* p = "set target 60\n"; *p; ++p) {
-    if (lb.feed(*p)) overflow = lb.overflowed();
-  }
-  TEST_ASSERT_TRUE(overflow);
 }
 
 // ---- display ----
@@ -256,18 +187,6 @@ static void test_lcd_line2_by_phase() {
   TEST_ASSERT_EQUAL_STRING("Refill the tank ", out);
 }
 
-static void test_uptime_survives_millis_wraparound() {
-  plant::Uptime up;
-  TEST_ASSERT_EQUAL_UINT32(0, up.update(999));
-  TEST_ASSERT_EQUAL_UINT32(1, up.update(1000));
-  uint32_t now = 1000;
-  for (uint32_t i = 0; i < 50UL * 24 * 360; ++i) {  // 每次 10 秒，共 50 天，期间 millis() 回绕
-    now += 10000UL;
-    up.update(now);
-  }
-  TEST_ASSERT_EQUAL_UINT32(1 + 50UL * 86400UL, up.seconds());
-}
-
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_moisture_percent_for_capacitive_sensor);
@@ -276,16 +195,11 @@ int main() {
   RUN_TEST(test_smoother);
   RUN_TEST(test_defaults_are_valid_and_sealed);
   RUN_TEST(test_corrupted_settings_are_rejected);
-  RUN_TEST(test_crc16_reference_value);
   RUN_TEST(test_apply_setting);
   RUN_TEST(test_apply_setting_rejects_bad_values);
-  RUN_TEST(test_button_short_and_long_press);
-  RUN_TEST(test_button_held_at_boot_does_not_fire);
   RUN_TEST(test_parse_commands);
   RUN_TEST(test_parse_rejects_bad_input);
-  RUN_TEST(test_line_buffer);
   RUN_TEST(test_lcd_line1);
   RUN_TEST(test_lcd_line2_by_phase);
-  RUN_TEST(test_uptime_survives_millis_wraparound);
   return UNITY_END();
 }

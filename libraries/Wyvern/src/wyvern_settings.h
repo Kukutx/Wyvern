@@ -20,24 +20,16 @@
 // 只在同一块板子上读回。
 //
 // 记录格式：魔数 "WYVS"（4 字节）、版本号（2 字节，小端）、长度（2 字节，小端）、数据、CRC32（4 字节，小端，
-// 覆盖前面全部字节）。纯逻辑部分（crc32、encodeSettings、decodeSettings）不依赖 Arduino，可在电脑上测试。
+// 覆盖前面全部字节，crc32 在 wyvern_crc.h）。纯逻辑部分（encodeSettings、decodeSettings）不依赖
+// Arduino，可在电脑上测试。
 
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
 
-namespace wyvern {
+#include "wyvern_crc.h"
 
-// CRC-32（IEEE 802.3，和 zlib、以太网相同）。逐位计算，不占查表的 1KB；crc 传上一段的结果可以分段算
-inline uint32_t crc32(const void* data, size_t len, uint32_t crc = 0) {
-  const uint8_t* p = static_cast<const uint8_t*>(data);
-  crc = ~crc;
-  while (len--) {
-    crc ^= *p++;
-    for (uint8_t k = 0; k < 8; k++) crc = (crc >> 1) ^ (0xEDB88320u & (0u - (crc & 1u)));
-  }
-  return ~crc;
-}
+namespace wyvern {
 
 enum class SettingsStatus : uint8_t {
   Ok,

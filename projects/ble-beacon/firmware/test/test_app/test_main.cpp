@@ -1,4 +1,5 @@
 // app.h（串口命令）的单元测试，在电脑上运行：pio test -e native
+// 按行读取来自共享库，由库自己的单测覆盖，这里只测本项目的逻辑。
 #include <unity.h>
 
 #include "app.h"
@@ -31,36 +32,10 @@ static void test_parse_rejects_bad_input() {
   TEST_ASSERT_EQUAL(static_cast<int>(Cmd::Unknown), parse("a b c d"));
 }
 
-static void feed(app::LineBuffer<8>& buf, const char* s, int* completed) {
-  for (; *s != '\0'; ++s) {
-    if (buf.feed(*s)) ++*completed;
-  }
-}
-
-static void test_line_buffer_splits_lines() {
-  app::LineBuffer<8> buf;
-  int done = 0;
-  feed(buf, "send\r\n", &done);  // \r\n 只算一行
-  TEST_ASSERT_EQUAL(1, done);
-  TEST_ASSERT_EQUAL_STRING("send", buf.line());
-}
-
-static void test_line_buffer_drops_overlong_line() {
-  app::LineBuffer<8> buf;
-  int done = 0;
-  feed(buf, "0123456789\n", &done);  // 超过 7 个字符，整行丢弃
-  TEST_ASSERT_EQUAL(0, done);
-  feed(buf, "help\n", &done);
-  TEST_ASSERT_EQUAL(1, done);
-  TEST_ASSERT_EQUAL_STRING("help", buf.line());
-}
-
 int main(int, char**) {
   UNITY_BEGIN();
   RUN_TEST(test_parse_commands);
   RUN_TEST(test_parse_is_case_and_space_insensitive);
   RUN_TEST(test_parse_rejects_bad_input);
-  RUN_TEST(test_line_buffer_splits_lines);
-  RUN_TEST(test_line_buffer_drops_overlong_line);
   return UNITY_END();
 }

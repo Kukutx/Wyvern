@@ -11,6 +11,8 @@
 
 #include <string>
 
+#include <wyvern_text.h>
+
 #include "node_logic.h"
 #include "text_out.h"
 
@@ -146,10 +148,9 @@ void checkNodeId(const char* name, const uint8_t mac[6], size_t cap) {
 
 extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
   // 1. 和固件一样逐字节拼行（缓冲区 64 字节），每一行都解析一次
-  env::LineBuffer<64> lines;
+  wyvern::LineReader<64> lines;
   for (size_t i = 0; i < size; ++i) {
-    if (!lines.feed(static_cast<char>(data[i]))) continue;
-    if (lines.overflowed()) continue;
+    if (!lines.feed(static_cast<char>(data[i]))) continue;  // 超长的行不算一行
     const char* line = lines.line();
     CHECK(strlen(line) < 64);
     CHECK(strchr(line, '\r') == nullptr && strchr(line, '\n') == nullptr);

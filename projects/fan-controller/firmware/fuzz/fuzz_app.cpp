@@ -10,6 +10,8 @@
 
 #include <string>
 
+#include <wyvern_text.h>
+
 #include "app.h"
 #include "config.h"
 
@@ -30,7 +32,7 @@ static bool sameCommand(const app::Command& a, const app::Command& b) {
 }
 
 extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
-  app::LineBuffer<SERIAL_LINE_MAX> lines;
+  wyvern::LineReader<SERIAL_LINE_MAX> lines;
   for (size_t i = 0; i < size; ++i) {
     if (!lines.feed(static_cast<char>(data[i]))) continue;
     const char* line = lines.line();

@@ -1,6 +1,6 @@
 #pragma once
 // 非阻塞定时：周期任务（Every）、带有效期的指令（Lease）、按键消抖（Debouncer）、
-// 状态灯闪烁（Blinker）。
+// 状态灯闪烁（Blinker）、开机秒数（Uptime）、失败重试的退避（Backoff）。
 // 时间由调用方传入（通常是 millis()），不依赖 Arduino，可在电脑上单测。
 // 全部用 uint32_t 减法比较，millis() 约 49.7 天回绕一次也不会出错。
 
@@ -93,6 +93,13 @@ class Debouncer {
   bool rose() const { return changed_ && state_; }   // 本次 update 由 false 变 true
   bool fell() const { return changed_ && !state_; }  // 本次 update 由 true 变 false
 
+  // 直接把 level 当作稳定状态，不报变化。setup() 里用当前读数调用，上电那一刻的电平不算一次按下或松开
+  void reset(bool level) {
+    state_ = level;
+    candidate_ = level;
+    changed_ = false;
+  }
+
  private:
   uint16_t stableMs_;
   uint32_t since_ = 0;
@@ -125,6 +132,71 @@ class Blinker {
   uint32_t pattern_ = 0;
   uint8_t length_ = 1;
   uint16_t slotMs_ = 100;
+};
+
+// 开机以来的秒数：uptime.update(millis())。millis() 约 49.7 天回绕一次，直接除以 1000 会归零；
+// 这里按整秒累加，只要每 49 天内至少调用一次 update()（在 loop() 里每圈调用）就一直正确。
+class Uptime {
+ public:
+  uint32_t update(uint32_t now) {
+    const uint32_t kSecond = 1000;
+    uint32_t d = now - last_;
+    if (d >= kSecond) {  // 满 1 秒才做一次除法，余下的毫秒留到下次
+      uint32_t k = d / kSecond;
+      seconds_ += k;
+      last_ += k * kSecond;
+    }
+    return seconds_;
+  }
+
+  uint32_t seconds() const { return seconds_; }
+
+ private:
+  uint32_t last_ = 0;
+  uint32_t seconds_ = 0;
+};
+
+// 失败重试的指数退避：连 WiFi、MQTT、服务器失败后，下一次等的时间翻倍，直到上限；成功后复位。
+// 路由器或服务器重启时，所有设备不会一起疯狂重试。
+//
+//   wyvern::Backoff retry(2000, 60000);  // 第一次失败后等 2 秒，之后 4、8、16 秒……最长 1 分钟
+//   if (!connected && retry.due(millis())) {
+//     if (tryConnect()) retry.reset();
+//     else retry.fail(millis());
+//   }
+class Backoff {
+ public:
+  Backoff(uint32_t minMs, uint32_t maxMs) : min_(minMs), max_(maxMs), delay_(minMs) {}
+
+  // 可以尝试了吗：还没失败过，或者从上次失败起已经等够
+  bool due(uint32_t now) const { return !waiting_ || now - since_ >= lastWait_; }
+
+  // 这次尝试失败了：从 now 起等 nextDelayMs()，下一次再失败时等待时间翻倍
+  void fail(uint32_t now) {
+    since_ = now;
+    waiting_ = true;
+    lastWait_ = delay_;
+    delay_ = delay_ > max_ / 2 ? max_ : delay_ * 2;
+  }
+
+  // 成功了：回到最短等待
+  void reset() {
+    delay_ = min_;
+    waiting_ = false;
+  }
+
+  // 最近一次失败后要等的时间（写日志用）
+  uint32_t waitMs() const { return lastWait_; }
+  // 再失败一次时要等的时间
+  uint32_t nextDelayMs() const { return delay_; }
+
+ private:
+  uint32_t min_;
+  uint32_t max_;
+  uint32_t delay_;
+  uint32_t since_ = 0;
+  uint32_t lastWait_ = 0;
+  bool waiting_ = false;
 };
 
 }  // namespace wyvern

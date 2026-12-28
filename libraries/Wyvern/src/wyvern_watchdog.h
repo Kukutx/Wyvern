@@ -22,7 +22,7 @@
 //     超时是全局设置，对已订阅的空闲任务也生效。end() 只退订当前任务。
 //   - ESP8266：核心一直开着软件看门狗，约 3.2 秒，不能改；begin() 只是确认它开着。
 //   - STM32：IWatchdog 独立看门狗，最长约 26 到 32 秒（取决于 LSI 频率），开启后不能关闭。
-//   - RP2040（arduino-pico 核心）：最长约 8.3 秒，开启后不能关闭；causedLastReset() 总是 false。
+//   - RP2040（arduino-pico 核心）：最长约 8.3 秒（RP2350 约 16.7 秒），开启后不能关闭。
 //   - Arduino mbed 核心（Pico、Nano 33 BLE 等）：mbed::Watchdog，上限由芯片决定，能否关闭也由芯片决定。
 //   - Arduino Uno R4：WDT 库，最长约 5.6 秒，开启后不能关闭，也不能再改超时；causedLastReset() 总是 false。
 //   - 其他平台：begin() 返回 false。
@@ -75,6 +75,7 @@ inline uint8_t avrWatchdogSlot(uint32_t ms, uint8_t slots) {
 #define WYVERN_WDT_MBED_RESET_REASON 1
 #endif
 #elif defined(ARDUINO_ARCH_RP2040)
+#include <hardware/watchdog.h>  // pico-sdk，arduino-pico 核心自带
 #define WYVERN_WDT_RP2040 1
 #elif defined(ARDUINO_ARCH_RENESAS)
 #include <WDT.h>
@@ -144,7 +145,7 @@ class Watchdog {
 #endif
   }
 
-  // 上次复位是不是看门狗引起的（ESP32、ESP8266、STM32、mbed 核心里支持的芯片；其他平台返回 false）
+  // 上次复位是不是看门狗引起的（ESP32、ESP8266、STM32、RP2040、mbed 核心里支持的芯片；其他平台返回 false）
   static bool causedLastReset() {
 #if defined(WYVERN_WDT_ESP32)
     esp_reset_reason_t r = esp_reset_reason();
@@ -156,6 +157,8 @@ class Watchdog {
     return IWatchdog.isReset(false);
 #elif defined(WYVERN_WDT_MBED_RESET_REASON)
     return mbed::ResetReason::get() == RESET_REASON_WATCHDOG;
+#elif defined(WYVERN_WDT_RP2040)
+    return watchdog_enable_caused_reboot();  // rp2040.reboot() 这类软件重启不算
 #else
     return false;
 #endif
