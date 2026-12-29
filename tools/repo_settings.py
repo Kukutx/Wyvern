@@ -36,11 +36,11 @@ ADMIN_ROLE_ID = 5
 # 否则没改那个项目的 PR 永远等不到这项检查。pip-audit 不放进来：已有依赖新出漏洞且还没有修复版本时，
 # 它会卡住所有无关的 PR。名字必须和工作流里的 job name 完全一致。
 REQUIRED_CHECKS = (
-    "CodeQL（python）",
-    "CodeQL（actions）",
-    "CodeQL（c-cpp）",
-    "密钥扫描（gitleaks）",
-    "依赖审查（PR 新增的依赖有无已知漏洞）",
+    "CodeQL (python)",
+    "CodeQL (actions)",
+    "CodeQL (c-cpp)",
+    "Secret scan (gitleaks)",
+    "Dependency review",
 )
 
 _ADMIN_BYPASS = [{"actor_id": ADMIN_ROLE_ID, "actor_type": "RepositoryRole", "bypass_mode": "always"}]

@@ -2,7 +2,7 @@ name: smart-car
 
 on:
   push:
-    branches: [master]   # PR 分支靠 pull_request 触发，避免每次推送跑两遍
+    branches: [master]   # PR branches are triggered by pull_request, so a push is not run twice
     paths:
       - "projects/smart-car/**"
       - "libraries/Wyvern/**"
@@ -18,7 +18,7 @@ on:
       - ".github/workflows/smart-car.yml"
   workflow_dispatch:
 
-# 只读权限即可；同一分支有新提交时取消还在跑的旧任务
+# Read-only permissions are enough; a new commit on a branch cancels the run still in progress
 permissions:
   contents: read
 
@@ -45,32 +45,32 @@ jobs:
           path: ~/.platformio
           key: pio-${{ runner.os }}-${{ hashFiles('projects/smart-car/firmware/platformio.ini') }}
       - run: pip install platformio
-      - name: 单元测试（指令解析、访问控制、配置检查；通用逻辑的测试在 libraries.yml）
+      - name: Unit tests (command parsing, access control, config checks; shared logic is tested in libraries.yml)
         run: pio test -e native
-      - name: 编译期检查生效（口令格式、热点密码、OTA 口令写错时编译失败）
+      - name: Compile-time checks work (a bad token format, hotspot password or OTA password fails the build)
         run: |
           cfg() { printf '#include "config.h"\n' | g++ -std=c++11 -fsyntax-only -x c++ -I SmartCar "$@" -; }
-          must_fail() { if cfg "$@" 2>/dev/null; then echo "::error::应该编译失败：$*"; exit 1; fi; }
+          must_fail() { if cfg "$@" 2>/dev/null; then echo "::error::should have failed to compile: $*"; exit 1; fi; }
           cfg
           cfg -DAPI_TOKEN='"ci-only-token_0123"' -DOTA_PASSWORD='"12345678"'
           must_fail -DAPI_TOKEN='"bad token"'
           must_fail -DAPI_TOKEN='"short"'
           must_fail -DAP_PASSWORD='"short"'
           must_fail -DOTA_PASSWORD='"1234567"'
-      - name: 编译真板固件
+      - name: Build the board firmware
         run: pio run -e esp32dev
-      - name: 编译真板固件（带 secrets.h 和口令，覆盖家庭 WiFi 与鉴权分支）
+      - name: Build the board firmware (with secrets.h and a token, covering the home Wi-Fi and authentication paths)
         run: |
           cp SmartCar/secrets.example.h SmartCar/secrets.h
           sed -i 's/#define API_TOKEN ""/#define API_TOKEN "ci-only-token_0123"/' SmartCar/secrets.h
           grep -q 'ci-only-token_0123' SmartCar/secrets.h
           pio run -e esp32dev
           rm SmartCar/secrets.h
-      - name: 编译全部可选模块（码盘、电池、舵机、循迹）
+      - name: Build with all optional modules (encoders, battery, servo, line following)
         run: pio run -e esp32dev-full
-      - name: 编译仿真固件
+      - name: Build the simulation firmware
         run: pio run -e esp32dev-sim
-      - name: 静态分析（cppcheck，高危缺陷即失败）
+      - name: Static analysis (cppcheck, fails on high-severity defects)
         run: pio check -e esp32dev-full --skip-packages --fail-on-defect=high
 
   camera:
@@ -91,20 +91,20 @@ jobs:
           path: ~/.platformio
           key: pio-cam-${{ runner.os }}-${{ hashFiles('projects/smart-car/camera/platformio.ini') }}
       - run: pip install platformio
-      - name: 无线升级代码与小车固件是同一份（改一处要同步另一处）
+      - name: OTA code is identical to the car firmware's (change both together)
         run: cmp WyvernCam/ota.h ../firmware/SmartCar/ota.h
-      - name: 编译期检查生效（接入家庭 WiFi 不设口令、口令太短、OTA 口令太短时编译失败）
+      - name: Compile-time checks work (home Wi-Fi without a token, a short token or a short OTA password fails the build)
         run: |
           cfg() { printf '#include "config.h"\n' | g++ -std=c++11 -fsyntax-only -x c++ -I WyvernCam "$@" -; }
-          must_fail() { if cfg "$@" 2>/dev/null; then echo "::error::应该编译失败：$*"; exit 1; fi; }
+          must_fail() { if cfg "$@" 2>/dev/null; then echo "::error::should have failed to compile: $*"; exit 1; fi; }
           cfg
           cfg -DHOME_WIFI_SSID='"home"' -DCAM_TOKEN='"ci-only-token_0123"'
           must_fail -DHOME_WIFI_SSID='"home"'
           must_fail -DCAM_TOKEN='"short"'
           must_fail -DOTA_PASSWORD='"1234567"'
-      - name: 编译摄像头固件（ESP32-CAM）
+      - name: Build the camera firmware (ESP32-CAM)
         run: pio run -e esp32cam
-      - name: 编译摄像头固件（带 secrets.h 和口令，覆盖家庭 WiFi 与鉴权分支）
+      - name: Build the camera firmware (with secrets.h and a token, covering the home Wi-Fi and authentication paths)
         run: |
           cp WyvernCam/secrets.example.h WyvernCam/secrets.h
           sed -i 's/#define CAM_TOKEN      ""/#define CAM_TOKEN      "ci-only-token_0123"/' WyvernCam/secrets.h
@@ -127,13 +127,13 @@ jobs:
         with:
           path: ~/.arduino15
           key: arduino-esp32-${{ runner.os }}-v1
-      - name: 安装 esp32 开发板包（Arduino core 3.x，自带 ESP_SR）
+      - name: Install the esp32 board package (Arduino core 3.x, includes ESP_SR)
         run: |
           arduino-cli config init --overwrite
           arduino-cli config add board_manager.additional_urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
           arduino-cli core update-index
           arduino-cli core install esp32:esp32
-      - name: 编译语音遥控器固件（ESP32-S3 + ESP-SR）
+      - name: Build the voice remote firmware (ESP32-S3 + ESP-SR)
         run: arduino-cli compile --fqbn "esp32:esp32:esp32s3:FlashSize=16M,PartitionScheme=esp_sr_16,PSRAM=opi" WyvernVoice
 
   voice-zh:
@@ -143,7 +143,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: 编译中文语音遥控器固件（ESP-IDF + esp-sr）
+      - name: Build the Chinese voice remote firmware (ESP-IDF + esp-sr)
         uses: espressif/esp-idf-ci-action@e6f5c74232b1ccd4c97ed641f1e48553853f1fd5 # v1.2.0
         with:
           esp_idf_version: v5.4.1
@@ -168,13 +168,13 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
       - run: pip install -e ".[all,dev]"
-      - name: 静态检查（ruff 用仓库根目录的 ruff.toml；mypy 查类型）
+      - name: Static checks (ruff with the root ruff.toml; mypy for types)
         run: |
           ruff check .
           mypy wyvern_ai
-      - name: 单元测试（覆盖率低于 85% 即失败）
+      - name: Unit tests (coverage below 85% fails)
         run: pytest -q --cov=wyvern_ai --cov-report=term-missing:skip-covered --cov-fail-under=85
-      - name: 命令行可用（模拟器）
+      - name: Command line works (simulator)
         run: |
           wyvern-ai status --car sim
           wyvern-ai look --car sim --out /tmp/look.png
@@ -192,11 +192,11 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
-      - name: 页面产物与源码一致
+      - name: Built pages match the sources
         run: python web/build.py --check
       - run: pip install -e "ai-bridge[dev]" playwright
       - run: python -m playwright install --with-deps chromium
-      - name: 安装 axe-core（无障碍扫描用，按 web/package-lock.json 安装，不跑安装脚本）
+      - name: Install axe-core (for the accessibility scan; from web/package-lock.json, without install scripts)
         run: npm ci --prefix web --ignore-scripts --no-audit --no-fund
-      - name: 构建、浏览器测试和无障碍扫描（遥控页、AI 网关页）
-        run: pytest -q web/tests     # test_a11y.py 默认读 web/node_modules 里的 axe-core
+      - name: Build, browser tests and accessibility scan (remote control page, AI gateway page)
+        run: pytest -q web/tests     # test_a11y.py reads axe-core from web/node_modules by default

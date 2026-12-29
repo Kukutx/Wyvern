@@ -1,6 +1,8 @@
-# PlatformIO 新版本提醒：Dependabot 不支持 platformio.ini，这里每周查一次开发板平台和库的新版本
-# （tools/pio_updates.py），有更新时开一个 issue 列出要改的文件，之后每周更新同一个 issue，追平后自动关闭。
-# PR 改了脚本或这个文件时只跑查询、不碰 issue，用来验证脚本能正确读到注册表。
+# PlatformIO update reminder: Dependabot does not support platformio.ini, so board platforms and libraries are
+# checked for new versions once a week (tools/pio_updates.py). When there are updates an issue lists the files to
+# change; the same issue is updated each week and closed automatically once everything is current.
+# A PR that changes the script or this file only runs the query and leaves the issue alone, to verify that the
+# script reads the registry correctly.
 name: pio-updates
 
 on:
@@ -21,17 +23,17 @@ concurrency:
 
 jobs:
   check:
-    name: PlatformIO 新版本
+    name: PlatformIO updates
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: read
-      issues: write   # 开、更新、关闭提醒 issue
+      issues: write   # open, update and close the reminder issue
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: 查询新版本
+      - name: Check for new versions
         env:
           GH_TOKEN: ${{ github.token }}
           SYNC_ISSUE: ${{ github.event_name != 'pull_request' }}

@@ -310,7 +310,7 @@ def cmd_new(args, root: Path = ROOT) -> int:
     if not args.no_readme:
         for readme in root_readmes(root):
             # 中文 README 直接用标题；其他语言的表先放占位，提醒补上译文
-            summary = title if readme.name == "README.md" else f"{TEMPLATE_TODO}: {title}"
+            summary = title if readme.name == "README.zh-CN.md" else f"{TEMPLATE_TODO}: {title}"
             if add_project_row(readme, name, preset["label"], summary):
                 written.append(readme)
 
@@ -880,7 +880,7 @@ def check_project(project: Path, root: Path, files: set[Path], report: Report, f
 
 
 def root_readmes(root: Path) -> list[Path]:
-    """根目录下带项目表标记的 README（中文版必有，英文、意大利语版有标记时一并维护）。"""
+    """根目录下带项目表标记的 README（README.md 即英文版必有，中文、意大利语版有标记时一并维护）。"""
     result = []
     for readme in sorted(root.glob("README*.md")):
         text = readme.read_text(encoding="utf-8")

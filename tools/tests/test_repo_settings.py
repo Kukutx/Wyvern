@@ -192,7 +192,7 @@ class RepoSettingsTest(unittest.TestCase):
         checks = next(r for r in protect["rules"] if r["type"] == "required_status_checks")
         contexts = checks["parameters"]["required_status_checks"]
         assert {c["integration_id"] for c in contexts} == {rs.ACTIONS_APP_ID}
-        assert "密钥扫描（gitleaks）" in [c["context"] for c in contexts]
+        assert "Secret scan (gitleaks)" in [c["context"] for c in contexts]
 
     def test_required_checks_match_security_workflow(self) -> None:
         # 必需检查的名字必须和 security.yml 里的 job name 一致，否则 PR 会一直等一个不存在的检查
