@@ -1,9 +1,10 @@
-# 新项目模板检查：对 templates/boards.json 里的每个开发板预设生成一个临时项目，
-# 用和正式项目相同的构建步骤跑单元测试、编译真板与仿真固件、检查仿真工程。
+# New-project template check: generates a temporary project for every board preset in templates/boards.json,
+# then, with the same build steps as real projects, runs the unit tests, builds the board and simulation firmware
+# and checks the simulation project.
 name: templates
 
 on:
-  # 推到 master 时跑；其他分支通过 PR 触发，避免同一次提交跑两遍
+  # Runs on pushes to master; other branches are triggered by their PR, so a commit is not run twice
   push:
     branches: [master]
     paths:
@@ -40,7 +41,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: 读取开发板预设
+      - name: Read the board presets
         id: list
         run: |
           python3 -c 'import json, sys; sys.path.insert(0, "tools"); import wyvern; print("list=" + json.dumps(list(wyvern.load_boards())))' >> "$GITHUB_OUTPUT"
@@ -57,7 +58,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: 用模板生成项目
+      - name: Generate a project from the template
         id: gen
         env:
           BOARD: ${{ matrix.board }}
@@ -75,7 +76,7 @@ jobs:
           print("secrets_example=" + (sketch + "/secrets.example.h" if preset["wifi"] else ""))
           print("sim_env=" + ("sim" if preset["velxio_kind"] else ""))
           PY
-      - uses: $/.github/actions/firmware  # 同仓库写法：取正在运行的这次提交里的复合动作
+      - uses: $/.github/actions/firmware  # same-repository syntax: takes the composite action from the commit being run
         with:
           project: ${{ steps.gen.outputs.project }}
           envs: ${{ matrix.board }}

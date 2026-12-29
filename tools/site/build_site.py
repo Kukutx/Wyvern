@@ -62,7 +62,7 @@ def _walk(base: Path):
 
 def collect(root: Path) -> Site:
     site = Site()
-    for src, dst in (("README.md", "index.md"), ("README.en.md", "en.md"), ("README.it.md", "it.md"),
+    for src, dst in (("README.zh-CN.md", "index.md"), ("README.md", "en.md"), ("README.it.md", "it.md"),
                      ("CONTRIBUTING.md", "contributing.md")):
         if (root / src).exists():
             site.pages[src] = dst
@@ -145,7 +145,7 @@ def _yaml_str(s: str) -> str:
 
 def nav_yaml(site: Site, root: Path) -> list[str]:
     lines = ["nav:", "  - 首页: index.md"]
-    for src, label in (("README.en.md", "English"), ("README.it.md", "Italiano")):
+    for src, label in (("README.md", "English"), ("README.it.md", "Italiano")):
         if src in site.pages:
             lines.append(f"  - {label}: {site.pages[src]}")
     guides = sorted((s for s in site.pages if s.startswith("docs/")),

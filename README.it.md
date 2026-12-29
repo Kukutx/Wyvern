@@ -4,13 +4,13 @@
 [![templates](https://github.com/Kukutx/Wyvern/actions/workflows/templates.yml/badge.svg?branch=master)](https://github.com/Kukutx/Wyvern/actions/workflows/templates.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-[中文](README.md) · [English](README.en.md) · **Italiano**
+[English](README.md) · [简体中文](README.zh-CN.md) · **Italiano**
 
 Wyvern raccoglie progetti hardware ed embedded: sensori, controllo e integrazione hardware–software su Arduino, ESP32, STM32 e RP2040. Tutti i progetti condividono la stessa struttura, la stessa pipeline di build, lo stesso stile di documentazione e gli stessi controlli. Un nuovo progetto si crea con un solo comando; per ogni pull request e ogni commit su master partono i test unitari e la compilazione del firmware e, sulle schede che Velxio sa simulare, la CI verifica anche il progetto di simulazione e, per i progetti Uno e Nano, esegue gratuitamente l'intero scenario di test simulato.
 
 Il nome viene dalla viverna dell'araldica europea: un drago piccolo e agile, con due sole zampe, adatto a dispositivi embedded di piccole dimensioni.
 
-La documentazione dei singoli progetti è in cinese. Questo README e la [versione cinese](README.md) trattano gli stessi contenuti.
+La documentazione dei singoli progetti è in cinese. Questo README e la [versione cinese](README.zh-CN.md) trattano gli stessi contenuti.
 
 ## Progetti
 

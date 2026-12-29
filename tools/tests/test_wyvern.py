@@ -193,20 +193,20 @@ class NewProjectTest(unittest.TestCase):
         self.assertIn('"libraries/**"', wf)
 
     def test_rows_added_to_every_translated_readme(self):
-        (self.root / "README.en.md").write_text(MIN_README, encoding="utf-8")
+        (self.root / "README.zh-CN.md").write_text(MIN_README, encoding="utf-8")
         (self.root / "README.it.md").write_text("# senza tabella\n", encoding="utf-8")
         self.assertEqual(run(self.root, "new", "blink", "--board", "uno")[0], 0)
-        self.assertIn("(projects/blink/)", (self.root / "README.en.md").read_text(encoding="utf-8"))
+        self.assertIn("(projects/blink/)", (self.root / "README.zh-CN.md").read_text(encoding="utf-8"))
         self.assertNotIn("projects/", (self.root / "README.it.md").read_text(encoding="utf-8"))
         report = wyvern.run_check(self.root)
         self.assertEqual(report.errors, [])
         # 中文表直接用标题，其他语言先放占位并提醒补译文
-        self.assertNotIn(wyvern.TEMPLATE_TODO, (self.root / "README.md").read_text(encoding="utf-8"))
-        self.assertIn(f"{wyvern.TEMPLATE_TODO}: blink", (self.root / "README.en.md").read_text(encoding="utf-8"))
-        self.assertTrue(any(w.startswith("README.en.md") for w in report.warnings))
-        en = self.root / "README.en.md"
-        en.write_text(MIN_README, encoding="utf-8")
-        self.assertTrue(any(e.startswith("README.en.md") for e in wyvern.run_check(self.root).errors))
+        self.assertNotIn(wyvern.TEMPLATE_TODO, (self.root / "README.zh-CN.md").read_text(encoding="utf-8"))
+        self.assertIn(f"{wyvern.TEMPLATE_TODO}: blink", (self.root / "README.md").read_text(encoding="utf-8"))
+        self.assertTrue(any(w.startswith("README.md") for w in report.warnings))
+        zh = self.root / "README.zh-CN.md"
+        zh.write_text(MIN_README, encoding="utf-8")
+        self.assertTrue(any(e.startswith("README.zh-CN.md") for e in wyvern.run_check(self.root).errors))
 
     def test_readme_row_not_duplicated(self):
         readme = self.root / "README.md"

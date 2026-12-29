@@ -19,7 +19,8 @@ GH = f"https://github.com/{build_site.REPO}"
 def make_repo(tmp: Path) -> Path:
     root = tmp / "repo"
     files = {
-        "README.md": "# 根\n",
+        "README.md": "# root\n",
+        "README.zh-CN.md": "# 根\n",
         "docs/boards.md": "# 开发板速查\n",
         "docs/images/a.png": "",
         "projects/demo/README.md": "# demo\n",
@@ -48,7 +49,8 @@ class RewriteTest(unittest.TestCase):
         return build_site.rewrite_markdown(text, src, self.site, self.root)
 
     def test_pages_and_assets(self):
-        self.assertEqual(self.site.pages["README.md"], "index.md")
+        self.assertEqual(self.site.pages["README.zh-CN.md"], "index.md")
+        self.assertEqual(self.site.pages["README.md"], "en.md")
         self.assertEqual(self.site.pages["docs/boards.md"], "guide/boards.md")
         self.assertEqual(self.site.pages["projects/demo/README.md"], "projects/demo/index.md")
         self.assertEqual(self.site.assets["docs/images/a.png"], "guide/images/a.png")

@@ -1,9 +1,9 @@
-# 仓库级检查：tools/ 的单元测试 + 仓库结构、链接、物料表、仿真工程检查。
-# 很快（半分钟内），所以每次推送都跑；Windows 上也跑一遍，保证工具在 Windows 下可用。
+# Repository-wide checks: unit tests of tools/ + repository layout, links, BOM tables and simulation projects.
+# Fast (under half a minute), so it runs on every push; it also runs on Windows, to keep the tools usable there.
 name: repo-check
 
 on:
-  # 推到 master 时跑；其他分支通过 PR 触发，避免同一次提交跑两遍
+  # Runs on pushes to master; other branches are triggered by their PR, so a commit is not run twice
   push:
     branches: [master]
   pull_request:
@@ -37,11 +37,11 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ matrix.python }}
-      # tools/tests 里既有 unittest 写法也有 pytest 写法（共享库工具、native_test），统一用 pytest 跑。
-      # wyvern.py 本身仍只用标准库，pytest 只是测试依赖。
-      - name: 工具单元测试
+      # tools/tests holds both unittest and pytest style tests (shared library tools, native_test); pytest runs them all.
+      # wyvern.py itself still uses only the standard library; pytest is a test dependency.
+      - name: Tool unit tests
         run: |
           python -m pip install --disable-pip-version-check -q "pytest>=9.2,<10"
           python -m pytest tools/tests -v
-      - name: 仓库检查
+      - name: Repository check
         run: python tools/wyvern.py check
