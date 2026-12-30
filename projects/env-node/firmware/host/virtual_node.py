@@ -18,7 +18,6 @@ import os
 import re
 import shutil
 import subprocess
-import sys
 import tarfile
 import urllib.request
 from pathlib import Path
@@ -82,7 +81,7 @@ def mac(text: str) -> str:
     return digits
 
 
-def main() -> int:
+def main() -> None:
     ap = argparse.ArgumentParser(description="在电脑上运行 env-node 固件")
     ap.add_argument("--broker", default="127.0.0.1", help="MQTT 服务器地址")
     ap.add_argument("--port", type=int, default=1883)
@@ -98,11 +97,9 @@ def main() -> int:
     env = {**os.environ, "NODE_MQTT_HOST": a.broker, "NODE_MQTT_PORT": str(a.port), "NODE_MQTT_USER": a.user,
            "NODE_NAME": a.name, "NODE_MAC": a.mac, "NODE_HTTP_PORT": str(a.http), "NODE_SPEED": str(a.speed),
            "NODE_TEMPERATURE": str(a.temperature), "NODE_HUMIDITY": str(a.humidity)}
-    try:
-        return subprocess.run([str(node)], env=env, check=False).returncode  # noqa: S603
-    except KeyboardInterrupt:
-        return 0
+    # 固件接替本进程：停掉这个 PID 就是停掉节点，不会留下一个还在上报的
+    os.execve(node, [str(node)], env)  # noqa: S606
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    main()
