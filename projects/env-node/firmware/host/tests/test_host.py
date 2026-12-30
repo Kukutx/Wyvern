@@ -39,14 +39,14 @@ def free_port() -> int:
         return s.getsockname()[1]
 
 
-def until(what, seconds: float = 10):
-    """等到 what() 给出真值；超时就失败。"""
+def until(what, seconds: float = 10, why=lambda: ""):
+    """等到 what() 给出真值；超时就失败，并说出 why()。"""
     end = time.monotonic() + seconds
     while time.monotonic() < end:
         if found := what():
             return found
         time.sleep(0.05)
-    raise AssertionError("等不到")
+    raise AssertionError(f"等不到。{why()}")
 
 
 class Process:
@@ -76,15 +76,15 @@ class Process:
 
 
 class Broker:
-    def __init__(self, folder: Path):
+    """不给配置文件：只听本机、允许匿名。Ubuntu 26.04 的 AppArmor 也不许 mosquitto 读 /etc/mosquitto 以外的配置。"""
+
+    def __init__(self):
         self.port = free_port()
-        self.conf = folder / "mosquitto.conf"
-        self.conf.write_text(f"listener {self.port} 127.0.0.1\nallow_anonymous true\n", encoding="utf-8")
         self.start()
 
     def start(self) -> None:
-        self.process = Process(["mosquitto", "-c", str(self.conf)])
-        until(lambda: self._answers())
+        self.process = Process(["mosquitto", "-p", str(self.port)])
+        until(self._answers, why=lambda: "\n".join(self.process.lines))
 
     def _answers(self) -> bool:
         with socket.socket() as s:
@@ -115,8 +115,8 @@ def binary(tmp_path_factory):
 
 
 @pytest.fixture
-def broker(tmp_path):
-    b = Broker(tmp_path)
+def broker():
+    b = Broker()
     yield b
     b.process.stop()
 
