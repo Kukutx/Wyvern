@@ -227,6 +227,22 @@ struct HaDevice {
   const char* topicPrefix;
 };
 
+// 各实体共用的部分：在线主题，以及它们都属于哪台设备。写到 JSON 结束。
+template <class Sink>
+void writeHaDevice(TextOut<Sink>& o, const HaDevice& d) {
+  o.key("availability_topic").ch('"');
+  writeNodeTopic(o, d.topicPrefix, d.nodeId, "status");
+  o.raw("\",");
+  o.key("device").ch('{');
+  o.key("identifiers").raw("[\"").raw(d.nodeId).raw("\"],");
+  o.key("name").str(d.name).ch(',');
+  o.key("model").str(d.model).ch(',');
+  o.key("manufacturer").str("Wyvern").ch(',');
+  o.key("sw_version").str(d.fw);
+  if (d.configUrl[0] != '\0') o.ch(',').key("configuration_url").str(d.configUrl);
+  o.raw("}}");
+}
+
 // 一个传感器的发现配置 JSON
 template <class Sink>
 void writeHaConfig(TextOut<Sink>& o, const HaDevice& d, const HaSensor& x) {
@@ -242,17 +258,30 @@ void writeHaConfig(TextOut<Sink>& o, const HaDevice& d, const HaSensor& x) {
   o.key("state_class").str("measurement").ch(',');
   o.key("suggested_display_precision").u32(x.precision).ch(',');
   if (x.diagnostic) o.key("entity_category").str("diagnostic").ch(',');
-  o.key("availability_topic").ch('"');
-  writeNodeTopic(o, d.topicPrefix, d.nodeId, "status");
+  writeHaDevice(o, d);
+}
+
+// “找板子”按钮：主题 <topicPrefix>/<nodeId>/identify，内容 PRESS
+const char* const kIdentifyLeaf = "identify";
+const char* const kIdentifyPayload = "PRESS";
+
+template <class Sink>
+void writeHaIdentifyTopic(TextOut<Sink>& o, const char* prefix, const char* nodeId) {
+  o.raw(prefix).raw("/button/").raw(nodeId).raw("/identify/config");
+}
+
+template <class Sink>
+void writeHaIdentifyConfig(TextOut<Sink>& o, const HaDevice& d) {
+  o.ch('{');
+  o.key("name").str("Identify").ch(',');
+  o.key("unique_id").raw("\"").raw(d.nodeId).raw("_identify\",");
+  o.key("command_topic").ch('"');
+  writeNodeTopic(o, d.topicPrefix, d.nodeId, kIdentifyLeaf);
   o.raw("\",");
-  o.key("device").ch('{');
-  o.key("identifiers").raw("[\"").raw(d.nodeId).raw("\"],");
-  o.key("name").str(d.name).ch(',');
-  o.key("model").str(d.model).ch(',');
-  o.key("manufacturer").str("Wyvern").ch(',');
-  o.key("sw_version").str(d.fw);
-  if (d.configUrl[0] != '\0') o.ch(',').key("configuration_url").str(d.configUrl);
-  o.raw("}}");
+  o.key("payload_press").str(kIdentifyPayload).ch(',');
+  o.key("device_class").str("identify").ch(',');
+  o.key("entity_category").str("config").ch(',');
+  writeHaDevice(o, d);
 }
 
 }  // namespace env

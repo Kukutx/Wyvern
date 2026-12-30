@@ -221,6 +221,35 @@ static void test_status_led_patterns() {
   TEST_ASSERT_FALSE(env::statusLed(2500, true, true));
   // 正常但未联网：每 0.5 秒亮 60ms
   TEST_ASSERT_TRUE(env::statusLed(2510, true, false));
+  // 找板子：每秒亮 800ms，盖过传感器故障和未联网
+  TEST_ASSERT_TRUE(env::statusLed(130, false, true, true));
+  TEST_ASSERT_TRUE(env::statusLed(2500, true, false, true));
+  TEST_ASSERT_FALSE(env::statusLed(2900, true, true, true));
+}
+
+static void test_identify_ends_and_can_be_restarted() {
+  env::Identify id(30000);
+  TEST_ASSERT_FALSE(id.active());
+  id.start(0xFFFFFFF0u);  // 开始后不久 millis() 回绕
+  id.tick(20000);
+  TEST_ASSERT_TRUE(id.active());
+  id.start(20000);  // 再收到一次，重新计时
+  id.tick(49999);
+  TEST_ASSERT_TRUE(id.active());
+  id.tick(50000);
+  TEST_ASSERT_FALSE(id.active());
+  id.tick(20001);  // 结束以后，时钟转一圈也不会自己又开始
+  TEST_ASSERT_FALSE(id.active());
+}
+
+static void test_payload_has_to_be_exact() {
+  const uint8_t press[] = {'P', 'R', 'E', 'S', 'S', '!'};
+  TEST_ASSERT_TRUE(env::payloadIs(press, 5, "PRESS"));
+  TEST_ASSERT_FALSE(env::payloadIs(press, 6, "PRESS"));
+  TEST_ASSERT_FALSE(env::payloadIs(press, 4, "PRESS"));
+  TEST_ASSERT_FALSE(env::payloadIs(press, 0, "PRESS"));
+  const uint8_t lower[] = {'p', 'r', 'e', 's', 's'};
+  TEST_ASSERT_FALSE(env::payloadIs(lower, 5, "PRESS"));
 }
 
 static void test_node_id_is_sanitized_and_has_mac_suffix() {
@@ -249,6 +278,8 @@ static void test_parse_commands() {
   TEST_ASSERT_EQUAL(static_cast<int>(Cmd::Net), static_cast<int>(env::parseCommand("wifi").cmd));
   TEST_ASSERT_EQUAL(static_cast<int>(Cmd::Reboot), static_cast<int>(env::parseCommand("reboot").cmd));
   TEST_ASSERT_EQUAL(static_cast<int>(Cmd::Setup), static_cast<int>(env::parseCommand("Setup").cmd));
+  TEST_ASSERT_EQUAL(static_cast<int>(Cmd::Identify), static_cast<int>(env::parseCommand("identify").cmd));
+  TEST_ASSERT_EQUAL(static_cast<int>(Cmd::Unknown), static_cast<int>(env::parseCommand("identify 5").cmd));
   TEST_ASSERT_EQUAL(static_cast<int>(Cmd::Forget), static_cast<int>(env::parseCommand(" forget ").cmd));
   TEST_ASSERT_EQUAL(static_cast<int>(Cmd::Unknown), static_cast<int>(env::parseCommand("forget 1").cmd));
 
@@ -313,6 +344,8 @@ int main() {
   RUN_TEST(test_recorder_gap_of_exactly_one_ring_keeps_reading);
   RUN_TEST(test_recorder_across_millis_wraparound);
   RUN_TEST(test_status_led_patterns);
+  RUN_TEST(test_identify_ends_and_can_be_restarted);
+  RUN_TEST(test_payload_has_to_be_exact);
   RUN_TEST(test_node_id_is_sanitized_and_has_mac_suffix);
   RUN_TEST(test_parse_commands);
   RUN_TEST(test_parse_rejects_bad_input);

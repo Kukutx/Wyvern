@@ -3,7 +3,7 @@
 // Wi-Fi 和 MQTT 的账号口令放 secrets.h（从 secrets.example.h 复制，已被 .gitignore 排除）。
 
 #define PROJECT_NAME "env-node"
-#define FW_VERSION "0.1.0"
+#define FW_VERSION "0.2.0"
 
 // 仿真构建（PlatformIO 的 sim 环境）会定义 WYVERN_SIM=1
 #ifndef WYVERN_SIM
@@ -21,6 +21,8 @@
 #define PIN_I2C_SCL 22
 #define PIN_DHT 4
 #define PIN_STATUS_LED 2  // DevKit 板载蓝色 LED，高电平亮
+// 收到“找板子”指令（MQTT 或串口 identify）后，状态灯长亮短灭这么久
+#define IDENTIFY_MS 30000UL
 
 // 采样周期。DHT22 两次读取至少间隔 2 秒。
 #define SAMPLE_PERIOD_MS 5000

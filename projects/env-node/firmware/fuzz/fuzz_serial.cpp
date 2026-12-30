@@ -157,6 +157,9 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
     checkJsonString(line);
   }
 
+  // MQTT 指令的内容：任意字节都不越界，只有逐字节相同才算
+  CHECK(env::payloadIs(data, size, "PRESS") == (std::string(reinterpret_cast<const char*>(data), size) == "PRESS"));
+
   // 2. 开头 5 个字节当作一个浮点数和小数位数
   if (size >= 5) {
     float x;

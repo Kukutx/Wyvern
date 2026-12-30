@@ -221,6 +221,22 @@ static void test_home_assistant_discovery() {
   TEST_ASSERT_NOT_NULL(strstr(rssi.c_str(), "\"entity_category\":\"diagnostic\""));
 }
 
+static void test_home_assistant_identify_button() {
+  const env::HaDevice d = {"env-node-a1b2c3", "Env node", "0.2.0", "Wyvern env-node", "", "wyvern"};
+  const std::string topic =
+      render([&](env::TextOut<StringSink>& o) { env::writeHaIdentifyTopic(o, "homeassistant", d.nodeId); });
+  TEST_ASSERT_EQUAL_STRING("homeassistant/button/env-node-a1b2c3/identify/config", topic.c_str());
+  const std::string cfg = render([&](env::TextOut<StringSink>& o) { env::writeHaIdentifyConfig(o, d); });
+  TEST_ASSERT_EQUAL_STRING(
+      "{\"name\":\"Identify\",\"unique_id\":\"env-node-a1b2c3_identify\","
+      "\"command_topic\":\"wyvern/env-node-a1b2c3/identify\",\"payload_press\":\"PRESS\","
+      "\"device_class\":\"identify\",\"entity_category\":\"config\","
+      "\"availability_topic\":\"wyvern/env-node-a1b2c3/status\","
+      "\"device\":{\"identifiers\":[\"env-node-a1b2c3\"],\"name\":\"Env node\","
+      "\"model\":\"Wyvern env-node\",\"manufacturer\":\"Wyvern\",\"sw_version\":\"0.2.0\"}}",
+      cfg.c_str());
+}
+
 static void test_home_assistant_payloads_fit_mqtt_buffer() {
   // 固件把 PubSubClient 缓冲区设为 1024 字节，这里留出余量
   const env::HaDevice d = {"a-very-long-node-name-here-a1b2c3", "A very long device name here",
@@ -231,6 +247,8 @@ static void test_home_assistant_payloads_fit_mqtt_buffer() {
         render([&](env::TextOut<StringSink>& o) { env::writeHaConfig(o, d, env::kHaSensors[i]); });
     TEST_ASSERT_TRUE(cfg.size() < 800);
   }
+  const std::string button = render([&](env::TextOut<StringSink>& o) { env::writeHaIdentifyConfig(o, d); });
+  TEST_ASSERT_TRUE(button.size() < 800);
 }
 
 int main() {
@@ -247,6 +265,7 @@ int main() {
   RUN_TEST(test_metrics_follow_prometheus_text_format);
   RUN_TEST(test_metrics_omit_stale_values);
   RUN_TEST(test_home_assistant_discovery);
+  RUN_TEST(test_home_assistant_identify_button);
   RUN_TEST(test_home_assistant_payloads_fit_mqtt_buffer);
   return UNITY_END();
 }

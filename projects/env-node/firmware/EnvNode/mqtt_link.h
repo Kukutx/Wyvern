@@ -1,5 +1,5 @@
 #pragma once
-// MQTT：定时发布当前读数，连上时发送 Home Assistant 自动发现配置。
+// MQTT：定时发布当前读数，连上时发送 Home Assistant 自动发现配置；接受一条指令 identify（让状态灯长亮短灭，找板子）。
 // 没有设置 MQTT 服务器（默认）时整个模块不工作。主题和负载格式见 ../../docs/api.md。
 
 #include <Arduino.h>
@@ -26,6 +26,7 @@ struct Link {
   bool lastSensorOk = false;
   char stateTopic[96] = {0};
   char statusTopic[96] = {0};
+  char identifyTopic[96] = {0};
 };
 
 inline Link& link() {
@@ -76,6 +77,22 @@ inline void announce() {
     }
     l.client.publish(topic, payload, true);
   }
+
+  char topic[128];
+  char payload[800];
+  compose(topic, sizeof(topic), [&](env::TextOut<env::BufferSink>& o) {
+    env::writeHaIdentifyTopic(o, HA_DISCOVERY_PREFIX, id);
+  });
+  if (compose(payload, sizeof(payload), [&](env::TextOut<env::BufferSink>& o) { env::writeHaIdentifyConfig(o, dev); })) {
+    l.client.publish(topic, payload, true);
+  }
+}
+
+// 收到消息。只订阅了 identify 一个主题；内容不对的不理会。topic 和 payload 指向库的收发缓冲区，这里不能发布。
+inline void onMessage(char* topic, uint8_t* payload, unsigned int n) {
+  if (strcmp(topic, link().identifyTopic) != 0 || !env::payloadIs(payload, n, env::kIdentifyPayload)) return;
+  node::state().identify.start(millis());
+  Serial.println("[mqtt] 收到 identify，状态灯长亮短灭");
 }
 
 inline bool connect() {
@@ -86,6 +103,7 @@ inline bool connect() {
   // 遗嘱：断线后服务器替我们把 status 置为 offline，Home Assistant 里实体显示为不可用
   if (!l.client.connect(id, user, pass, l.statusTopic, 1, true, "offline")) return false;
   l.client.publish(l.statusTopic, "online", true);
+  if (!l.client.subscribe(l.identifyTopic, 1)) Serial.println("[mqtt] 订阅指令主题失败，这次连接收不到 identify");
   announce();
   return publishState();
 }
@@ -100,6 +118,10 @@ inline void begin() {
   compose(l.statusTopic, sizeof(l.statusTopic), [&](env::TextOut<env::BufferSink>& o) {
     env::writeNodeTopic(o, MQTT_TOPIC_PREFIX, id, "status");
   });
+  compose(l.identifyTopic, sizeof(l.identifyTopic), [&](env::TextOut<env::BufferSink>& o) {
+    env::writeNodeTopic(o, MQTT_TOPIC_PREFIX, id, env::kIdentifyLeaf);
+  });
+  l.client.setCallback(onMessage);
   l.client.setServer(cfg().mqttHost, cfg().mqttPort);  // 只保存指针，cfg 一直有效
   l.client.setBufferSize(1024);  // 默认 256 字节放不下自动发现配置
   l.client.setKeepAlive(30);
