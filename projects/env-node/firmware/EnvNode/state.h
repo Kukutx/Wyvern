@@ -26,6 +26,7 @@ struct State {
   uint32_t lastOkMs = 0;
   bool everOk = false;
   bool mqtt = false;
+  env::Identify identify{IDENTIFY_MS};
 };
 
 inline State& state() {

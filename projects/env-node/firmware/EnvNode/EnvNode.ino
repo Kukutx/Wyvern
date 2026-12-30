@@ -69,6 +69,7 @@ void printHelp() {
   Serial.println("  status       当前读数（JSON）");
   Serial.println("  history [n]  最近 n 个历史点（CSV，默认 10）");
   Serial.println("  net          Wi-Fi、热点和 MQTT 状态");
+  Serial.println("  identify     状态灯长亮短灭半分钟，用来找板子");
   Serial.println("  setup        打开热点，在网页上设置 Wi-Fi 和 MQTT");
   Serial.println("  forget       清除网页里保存的设置并重启");
   Serial.println("  reboot       重启");
@@ -112,6 +113,10 @@ void handleLine(const char* line) {
     }
     case env::Cmd::Net:
       printNet();
+      return;
+    case env::Cmd::Identify:
+      node::state().identify.start(millis());
+      Serial.println("状态灯长亮短灭半分钟");
       return;
     case env::Cmd::Setup:
       if (WYVERN_SIM) {
@@ -186,6 +191,9 @@ void loop() {
     }
   }
 
-  digitalWrite(PIN_STATUS_LED, env::statusLed(now, node::sensorOk(), net::connected()) ? HIGH : LOW);
+  env::Identify& identify = node::state().identify;
+  identify.tick(millis());
+  digitalWrite(PIN_STATUS_LED,
+               env::statusLed(now, node::sensorOk(), net::connected(), identify.active()) ? HIGH : LOW);
   delay(2);  // 让出 CPU 给 Wi-Fi 任务，也降低功耗
 }

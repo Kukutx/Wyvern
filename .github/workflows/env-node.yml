@@ -1,4 +1,4 @@
-# env-node: unit tests + firmware build + Velxio simulation.
+# env-node: unit tests + firmware build + Velxio simulation, and the firmware run on the host against a real MQTT broker.
 # The build steps live in .github/actions/firmware/action.yml; only this project's parameters are set here.
 name: env-node
 
@@ -44,3 +44,23 @@ jobs:
           sim-env: sim
           sim-timeout-ms: "20000"  # ESP32 boot plus a 6 s wait for sampling
           velxio-token: ${{ secrets.VELXIO_CLI_TOKEN }}
+
+  # The sketch itself, compiled for the host and connected to Mosquitto: discovery, readings, the identify command,
+  # a sensor fault, a power cut and a broker restart. See projects/env-node/firmware/host/tests/test_host.py.
+  mqtt:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Install Mosquitto and pytest
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends mosquitto mosquitto-clients
+          python -m pip install --disable-pip-version-check -q "pytest>=9.2,<10"
+      - name: Run the firmware on the host against the broker
+        run: python -m pytest projects/env-node/firmware/host -v

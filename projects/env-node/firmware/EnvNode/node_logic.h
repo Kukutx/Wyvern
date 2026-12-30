@@ -116,8 +116,38 @@ class Recorder {
   bool started_ = false;
 };
 
-// 状态灯：传感器故障时均匀快闪（每秒 4 次）；正常时短闪一下，已联网每 2 秒一次，未联网每 0.5 秒一次
-inline bool statusLed(uint32_t now, bool sensorOk, bool online) {
+// 找板子：收到指令后让状态灯长亮短灭一段时间，好认出哪一块是哪一个节点。再收到一次就重新计时。
+class Identify {
+ public:
+  explicit Identify(uint32_t forMs) : forMs_(forMs) {}
+
+  void start(uint32_t now) {
+    since_ = now;
+    active_ = true;
+  }
+
+  // loop() 每轮调用：到时间就结束。不能只在用到时比较，millis() 回绕后会又变成“没到时间”。
+  void tick(uint32_t now) {
+    if (active_ && now - since_ >= forMs_) active_ = false;
+  }
+
+  bool active() const { return active_; }
+
+ private:
+  uint32_t forMs_;
+  uint32_t since_ = 0;
+  bool active_ = false;
+};
+
+// MQTT 指令的内容只认逐字节相同的一种写法。payload 不以 '\0' 结尾，长度由调用方给。
+inline bool payloadIs(const uint8_t* payload, size_t n, const char* expected) {
+  return n == strlen(expected) && memcmp(payload, expected, n) == 0;
+}
+
+// 状态灯：找板子时长亮短灭（每秒一次），优先于其他状态；传感器故障时均匀快闪（每秒 4 次）；
+// 正常时短闪一下，已联网每 2 秒一次，未联网每 0.5 秒一次
+inline bool statusLed(uint32_t now, bool sensorOk, bool online, bool identify = false) {
+  if (identify) return now % 1000U < 800U;
   if (!sensorOk) return (now / 125U) % 2U == 0;
   const uint32_t period = online ? 2000U : 500U;
   return now % period < 60U;
@@ -159,7 +189,7 @@ inline void makeNodeId(char* out, size_t cap, const char* name, const uint8_t ma
 
 // ---- 串口命令 ----
 
-enum class Cmd : uint8_t { None, Help, Status, History, Net, Setup, Forget, Reboot, Unknown };
+enum class Cmd : uint8_t { None, Help, Status, History, Net, Identify, Setup, Forget, Reboot, Unknown };
 
 struct Command {
   Cmd cmd;
@@ -197,6 +227,7 @@ inline Command parseCommand(const char* line) {
   if (arg >= 0) return Command{Cmd::Unknown, -1};
   if (strcmp(word, "status") == 0) return Command{Cmd::Status, -1};
   if (strcmp(word, "net") == 0 || strcmp(word, "wifi") == 0) return Command{Cmd::Net, -1};
+  if (strcmp(word, "identify") == 0) return Command{Cmd::Identify, -1};
   if (strcmp(word, "setup") == 0) return Command{Cmd::Setup, -1};
   if (strcmp(word, "forget") == 0) return Command{Cmd::Forget, -1};
   if (strcmp(word, "reboot") == 0) return Command{Cmd::Reboot, -1};

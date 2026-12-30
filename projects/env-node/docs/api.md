@@ -11,7 +11,7 @@
 当前读数。
 
 ```json
-{"node":"env-node-a1b2c3","fw":"0.1.0","sensor":"bme280","ok":true,
+{"node":"env-node-a1b2c3","fw":"0.2.0","sensor":"bme280","ok":true,
  "t":21.6,"h":48.0,"p":1013.3,"dew":10.1,"age_s":3,"uptime_s":3600,"rssi":-61}
 ```
 
@@ -27,7 +27,7 @@
 设备信息与配置。
 
 ```json
-{"node":"env-node-a1b2c3","fw":"0.1.0","sensor":"bme280","sensor_ok":true,"sensor_errors":0,
+{"node":"env-node-a1b2c3","fw":"0.2.0","sensor":"bme280","sensor_ok":true,"sensor_errors":0,
  "pressure":true,"sample_s":5,"bucket_s":60,"history_max":1440,"uptime_s":3600,
  "wifi":true,"rssi":-61,"ip":"192.168.1.50","mqtt":false}
 ```
@@ -85,15 +85,24 @@ scrape_configs:
 
 ## MQTT
 
-在 `secrets.h` 里填了 `MQTT_HOST` 才会启用。`<id>` 是节点 ID。
+在设置页或 `secrets.h` 里填了 MQTT 服务器才会启用。`<id>` 是节点 ID。
 
 | 主题 | 保留 | 内容 |
 | --- | --- | --- |
 | `wyvern/<id>/state` | 是 | 和 `/api/now` 相同的 JSON，每 60 秒一次；传感器故障或恢复时立即发送 |
 | `wyvern/<id>/status` | 是 | `online`；断线后由服务器按遗嘱消息改成 `offline` |
 | `homeassistant/sensor/<id>/<key>/config` | 是 | Home Assistant 自动发现配置，连上时发送一次 |
+| `homeassistant/button/<id>/identify/config` | 是 | 同上，Identify 按钮 |
 
-自动发现会创建温度、湿度、气压（BME280）、露点、Wi-Fi 信号五个实体，归在同一个设备下。换成 DHT22 后，设备会清掉之前的气压实体。主题前缀在 `config.h` 的 `MQTT_TOPIC_PREFIX`、`HA_DISCOVERY_PREFIX` 里改。
+设备只订阅一个主题：
+
+| 主题 | 内容 | 作用 |
+| --- | --- | --- |
+| `wyvern/<id>/identify` | `PRESS`，一字不差 | 状态灯长亮短灭 30 秒，用来找板子；再发一次重新计时。其他内容不理会 |
+
+谁能发指令由 MQTT 服务器的账号和权限决定；这条指令只动状态灯。
+
+自动发现会创建温度、湿度、气压（BME280）、露点、Wi-Fi 信号五个实体和一个 Identify 按钮，归在同一个设备下。Home Assistant 之外，[Lindworm](https://github.com/Kukutx/Lindworm) 也读这份配置。换成 DHT22 后，设备会清掉之前的气压实体。主题前缀在 `config.h` 的 `MQTT_TOPIC_PREFIX`、`HA_DISCOVERY_PREFIX` 里改。
 
 ## 串口
 
@@ -105,6 +114,7 @@ scrape_configs:
 | `status` | 当前读数，和 `/api/now` 相同的 JSON |
 | `history [n]` | 最近 n 个历史点，CSV，默认 10 个 |
 | `net` | Wi-Fi、热点和 MQTT 状态，以及设置来自网页还是编译时 |
+| `identify` | 状态灯长亮短灭 30 秒 |
 | `setup` | 打开热点，在网页上设置 Wi-Fi 和 MQTT |
 | `forget` | 清除网页里保存的设置并重启 |
 | `reboot` | 重启 |

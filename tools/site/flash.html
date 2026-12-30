@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Wyvern env-node</title>
+<script type="module" src="esp-web-tools/install-button.js"></script>
+<style>
+:root{--bg:#f6f7f9;--fg:#1c2330;--muted:#5b6578;--card:#fff;--line:#e3e6eb;--accent:#2563c9}
+@media (prefers-color-scheme:dark){:root{--bg:#11151c;--fg:#e6e9ef;--muted:#9aa4b5;--card:#1a202a;--line:#2a3240;--accent:#6ea8ff}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif}
+main{max-width:680px;margin:0 auto;padding:24px 16px 48px}
+header{margin-bottom:12px;display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between}
+h1{font-size:24px;margin:0}
+h2{font-size:17px;margin:0 0 6px}
+p{margin:0 0 10px}
+.muted{color:var(--muted)}
+ol{list-style:none;margin:20px 0;padding:0;display:grid;gap:12px}
+li p:last-child{margin-bottom:0}
+li{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px}
+code{font:14px ui-monospace,Consolas,monospace;background:var(--bg);border:1px solid var(--line);border-radius:4px;padding:1px 5px}
+a{color:var(--accent)}
+button{font:inherit;cursor:pointer;border-radius:8px;min-height:44px;padding:8px 18px;border:1px solid var(--line);background:var(--card);color:var(--fg)}
+button.go{background:#2563c9;border-color:#2563c9;color:#fff;font-weight:600}
+button:focus-visible,a:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+nav button{min-height:36px;padding:4px 12px}
+nav button[aria-pressed=true]{border-color:var(--accent);color:var(--accent)}
+[data-l]{display:none}
+html[lang=zh] [data-l=zh],html[lang=en] [data-l=en],html[lang=it] [data-l=it]{display:revert}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <h1>env-node <span class="muted">{{version}}</span></h1>
+  <nav aria-label="Language"><button data-to="zh">中文</button> <button data-to="en">English</button> <button data-to="it">Italiano</button></nav>
+</header>
+<p class="muted" data-l="zh">把温湿度节点的固件写进 ESP32 开发板，不用安装任何软件。</p>
+<p class="muted" data-l="en">Write the temperature and humidity node's firmware to an ESP32 board, with nothing to install.</p>
+<p class="muted" data-l="it">Scrivi il firmware del nodo di temperatura e umidità su una scheda ESP32, senza installare nulla.</p>
+<ol>
+  <li>
+    <div data-l="zh"><h2>1. 接好传感器，插上 USB</h2><p>BME280 接四根线：VCC 接 3V3，GND 接 GND，SDA 接 GPIO21，SCL 接 GPIO22。然后用能传数据的 USB 线把开发板接到这台电脑。</p></div>
+    <div data-l="en"><h2>1. Wire the sensor and plug in the board</h2><p>The BME280 needs four wires: VCC to 3V3, GND to GND, SDA to GPIO21, SCL to GPIO22. Then connect the board to this computer with a USB cable that carries data.</p></div>
+    <div data-l="it"><h2>1. Collega il sensore e la scheda</h2><p>Il BME280 richiede quattro fili: VCC a 3V3, GND a GND, SDA a GPIO21, SCL a GPIO22. Poi collega la scheda a questo computer con un cavo USB che trasmetta anche i dati.</p></div>
+  </li>
+  <li>
+    <div data-l="zh"><h2>2. 写入固件</h2><p>点按钮，在弹出的列表里选串口（名字里一般有 CP2102、CH340 或 USB Serial），再选 Install。约需一分钟。</p></div>
+    <div data-l="en"><h2>2. Install the firmware</h2><p>Press the button, pick the serial port (its name usually contains CP2102, CH340 or USB Serial) and choose Install. It takes about a minute.</p></div>
+    <div data-l="it"><h2>2. Installa il firmware</h2><p>Premi il pulsante, scegli la porta seriale (di solito il nome contiene CP2102, CH340 o USB Serial) e seleziona Install. Richiede circa un minuto.</p></div>
+    <esp-web-install-button manifest="manifest.json" style="display:block;margin-top:12px">
+      <button slot="activate" class="go"><span data-l="zh">连接并写入</span><span data-l="en">Connect and install</span><span data-l="it">Collega e installa</span></button>
+      <p slot="unsupported"><span data-l="zh">这个浏览器不能访问串口。请在电脑上用 Chrome 或 Edge 打开本页。</span><span data-l="en">This browser cannot use serial ports. Open this page in Chrome or Edge on a computer.</span><span data-l="it">Questo browser non può usare le porte seriali. Apri questa pagina con Chrome o Edge su un computer.</span></p>
+      <p slot="not-allowed"><span data-l="zh">只有通过 HTTPS 打开的页面才能访问串口。</span><span data-l="en">Serial ports can only be used on a page opened over HTTPS.</span><span data-l="it">Le porte seriali si possono usare solo da una pagina aperta in HTTPS.</span></p>
+    </esp-web-install-button>
+  </li>
+  <li>
+    <div data-l="zh"><h2>3. 在手机上设置 Wi-Fi</h2><p>手机连上热点 <code>Wyvern-Env</code>，口令 <code>wyvern123</code>，会自动弹出设置页；没弹出就打开 <code>http://192.168.4.1/setup</code>。选 Wi-Fi、填密码；要接 Home Assistant 或 Lindworm，再填 MQTT 服务器。节点名写它所在的房间，如 <code>kitchen</code>。</p></div>
+    <div data-l="en"><h2>3. Set up Wi-Fi from a phone</h2><p>Join the hotspot <code>Wyvern-Env</code>, password <code>wyvern123</code>. The setup page opens by itself; if it does not, go to <code>http://192.168.4.1/setup</code>. Choose your Wi-Fi and enter its password; for Home Assistant or Lindworm, fill in the MQTT server too. Name the node after its room, such as <code>kitchen</code>.</p></div>
+    <div data-l="it"><h2>3. Configura il Wi-Fi dal telefono</h2><p>Collegati all'hotspot <code>Wyvern-Env</code>, password <code>wyvern123</code>. La pagina di configurazione si apre da sola; altrimenti vai su <code>http://192.168.4.1/setup</code>. Scegli la tua rete Wi-Fi e inserisci la password; per Home Assistant o Lindworm indica anche il server MQTT. Dai al nodo il nome della stanza, ad esempio <code>kitchen</code>.</p></div>
+  </li>
+</ol>
+<p class="muted">
+  <span data-l="zh">找不到串口：多半是缺驱动或 USB 线只能充电；一直停在连接时，按住板子上的 BOOT 键再试。</span>
+  <span data-l="en">No serial port listed: usually a missing driver or a charge-only cable. Stuck while connecting: hold the BOOT button on the board and try again.</span>
+  <span data-l="it">Nessuna porta seriale nell'elenco: di solito manca il driver oppure il cavo serve solo per la ricarica. Se resta bloccato durante la connessione, tieni premuto il pulsante BOOT sulla scheda e riprova.</span>
+  <a href="https://github.com/Kukutx/Wyvern/tree/master/projects/env-node">env-node</a> ·
+  <a href="https://github.com/esphome/esp-web-tools">ESP Web Tools</a> (<a href="esp-web-tools/LICENSE">Apache-2.0</a>)
+</p>
+</main>
+<script>
+const root = document.documentElement
+const buttons = document.querySelectorAll('nav button')
+const show = (lang) => {
+  root.lang = lang
+  for (const b of buttons) b.setAttribute('aria-pressed', b.dataset.to === lang)
+}
+const known = ['zh', 'en', 'it']
+const asked = new URLSearchParams(location.search).get('lang')
+show(known.includes(asked) ? asked : (navigator.languages.map((l) => l.slice(0, 2)).find((l) => known.includes(l)) ?? 'en'))
+for (const b of buttons) b.addEventListener('click', () => show(b.dataset.to))
+</script>
+</body>
+</html>
