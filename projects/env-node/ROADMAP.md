@@ -10,6 +10,9 @@
 - [x] Wi-Fi 退避重连、热点兜底、mDNS、无线升级
 - [x] MQTT 与 Home Assistant 自动发现
 - [x] 网页配网：热点模式下自动弹出设置页，扫描附近的 Wi-Fi，设置存进闪存
+- [x] Identify 指令：在 Home Assistant 或 Lindworm 里点一下，对应的板子闪灯
+- [x] 网页烧录：浏览器里直接写固件，不用装 PlatformIO
+- [x] 虚拟节点：固件在电脑上运行，CI 里连真的 MQTT 服务器做集成测试
 - [x] 单元测试、模糊测试、CI 编译、Velxio 仿真工程
 
 ## 下一步

@@ -22,7 +22,8 @@
 - 每 5 秒读一次传感器，按分钟取平均，保存最近 24 小时（在内存里，重启后清空）。
 - 网页仪表盘：当前温度、湿度、气压、露点，所选时间段的最低值和最高值，1 / 6 / 24 小时曲线，鼠标或手指移到曲线上显示具体数值。界面有中文、English、Italiano 三种语言，跟随系统深色模式，不需要外网。
 - 数据接口：`/api/now`（当前读数）、`/api/history`（历史）、`/api/history.csv`（下载 CSV）、`/metrics`（Prometheus），格式见 [docs/api.md](docs/api.md)。
-- MQTT（可选）：定时发布读数，并通过自动发现直接出现在 Home Assistant 里。
+- MQTT（可选）：定时发布读数，并通过自动发现直接出现在 Home Assistant 和 Lindworm（三维数字孪生）里。
+- 找板子：在 Home Assistant 或 Lindworm 里点一下 Identify，这块板子的蓝灯长亮短灭半分钟，几个节点放在一起也分得清。
 - 网页配网：手机连上设备热点会自动弹出设置页，从扫描到的列表里选 Wi-Fi、填密码，MQTT 也在这里填；设置存在闪存里，重启不丢。密码不会在网页上显示。
 - 热点兜底：开机 2 分钟还连不上路由器，就打开热点 `Wyvern-Env`；路由器恢复后热点自动关闭。有手机连着热点时，设备每 10 分钟才试一次连路由器，免得热点反复掉线。
 - 局域网域名：`http://<节点 ID>.local/`，节点 ID 形如 `env-node-a1b2c3`，后 6 位来自芯片 MAC，多块板子不会重名。
@@ -58,6 +59,10 @@ DHT22 的接法、摆放位置的建议见 [docs/wiring.md](docs/wiring.md)。�
 
 ## 烧录
 
+最省事的办法是网页烧录：在电脑上用 Chrome 或 Edge 打开 <https://kukutx.github.io/Wyvern/flash/>，插上开发板，点一下按钮，不用装任何软件。写进去的是 BME280 版的默认设置，Wi-Fi 和 MQTT 之后在手机上填，见“第一次设置”。烧过的板子升级时不勾选清空，设置会保留。
+
+要改 `config.h`、用 DHT22 或开无线升级，就自己编译：
+
 1. 用 VS Code（装好 PlatformIO 插件）打开 `projects/env-node/firmware` 文件夹。
 2. （可选）复制 `EnvNode/secrets.example.h` 为 `EnvNode/secrets.h`，把 Wi-Fi、MQTT 写进固件，开无线升级也在这里填口令。这个文件不会进仓库。不建这个文件也行：第一次开机时在手机上设置，见下面的“第一次设置”。
 3. 用 DHT22 的话，把 `EnvNode/config.h` 里的 `SENSOR_KIND` 改成 `SENSOR_KIND_DHT22`。
@@ -70,7 +75,7 @@ DHT22 的接法、摆放位置的建议见 [docs/wiring.md](docs/wiring.md)。�
 
 1. 设备开机后没有可用的 Wi-Fi 设置时，会打开热点 `Wyvern-Env`（口令 `wyvern123`，在 `config.h` 里改）。
 2. 手机连上这个热点，系统一般会自动弹出设置页；没弹出就在浏览器打开 `http://192.168.4.1/setup`。
-3. 点“扫描”从列表里选你的 Wi-Fi，填密码；要接 Home Assistant 就展开“MQTT”填服务器地址。保存后设备重启并连上路由器，页面会显示新的访问地址。
+3. 点“扫描”从列表里选你的 Wi-Fi，填密码；要接 Home Assistant 或 Lindworm 就展开“MQTT”填服务器地址；节点名写它所在的房间，如 `kitchen`。保存后设备重启并连上路由器，页面会显示新的访问地址。
 
 以后换路由器、改密码也是同样的步骤：设备连不上 Wi-Fi 两分钟后会自己打开热点。网页里保存的设置优先于 `secrets.h`；串口输入 `forget` 清除，回到编译时的设置。
 
@@ -89,14 +94,19 @@ DHT22 的接法、摆放位置的建议见 [docs/wiring.md](docs/wiring.md)。�
 | 每 2 秒短闪一下 | 正常，已连上路由器 |
 | 每 0.5 秒短闪一下 | 传感器正常，但没连上路由器（可能在热点模式） |
 | 均匀快闪 | 传感器读不到数，检查接线；开机头 2 秒也是这样 |
+| 长亮短灭，每秒一次 | 收到了“找板子”指令（Identify 按钮，或串口 `identify`），半分钟后恢复 |
 
 ### 接入 Home Assistant
 
 1. Home Assistant 里装好 MQTT 服务器（如 Mosquitto 加载项）和 MQTT 集成。
-2. 在 `secrets.h` 里填 `MQTT_HOST`（Home Assistant 的 IP）、`MQTT_USER`、`MQTT_PASS`，重新上传。
-3. 设备连上后会自动出现在“设置 → 设备与服务 → MQTT”下，包含温度、湿度、气压、露点、Wi-Fi 信号五个实体，不需要写 YAML。
+2. 在设置页的“MQTT”里填 Home Assistant 的 IP、用户名和密码（或者写在 `secrets.h` 里重新上传）。
+3. 设备连上后会自动出现在“设置 → 设备与服务 → MQTT”下，包含温度、湿度、气压、露点、Wi-Fi 信号五个实体和一个 Identify 按钮，不需要写 YAML。
 
 设备断电或断网约 45 秒后，实体显示为“不可用”。
+
+### 接入 Lindworm
+
+[Lindworm](https://github.com/Kukutx/Lindworm) 是一个三维数字孪生平台。它读同一份自动发现配置，节点连上 MQTT 服务器后自己出现在对应的房间里，读数、历史、告警和 Identify 都能用，不用逐台配置。Lindworm 仓库的 [`examples/wyvern`](https://github.com/Kukutx/Lindworm/tree/main/examples/wyvern) 里有房间模型和一条命令启动的部署文件（MQTT 服务器和 Lindworm）。
 
 ### 接入 Prometheus / Grafana
 
@@ -138,6 +148,17 @@ pio test -e native     # 纯逻辑单元测试（读数检查、历史、退避�
 `firmware/fuzz/` 里是模糊测试：任意串口输入和网页表单都不能越界，表单不能把设置改成不合法的样子，给网页的设置里不会带出密码，命令解析不受大小写和空白影响，JSON 字符串转义后能原样解回，数值格式和节点 ID 始终合法。运行方法见 [固件约定](../../docs/firmware-guide.md#模糊测试)。
 
 开 PR 或合并到 master 后，GitHub Actions 会跑单元测试，并编译真板固件、带 `secrets.h` 的版本和仿真固件，配置在 [`.github/workflows/env-node.yml`](../../.github/workflows/env-node.yml)。
+
+### 没有板子时：虚拟节点
+
+[`firmware/host/`](firmware/host/) 把 `EnvNode.ino` 原样编译到电脑上运行（Linux、macOS、WSL，需要 g++ 或 clang++），连真的 MQTT 服务器，也能打开网页。只有传感器、Wi-Fi 和闪存是假的，读数是编出来的。
+
+```bash
+python projects/env-node/firmware/host/virtual_node.py --broker 127.0.0.1 --name kitchen --http 8081
+python -m pytest projects/env-node/firmware/host    # 集成测试，要装 mosquitto 和 mosquitto-clients
+```
+
+CI 用它检查自动发现、读数、Identify 指令、传感器故障、断电和 MQTT 服务器重启。
 
 ## 仿真
 
@@ -191,5 +212,6 @@ env-node/
     │   ├── text_out.h         # 文本输出工具（纯逻辑）
     │   └── report.h           # JSON、CSV、Prometheus、自动发现格式（纯逻辑）
     ├── test/                  # pio test -e native
+    ├── host/                  # 虚拟节点：固件在电脑上运行，和 MQTT 的集成测试
     └── fuzz/                  # 模糊测试：串口命令、配网表单、JSON 转义、数值格式、节点 ID
 ```
