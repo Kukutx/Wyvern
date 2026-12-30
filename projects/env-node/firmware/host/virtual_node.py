@@ -15,6 +15,7 @@ import argparse
 import hashlib
 import io
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -60,14 +61,25 @@ def build(out: Path, sanitize: bool = False) -> Path:
         raise SystemExit("找不到 g++ 或 clang++")
     pubsub = fetch_pubsubclient()
     out.parent.mkdir(parents=True, exist_ok=True)
+    fresh = out.with_name(f"{out.name}.{os.getpid()}")
     flags = ["-fsanitize=address,undefined", "-fno-sanitize-recover=all"] if sanitize else []
     subprocess.run(  # noqa: S603 固定的编译命令
         [cxx, "-std=gnu++17", "-Wall", "-Wextra", "-O1", "-g", *flags,
          "-I", str(HERE / "shim"), "-I", str(FIRMWARE / "EnvNode"), "-isystem", str(pubsub),
-         "-x", "c++", str(HERE / "main.cpp"), str(pubsub / "PubSubClient.cpp"), "-pthread", "-o", str(out)],
+         "-x", "c++", str(HERE / "main.cpp"), str(pubsub / "PubSubClient.cpp"), "-pthread", "-o", str(fresh)],
         check=True,
     )
+    # 换上去而不是写进去：另一个节点可能正在运行旧的，或同时在编译
+    fresh.replace(out)
     return out
+
+
+def mac(text: str) -> str:
+    """12 位十六进制，写成 24:6F:28:A1:B2:C3 也认；别的报错，免得几个节点悄悄用了同一个 ID。"""
+    digits = re.sub(r"[:-]", "", text).lower()
+    if not re.fullmatch(r"[0-9a-f]{12}", digits):
+        raise argparse.ArgumentTypeError(f"不是 MAC 地址：{text}")
+    return digits
 
 
 def main() -> int:
@@ -76,7 +88,7 @@ def main() -> int:
     ap.add_argument("--port", type=int, default=1883)
     ap.add_argument("--user", default="", help="MQTT 用户名；密码放环境变量 NODE_MQTT_PASS")
     ap.add_argument("--name", default="env-node", help="节点名")
-    ap.add_argument("--mac", default="246f28a1b2c3", help="12 位十六进制；同时运行几个节点时要各不相同")
+    ap.add_argument("--mac", type=mac, default="246f28a1b2c3", help="12 位十六进制；同时运行几个节点时要各不相同")
     ap.add_argument("--http", type=int, default=0, help="网页端口（只在本机），0 为不开")
     ap.add_argument("--speed", type=float, default=1, help="时间走得快多少倍")
     ap.add_argument("--temperature", type=float, default=21.5)
