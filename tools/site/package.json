@@ -1,0 +1,9 @@
+{
+  "name": "wyvern-site",
+  "private": true,
+  "description": "文档站里烧录页用的前端依赖，见 build_flasher.py",
+  "license": "MIT",
+  "dependencies": {
+    "esp-web-tools": "10.5.2"
+  }
+}

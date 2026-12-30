@@ -1,5 +1,7 @@
 # Documentation site: builds a MkDocs site from the READMEs, docs/ and each project's documents (tools/site/build_site.py).
 # A PR only gets a strict build, so that every link and anchor is valid; a push to master also publishes to GitHub Pages.
+# The site also carries /flash/, a page that writes the env-node firmware to a board from the browser
+# (tools/site/build_flasher.py); the firmware is built here from the same commit.
 # Publishing needs the Pages source set to GitHub Actions in the repository settings, plus the repository variable
 # PAGES_ENABLED=true; without them the publishing step is skipped and the build check still runs.
 name: docs
@@ -15,6 +17,7 @@ on:
       - "projects/**/*.png"
       - "projects/**/*.svg"
       - "projects/**/*.jpg"
+      - "projects/env-node/firmware/**"
       - "tools/site/**"
       - ".github/workflows/docs.yml"
   pull_request:
@@ -26,6 +29,7 @@ on:
       - "projects/**/*.png"
       - "projects/**/*.svg"
       - "projects/**/*.jpg"
+      - "projects/env-node/firmware/**"
       - "tools/site/**"
       - ".github/workflows/docs.yml"
   workflow_dispatch:
@@ -38,7 +42,41 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  firmware:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.platformio
+          key: pio-${{ runner.os }}-${{ hashFiles('projects/env-node/firmware/platformio.ini') }}
+          restore-keys: pio-${{ runner.os }}-
+      - name: Install PlatformIO
+        run: python -m pip install --disable-pip-version-check "platformio>=6.1,<7"
+      - name: Build the env-node firmware
+        working-directory: projects/env-node/firmware
+        run: |
+          pio run -e esp32
+          pio project metadata -e esp32 --json-output > "$RUNNER_TEMP/env-node.json"
+      - name: Install ESP Web Tools
+        run: npm ci --prefix tools/site --ignore-scripts --no-audit --no-fund
+      - name: Assemble the flashing page
+        run: python tools/site/build_flasher.py --metadata "$RUNNER_TEMP/env-node.json" --out "$RUNNER_TEMP/flash"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: flash-page
+          path: ${{ runner.temp }}/flash
+          retention-days: 14
+          if-no-files-found: error
+
   build:
+    needs: firmware
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -59,6 +97,10 @@ jobs:
         env:
           # Material prints a long end-of-maintenance notice every time; the plan to move to Zensical is in tools/site/requirements.txt
           NO_MKDOCS_2_WARNING: "1"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: flash-page
+          path: build/site/flash
       - name: Upload the site
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master' && vars.PAGES_ENABLED == 'true'
         uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
